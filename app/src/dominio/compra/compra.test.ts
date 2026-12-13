@@ -11,6 +11,7 @@ import {
 } from './calculos';
 import { CATEGORIAS_GTA, RACAS } from './cadastros-padrao';
 import { cotarLinha } from './ponte-calculadora';
+import { pesoMedioDaCategoria } from './pesagem';
 import { bloqueiosPara, relatorioEhPrevia, type SituacaoCompra } from './status';
 import type { AnimalPesado, ItemOportunidade, Oportunidade } from './tipos';
 import {
@@ -143,6 +144,24 @@ describe('mapa de pesagem', () => {
     expect(validarAnimal({ idUsual: 'x', pesoVivoKg: 750, categoriaGTA: 'M13-24' }, existentes, CATEGORIAS_GTA)[0].tipo).toBe('peso_fora_faixa');
     expect(validarAnimal({ idUsual: 'x', pesoVivoKg: 400, categoriaGTA: 'M13-24' }, existentes, CATEGORIAS_GTA)[0].tipo).toBe('peso_fora_media');
     expect(validarAnimal({ idUsual: 'x', pesoVivoKg: 360, categoriaGTA: 'M13-24' }, existentes, CATEGORIAS_GTA)).toEqual([]);
+  });
+  it('a referência é o peso médio da categoria na oportunidade, não a média dos machos', () => {
+    // 10 machos de 300 kg pesados; fêmea de 233 kg não alerta pela média deles
+    expect(validarAnimal({ idUsual: 'x', pesoVivoKg: 233, categoriaGTA: 'F05-12' }, existentes, CATEGORIAS_GTA)).toEqual([]);
+    // com peso médio de 240 kg informado para a categoria: 233 ok, 320 alerta
+    expect(validarAnimal({ idUsual: 'x', pesoVivoKg: 233, categoriaGTA: 'F05-12' }, existentes, CATEGORIAS_GTA, undefined, 240)).toEqual([]);
+    const a = validarAnimal({ idUsual: 'x', pesoVivoKg: 320, categoriaGTA: 'F05-12' }, existentes, CATEGORIAS_GTA, undefined, 240);
+    expect(a[0].tipo).toBe('peso_fora_media');
+    expect(a[0].mensagem).toContain('peso médio da categoria na oportunidade (240 kg)');
+  });
+  it('peso médio da categoria vem das linhas, ponderado pela quantidade', () => {
+    const op = { itens: [
+      item({ categoriaGTA: 'F05-12', quantidade: 30, pesoMedioEstimadoKg: 230 }),
+      item({ categoriaGTA: 'F05-12', quantidade: 10, pesoMedioEstimadoKg: 270 }),
+      item({ categoriaGTA: 'M13-24', quantidade: 50, pesoMedioEstimadoKg: 390 }),
+    ] };
+    expect(pesoMedioDaCategoria(op, 'F05-12')).toBe(240);
+    expect(pesoMedioDaCategoria(op, 'M00-04')).toBeUndefined();
   });
   it('alerta sexo diferente da categoria', () => {
     expect(validarAnimal({ idUsual: 'x', pesoVivoKg: 300, categoriaGTA: 'F05-12', sexoObservado: 'M' }, existentes, CATEGORIAS_GTA)[0].tipo).toBe('sexo_diferente');

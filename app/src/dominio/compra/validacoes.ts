@@ -37,6 +37,8 @@ export function validarAnimal(
   existentes: AnimalPesado[],
   categorias: CategoriaGTA[],
   ignorarId?: string,
+  /** peso médio da categoria informado nas linhas da oportunidade (kg) */
+  pesoReferenciaKg?: number,
 ): AlertaPesagem[] {
   const alertas: AlertaPesagem[] = [];
   const ativos = animaisAtivos(existentes).filter((a) => a.id !== ignorarId);
@@ -54,12 +56,19 @@ export function validarAnimal(
       mensagem: `Peso ${novo.pesoVivoKg} kg fora da faixa de ${PESO_MIN_KG} a ${PESO_MAX_KG} kg.`,
       bloqueia: false,
     });
-  } else if (ativos.length >= 5) {
-    const media = ativos.reduce((s, a) => s + a.pesoVivoKg, 0) / ativos.length;
-    if (Math.abs(novo.pesoVivoKg - media) > media * DESVIO_MAX_MEDIA) {
+  } else {
+    // referência: peso médio da categoria na oportunidade; sem ele, a média dos
+    // animais já pesados da MESMA categoria (machos não servem de base para fêmeas)
+    const daCategoria = ativos.filter((a) => a.categoriaGTA === novo.categoriaGTA);
+    const ref = pesoReferenciaKg && pesoReferenciaKg > 0
+      ? { kg: pesoReferenciaKg, texto: 'do peso médio da categoria na oportunidade' }
+      : daCategoria.length >= 5
+        ? { kg: daCategoria.reduce((s, a) => s + a.pesoVivoKg, 0) / daCategoria.length, texto: 'da média da categoria' }
+        : null;
+    if (ref && Math.abs(novo.pesoVivoKg - ref.kg) > ref.kg * DESVIO_MAX_MEDIA) {
       alertas.push({
         tipo: 'peso_fora_media',
-        mensagem: `Peso ${novo.pesoVivoKg} kg está mais de 25% longe da média (${media.toFixed(0)} kg).`,
+        mensagem: `Peso ${novo.pesoVivoKg} kg está mais de 25% longe ${ref.texto} (${ref.kg.toFixed(0)} kg).`,
         bloqueia: false,
       });
     }

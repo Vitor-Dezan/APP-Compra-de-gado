@@ -79,6 +79,16 @@ export function resumoPesagem(op: Pick<Oportunidade, 'itens'>, animais: AnimalPe
   };
 }
 
+/**
+ * Peso médio (kg) da categoria informado na oportunidade: média das linhas da
+ * categoria, ponderada pela quantidade. Referência do alerta de peso no curral.
+ */
+export function pesoMedioDaCategoria(op: Pick<Oportunidade, 'itens'>, categoriaGTA: string): number | undefined {
+  const linhas = op.itens.filter((i) => i.categoriaGTA === categoriaGTA && (i.pesoMedioEstimadoKg ?? 0) > 0);
+  const qtd = linhas.reduce((s, i) => s + (i.quantidade || 1), 0);
+  return qtd ? linhas.reduce((s, i) => s + i.pesoMedioEstimadoKg! * (i.quantidade || 1), 0) / qtd : undefined;
+}
+
 /** Quantidade por categoria somando as linhas. */
 export function quantidadePorCategoria(itens: ItemOportunidade[]): Record<string, number> {
   const r: Record<string, number> = {};

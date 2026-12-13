@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import {
   animaisDaOportunidade,
@@ -14,7 +14,7 @@ import {
 } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { animaisAtivos, proximoIdUsual } from '../dominio/compra/calculos';
-import { lerArquivoBalanca, previstoXPesado, resumoPesagem, type LeituraBalanca } from '../dominio/compra/pesagem';
+import { lerArquivoBalanca, pesoMedioDaCategoria, previstoXPesado, resumoPesagem, type LeituraBalanca } from '../dominio/compra/pesagem';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { AnimalPesado, Sexo } from '../dominio/compra/tipos';
 import { validarAnimal, type AlertaPesagem } from '../dominio/compra/validacoes';
@@ -30,6 +30,7 @@ const NENHUM: AnimalPesado[] = [];
 
 export default function TelaPesagem() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const u = useUsuario();
   const cad = useCadastros();
   const op = useLiveQuery(() => banco.oportunidades.get(id), [id]);
@@ -109,7 +110,8 @@ export default function TelaPesagem() {
       carga: ultima!.carga,
       observacao: obs.trim() || undefined,
     };
-    const a = validarAnimal({ ...novo, sexoObservado: sexo }, animais, cad.categorias, editando?.id);
+    const a = validarAnimal({ ...novo, sexoObservado: sexo }, animais, cad.categorias, editando?.id,
+      pesoMedioDaCategoria(op, novo.categoriaGTA));
     if (!categorias.some((c) => c.codigo === novo.categoriaGTA))
       a.unshift({ tipo: 'categoria_fora', mensagem: 'Escolha uma categoria da oportunidade.', bloqueia: true });
     setAlertas(a);
@@ -173,7 +175,7 @@ export default function TelaPesagem() {
         recusados.push(`${id}: categoria ${descCat(novo.categoriaGTA)} não está na oportunidade`);
         continue;
       }
-      const bloqueio = validarAnimal(novo, base, cad.categorias).find((x) => x.bloqueia);
+      const bloqueio = validarAnimal(novo, base, cad.categorias, undefined, pesoMedioDaCategoria(op, novo.categoriaGTA)).find((x) => x.bloqueia);
       if (bloqueio) {
         recusados.push(`${id}: ${bloqueio.mensagem}`);
         continue;
@@ -191,7 +193,8 @@ export default function TelaPesagem() {
     if (pxp.pesado !== pxp.previsto &&
       !confirm(`Foram pesados ${pxp.pesado} animais e a oportunidade foi criada com ${pxp.previsto}. Concluir mesmo assim? As linhas da oportunidade passam a ter as quantidades pesadas.`)) return;
     await concluirPesagem(banco, u, op.id);
-    setAviso('Pesagem concluída. As linhas da oportunidade foram ajustadas pelo mapa.');
+    // volta para a oportunidade, já com as linhas ajustadas pelo mapa
+    navigate('/oportunidades/' + op.id, { state: { aviso: 'Pesagem concluída. As linhas foram ajustadas pelo mapa de pesagem.' } });
   }
 
   const colunas: Coluna<AnimalPesado>[] = [

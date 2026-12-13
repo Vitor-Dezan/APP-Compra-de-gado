@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import {
   abrirAnexo,
@@ -64,13 +64,16 @@ export default function TelaOportunidade() {
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
 
+  // aviso trazido de outra tela (ex.: "Pesagem concluída" ao voltar do mapa)
+  const avisoRecebido = (useLocation().state as { aviso?: string } | null)?.aviso ?? '';
+
   // trocou de rota (outra oportunidade ou "nova"): recomeça do zero
   useEffect(() => {
     setOp(nova ? rascunho() : null);
     setAlterado(false);
     setErros([]);
-    setAviso('');
-  }, [id, nova]);
+    setAviso(avisoRecebido);
+  }, [id, nova, avisoRecebido]);
 
   // versão gravada mudou (outro usuário/sincronização): atualiza se não há edição em curso
   useEffect(() => {
