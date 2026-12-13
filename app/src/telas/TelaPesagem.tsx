@@ -207,7 +207,7 @@ export default function TelaPesagem() {
   return (
     <div className="tela-pesagem">
       <section className="painel">
-        <Link to={'/oportunidades/' + op.id} className="voltar">‹ Oportunidade nº {op.numero}</Link>
+        <Link to={'/oportunidades/' + op.id} className="voltar">Voltar para a Oportunidade nº {op.numero}</Link>
         <h2>Mapa de pesagem</h2>
         <p className="sub">
           {cad.nomeBP(op.fornecedorBP)} · <span className={'chip st-' + op.status}>{ROTULO_STATUS[op.status]}</span>

@@ -62,7 +62,13 @@ header nav a.active { background: var(--dourado); color: var(--marrom); }
 h3 { margin: 0 0 4px; font-size: 16px; }
 a { color: var(--caramelo); }
 .titulo-acoes { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-.voltar { font-size: 13px; text-decoration: none; font-weight: 600; }
+.voltar {
+  display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px;
+  padding: 6px 14px 6px 10px; border: 1px solid var(--borda); border-radius: 999px;
+  background: var(--creme); color: var(--caramelo); font-size: 13px; font-weight: 700; text-decoration: none;
+}
+.voltar::before { content: '←'; font-size: 15px; line-height: 1; }
+.voltar:hover, .voltar:focus-visible { background: var(--dourado); border-color: var(--dourado); color: var(--marrom); }
 .btn, .btn-sec {
   font: inherit; font-size: 15px; font-weight: 700; border-radius: 8px; padding: 10px 16px;
   cursor: pointer; border: 1px solid var(--marrom); text-decoration: none; display: inline-flex; align-items: center; gap: 6px;

@@ -162,7 +162,7 @@ export default function TelaOportunidade() {
       <section className="painel">
         <div className="titulo-acoes">
           <div>
-            <Link to="/oportunidades" className="voltar">‹ Oportunidades</Link>
+            <Link to="/oportunidades" className="voltar">Voltar para Oportunidades</Link>
             <h2>{nova ? 'Nova oportunidade' : `Oportunidade nº ${op.numero}`}</h2>
             {!nova && (
               <p className="sub">
