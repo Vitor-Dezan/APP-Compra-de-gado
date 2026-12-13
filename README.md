@@ -16,12 +16,12 @@ app/                          PWA em React + TypeScript + Vite
 supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```
 
-## Como testar (Fase 1)
+## Como testar
 
 ```bash
 cd app
 npm install
-npm test          # 46 testes
+npm test          # 56 testes
 npm run dev       # abre em http://localhost:5173
 ```
 
@@ -36,7 +36,24 @@ O que os testes conferem:
 - GTA recusa machos em categoria de fêmeas e vice-versa;
 - desembarque recusa vivos + mortos + faltantes ≠ GTA;
 - 200 animais gravados offline e lidos de volta, pendentes de sincronizar;
-- bloqueios de status (Gestor acima do máximo, finalizar só com nº SAP e desembarque).
+- bloqueios de status (Gestor acima do máximo, finalizar só com nº SAP e desembarque);
+- numeração das oportunidades a partir de 1045 e log de auditoria das alterações.
+
+### Fase 2 — tela da Oportunidade (no navegador ou iPhone)
+
+1. Abra **Oportunidades**: a 1044 de exemplo já vem carregada. A lista tem busca,
+   filtros (status, fazenda, Compra Negociada), escolha de colunas, exportação CSV
+   e 10 linhas por página.
+2. Abra a **1044**: os cards mostram Peso Médio Arrobas 11,056, Média Valor
+   Negociado R$ 476,36, comissão R$ 210,67/cab e o Valor Total da Arroba (com SENAR).
+3. Mude o **R$/@ negociado** de uma linha: valor, SENAR, custo total e os cards
+   recalculam na hora. Cada linha mostra o **máximo da calculadora** e a margem.
+4. Linha acima do máximo: troque o perfil (no topo) para **Originador** e tente marcar
+   **Compra Negociada = Sim** → o app bloqueia e pede o Gestor. Como **Gestor**, use
+   "Aprovar como Gestor", salve e marque Sim: os itens ficam travados.
+5. **Não** exige o motivo. Perfis Balanceiro/Recepção/Financeiro só leem.
+6. **+ Nova oportunidade**: nasce com uma linha; pede fornecedor e quantidade; recebe
+   o próximo número (1045). Anexos aceitam Excel, PDF, Word e fotos.
 
 ## Instalar no iPhone
 
@@ -45,10 +62,12 @@ botão Compartilhar → **Adicionar à Tela de Início**.
 
 ## Premissas adotadas (confirmar)
 
-1. Custo total real = animais + comissão + frete + outros custos (na 1044, frete = R$ 5.278,29).
-2. SENAR 0,20% sobre o valor dos animais, por linha, retido do fornecedor (não entra no custo).
+1. Custo total real = animais + SENAR + comissão + frete + outros custos (na 1044, frete = R$ 5.278,29).
+2. SENAR 0,20% sobre o valor dos animais, por linha, é **custo nosso** e entra no custo total real.
 3. Arrobas = peso vivo × RC da linha ÷ 15.
 4. Média Valor Negociado = valor total ÷ total de @ (dá R$ 476,36; o AgriX mostrava R$ 476,38).
 5. Comissão: valor total (ou R$/@, convertido pelo total de @).
-6. ID usual gerado na pesagem de origem.
+6. ID usual gerado pelo app na pesagem de origem (sequência sugerida, editável).
 7. Nº do pedido SAP: 10 dígitos começando com 45.
+8. Layout do Multbovinos não é copiado; o app cobre o processo antes da entrada no Multbovinos.
+9. 4 usuários; o app substitui o AgriX nessas etapas.

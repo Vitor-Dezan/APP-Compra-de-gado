@@ -47,7 +47,9 @@ describe('regra das arrobas', () => {
 });
 
 describe('oportunidade 1044 (homologação)', () => {
+  // números do AgriX: custo total sem SENAR (o AgriX não calculava SENAR)
   const ind = indicadores({
+    senarNoCusto: false,
     cabecas: 150,
     totalArrobas: 1658.4,
     valorAnimais: 789996.84,
@@ -59,6 +61,14 @@ describe('oportunidade 1044 (homologação)', () => {
   it('custo total real R$ 826.875,13', () => expect(ind.custoTotalReal).toBe(826875.13));
   it('comissão R$ 210,67/cab', () => expect(ind.comissaoPorCabeca.toFixed(2)).toBe('210.67'));
   it('valor por animal R$ 5.266,65', () => expect(ind.valorPorAnimal.toFixed(2)).toBe('5266.65'));
+  it('com o SENAR (custo nosso) somado, o custo sobe R$ 1.579,99', () => {
+    const c = indicadores({
+      cabecas: 150, totalArrobas: 1658.4, valorAnimais: 789996.84, comissaoTotal: 31600,
+      freteTotal: 5278.29, senarTotal: 1579.99,
+    });
+    expect(c.custoTotalReal).toBe(828455.12);
+    expect(c.valorTotalArroba.toFixed(2)).toBe('499.55');
+  });
   it('Média Valor Negociado pelo total = R$ 476,36', () => expect(ind.mediaValorNegociado.toFixed(2)).toBe('476.36'));
 });
 

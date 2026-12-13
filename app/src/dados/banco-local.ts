@@ -14,6 +14,7 @@ import type {
   ParceiroBP,
   CondicaoPagamento,
   RegistroAuditoria,
+  ResponsavelTecnico,
 } from '../dominio/compra/tipos';
 
 export interface ControleSync {
@@ -31,6 +32,11 @@ export class BancoLocal extends Dexie {
   parceiros!: Table<ParceiroBP, string>;
   condicoesPagamento!: Table<CondicaoPagamento, string>;
   auditoria!: Table<RegistroAuditoria & ControleSync, string>;
+  /** conteúdo dos anexos (o metadado fica dentro da oportunidade/negociação) */
+  arquivos!: Table<{ id: string; blob: Blob }, string>;
+  responsaveis!: Table<ResponsavelTecnico, string>;
+  /** sequências locais, ex.: nº da oportunidade */
+  contadores!: Table<{ nome: string; valor: number }, string>;
 
   constructor(nome = 'compra-gado') {
     super(nome);
@@ -44,6 +50,11 @@ export class BancoLocal extends Dexie {
       parceiros: 'numeroBP, nome, *tipos',
       condicoesPagamento: 'codigo',
       auditoria: 'id, entidade, entidadeId, em, sincronizado',
+    });
+    this.version(2).stores({
+      arquivos: 'id',
+      responsaveis: 'id, nome',
+      contadores: 'nome',
     });
   }
 }

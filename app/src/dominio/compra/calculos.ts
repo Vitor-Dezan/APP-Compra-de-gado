@@ -119,7 +119,9 @@ export interface IndicadoresCompra {
   fretePorCabeca: number;
   fretePorArroba: number;
   outrosCustos: number;
-  /** custo total real = animais + comissão + frete + outros custos */
+  /** true se o SENAR entrou no custo total real */
+  senarNoCusto: boolean;
+  /** custo total real = animais (@) + SENAR + comissão + frete + outros custos */
   custoTotalReal: number;
   /** Valor Total da Arroba = custo total real ÷ total de @ */
   valorTotalArroba: number;
@@ -138,13 +140,19 @@ export function indicadores(p: {
   comissaoPorArroba?: number;
   freteTotal?: number;
   outrosCustos?: number;
+  /** o SENAR é custo nosso (resposta do usuário); false reproduz o AgriX */
+  senarNoCusto?: boolean;
 }): IndicadoresCompra {
   const { cabecas, totalArrobas, valorAnimais } = p;
   const comissaoTotal =
     p.comissaoTotal ?? (p.comissaoPorArroba != null ? arred2(p.comissaoPorArroba * totalArrobas) : 0);
   const freteTotal = p.freteTotal ?? 0;
   const outrosCustos = p.outrosCustos ?? 0;
-  const custoTotalReal = arred2(valorAnimais + comissaoTotal + freteTotal + outrosCustos);
+  const senarTotal = p.senarTotal ?? 0;
+  const senarNoCusto = p.senarNoCusto ?? true;
+  const custoTotalReal = arred2(
+    valorAnimais + (senarNoCusto ? senarTotal : 0) + comissaoTotal + freteTotal + outrosCustos,
+  );
   return {
     cabecas,
     totalArrobas,
@@ -152,13 +160,14 @@ export function indicadores(p: {
     valorAnimais,
     valorPorAnimal: cabecas ? valorAnimais / cabecas : 0,
     mediaValorNegociado: totalArrobas ? valorAnimais / totalArrobas : 0,
-    senarTotal: p.senarTotal ?? 0,
+    senarTotal,
     comissaoTotal,
     comissaoPorCabeca: cabecas ? comissaoTotal / cabecas : 0,
     freteTotal,
     fretePorCabeca: cabecas ? freteTotal / cabecas : 0,
     fretePorArroba: totalArrobas ? freteTotal / totalArrobas : 0,
     outrosCustos,
+    senarNoCusto,
     custoTotalReal,
     valorTotalArroba: totalArrobas ? custoTotalReal / totalArrobas : 0,
   };

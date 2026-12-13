@@ -181,6 +181,13 @@ export interface Oportunidade extends Carimbo {
   status: StatusCompra;
   itens: ItemOportunidade[];
   anexos: Anexo[];
+  /** Gestor aprovou pagar acima do valor máximo da calculadora */
+  aprovacaoGestor?: {
+    em: DataHora;
+    por: Id;
+    /** R$/@ negociado aprovado por linha; se subir depois, precisa aprovar de novo */
+    valores: Record<Id, number>;
+  };
 }
 
 export interface Anexo {
