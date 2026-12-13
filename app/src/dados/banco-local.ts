@@ -1,0 +1,63 @@
+/**
+ * Banco local (IndexedDB via Dexie) para o modo offline do celular:
+ * mapa de pesagem e desembarque gravam aqui primeiro e sincronizam depois.
+ * Cada registro guarda `sincronizado` para a fila de envio ao Supabase.
+ */
+import Dexie, { type Table } from 'dexie';
+import type {
+  AnimalPesado,
+  Desembarque,
+  GTA,
+  MapaPesagem,
+  Negociacao,
+  Oportunidade,
+  ParceiroBP,
+  CondicaoPagamento,
+  RegistroAuditoria,
+} from '../dominio/compra/tipos';
+
+export interface ControleSync {
+  /** false = ainda não foi enviado ao servidor */
+  sincronizado?: 0 | 1;
+}
+
+export class BancoLocal extends Dexie {
+  oportunidades!: Table<Oportunidade & ControleSync, string>;
+  mapas!: Table<MapaPesagem & ControleSync, string>;
+  animais!: Table<AnimalPesado & ControleSync, string>;
+  negociacoes!: Table<Negociacao & ControleSync, string>;
+  gtas!: Table<GTA & ControleSync, string>;
+  desembarques!: Table<Desembarque & ControleSync, string>;
+  parceiros!: Table<ParceiroBP, string>;
+  condicoesPagamento!: Table<CondicaoPagamento, string>;
+  auditoria!: Table<RegistroAuditoria & ControleSync, string>;
+
+  constructor(nome = 'compra-gado') {
+    super(nome);
+    this.version(1).stores({
+      oportunidades: 'id, numero, status, fornecedorBP, fazendaId, sincronizado',
+      mapas: 'id, oportunidadeId, sincronizado',
+      animais: 'id, mapaId, [mapaId+idUsual], carga, categoriaGTA, sincronizado',
+      negociacoes: 'id, oportunidadeId, sincronizado',
+      gtas: 'id, negociacaoId, numeroGTA, sincronizado',
+      desembarques: 'id, gtaId, sincronizado',
+      parceiros: 'numeroBP, nome, *tipos',
+      condicoesPagamento: 'codigo',
+      auditoria: 'id, entidade, entidadeId, em, sincronizado',
+    });
+  }
+}
+
+export const banco = new BancoLocal();
+
+/** Pede ao navegador para não apagar os dados offline (importante no iPhone). */
+export async function pedirArmazenamentoPersistente(): Promise<boolean> {
+  if (navigator.storage?.persist) {
+    try {
+      return await navigator.storage.persist();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}

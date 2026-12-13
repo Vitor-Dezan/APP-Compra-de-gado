@@ -1,0 +1,330 @@
+/**
+ * Modelo de dados do processo de compra de gado.
+ * Oportunidade → Mapa de pesagem → Negociação → GTA → Pedido SAP → Desembarque.
+ *
+ * Regras gerais (homologação AgriX):
+ *  - data, hora e usuário são gravados pelo sistema (campos `criadoEm`, `criadoPor`...);
+ *    não existem campos para o usuário digitar essas informações;
+ *  - cadastros guardam o código internamente e mostram só a descrição;
+ *  - campos removidos na homologação simplesmente não existem aqui.
+ */
+
+export type Id = string;
+/** data/hora ISO 8601 gravada pelo sistema */
+export type DataHora = string;
+/** data ISO (aaaa-mm-dd) */
+export type Data = string;
+
+export type Sexo = 'M' | 'F';
+
+export type Perfil = 'originador' | 'balanceiro' | 'recepcao' | 'gestor' | 'financeiro';
+
+export interface Usuario {
+  id: Id;
+  nome: string;
+  email: string;
+  perfis: Perfil[];
+  ativo: boolean;
+}
+
+/** Carimbo automático de criação/alteração */
+export interface Carimbo {
+  criadoEm: DataHora;
+  criadoPor: Id;
+  alteradoEm?: DataHora;
+  alteradoPor?: Id;
+}
+
+// ---------------------------------------------------------------- cadastros (vindos do SAP)
+
+export type TipoParceiro = 'fornecedor' | 'corretor' | 'transportador';
+
+export interface DadosBancarios {
+  banco: string;
+  agencia: string;
+  conta: string;
+  titular: string;
+  cpfCnpjTitular: string;
+}
+
+/** Parceiro de negócio do SAP. Mostrado como "Nº BP – Nome". */
+export interface ParceiroBP {
+  /** número do BP no SAP, ex.: "1113" */
+  numeroBP: string;
+  nome: string;
+  cpfCnpj?: string;
+  tipos: TipoParceiro[];
+  endereco?: string;
+  municipio?: string;
+  uf?: string;
+  banco?: DadosBancarios;
+  testemunha1?: { nome: string; cpf: string };
+  testemunha2?: { nome: string; cpf: string };
+  /** origem do cadastro: importado do SAP ou criado no app aguardando o SAP */
+  origem: 'sap' | 'pendente_sap';
+  atualizadoEm: DataHora;
+}
+
+export interface CondicaoPagamento {
+  codigo: string;
+  /** ex.: "30 DIAS" */
+  descricao: string;
+  /** dias de cada parcela a partir da data base, ex.: [30] ou [30, 60, 90] */
+  parcelasDias: number[];
+  origem: 'sap' | 'pendente_sap';
+}
+
+export interface FormaPagamento {
+  codigo: string;
+  /** ex.: "TED" */
+  descricao: string;
+}
+
+export interface Fazenda {
+  /** id usado na calculadora: Verde | Serrinha | JB */
+  id: 'Verde' | 'Serrinha' | 'JB';
+  /** código SAP, ex.: FAZVMXC012 */
+  codigoSAP: string;
+  /** ex.: "FAZENDA VERDE MAXIMO" */
+  descricao: string;
+  uf: string;
+}
+
+/** Categoria da GTA: sexo + faixa de idade, ex.: "MACHOS 13-24", "FEMEAS 05-12" */
+export interface CategoriaGTA {
+  codigo: string;
+  descricao: string;
+  sexo: Sexo;
+  idadeMinMeses: number;
+  idadeMaxMeses: number | null;
+}
+
+/** Raça como aparece no SAP/Multbovinos, ex.: COMPOSTO, ABERDEEN ANGUS, NELORE */
+export interface Raca {
+  codigo: string;
+  descricao: string;
+  /** raça usada na calculadora de preço */
+  racaCalculadora: 'Nelore' | 'Cruzado' | 'Angus';
+}
+
+export interface ResponsavelTecnico {
+  id: Id;
+  nome: string;
+}
+
+// ---------------------------------------------------------------- oportunidade
+
+export type TipoCompra = 'normal' | 'boitel';
+
+export type StatusCompra =
+  | 'oportunidade_aberta'
+  | 'em_pesagem'
+  | 'pesagem_concluida'
+  | 'linhas_ajustadas'
+  | 'compra_negociada'
+  | 'negociacao_aprovada'
+  | 'gta_vinculada'
+  | 'pedido_sap_informado'
+  | 'desembarque_concluido'
+  | 'compra_finalizada'
+  | 'nao_negociada';
+
+export type QualidadeAnimal = 'Excelente' | 'Boa' | 'Regular' | 'Ruim';
+
+export interface ItemOportunidade {
+  id: Id;
+  categoriaGTA: string; // código da CategoriaGTA
+  raca: string; // código da Raca
+  /** só para machos: castrado muda a categoria da calculadora (Angus castrado = "Angus") */
+  castrado?: boolean;
+  qualidade?: QualidadeAnimal;
+  quantidade: number;
+  /** nº da carga/carreta a que a linha se refere (ajuste pós-pesagem) */
+  carga?: number;
+  /** rendimento usado na compra (fração, ex.: 0,50) */
+  rc: number;
+  /** peso vivo médio estimado antes da pesagem (kg) */
+  pesoMedioEstimadoKg?: number;
+  valorArrobaReferencia?: number;
+  valorArrobaNegociado?: number;
+}
+
+export interface Oportunidade extends Carimbo {
+  id: Id;
+  /** nº automático, ex.: 1044 */
+  numero: number;
+  /** identificação livre da oportunidade (antigo "Contato") */
+  controle: string;
+  fornecedorBP: string;
+  fazendaId: Fazenda['id'];
+  corretorBP?: string;
+  transportadorBP?: string;
+  responsavelTecnicoId: Id;
+  condicaoPagamento?: string;
+  formaPagamento?: string;
+  tipoCompra: TipoCompra;
+  /** Sim = virou negociação; Não = não virou (com motivo) */
+  compraNegociada: boolean | null;
+  motivoReprovacao?: string;
+  /** comissão total do corretor (R$). Ver também comissaoPorArroba. */
+  comissaoTotal?: number;
+  /** alternativa: comissão em R$/@ (a calculadora trabalha assim) */
+  comissaoPorArroba?: number;
+  /** frete total (R$) */
+  freteTotal?: number;
+  /** outros custos da compra que entram no custo total real (R$) */
+  outrosCustos?: number;
+  /** dados usados para estimar o frete antes de fechar */
+  distanciaKm?: number;
+  /** preço da @ na B3 usado na cotação (para o valor máximo da calculadora) */
+  precoB3?: number;
+  status: StatusCompra;
+  itens: ItemOportunidade[];
+  anexos: Anexo[];
+}
+
+export interface Anexo {
+  id: Id;
+  nome: string;
+  tipoMime: string;
+  tamanho: number;
+  /** caminho no storage */
+  caminho: string;
+  enviadoEm: DataHora;
+  enviadoPor: Id;
+}
+
+// ---------------------------------------------------------------- mapa de pesagem (app offline)
+
+export interface AnimalPesado {
+  id: Id;
+  mapaId: Id;
+  /** ID usual (sequência sugerida, editável) */
+  idUsual: string;
+  categoriaGTA: string;
+  pesoVivoKg: number;
+  carga: number;
+  observacao?: string;
+  /** gravados pelo app */
+  pesadoEm: DataHora;
+  pesadoPor: Id;
+  excluido?: boolean;
+}
+
+export interface MapaPesagem extends Carimbo {
+  id: Id;
+  oportunidadeId: Id;
+  concluidoEm?: DataHora;
+}
+
+// ---------------------------------------------------------------- negociação
+
+export interface Parcela {
+  numero: number;
+  vencimento: Data;
+  valor: number;
+}
+
+export interface DadosBoitel {
+  tabelaPrecoBoitel?: string;
+  quantidadeDiarias?: number;
+  diasMinimosConfinamento?: number;
+  dataLimiteSaida?: Data;
+}
+
+export interface Negociacao extends Carimbo {
+  id: Id;
+  oportunidadeId: Id;
+  dataEmbarque?: Data;
+  observacoes?: string;
+  boitel?: DadosBoitel;
+  observacoesTransportadora?: string;
+  dataPagamento?: Data;
+  observacoesFinanceiro?: string;
+  parcelas: Parcela[];
+  dataPagamentoComissao?: Data;
+  aprovadaEm?: DataHora;
+  aprovadaPor?: Id;
+  anexos: Anexo[];
+}
+
+// ---------------------------------------------------------------- GTA
+
+export interface LinhaGTA {
+  categoriaGTA: string;
+  machos: number;
+  femeas: number;
+}
+
+export interface GTA extends Carimbo {
+  id: Id;
+  negociacaoId: Id;
+  fazendaId: Fazenda['id'];
+  fornecedorBP: string;
+  endereco?: string;
+  uf: string;
+  numeroGTA: string;
+  serie: string;
+  especie: 'BOVINO' | 'BUBALINO';
+  meioTransporte: 'Rodoviário' | 'A pé' | 'Ferroviário' | 'Fluvial';
+  finalidade: 'Engorda' | 'Recria' | 'Reprodução' | 'Abate';
+  dataEmissao: Data;
+  dataValidade: Data;
+  linhas: LinhaGTA[];
+  /** GTA de devolução vinculada, se houver */
+  gtaDevolucao?: string;
+}
+
+// ---------------------------------------------------------------- pedido SAP
+
+export interface LinhaPedidoSAP {
+  categoriaGTA: string;
+  raca: string;
+  quantidade: number;
+  arrobas: number;
+  valorArroba: number;
+  valor: number;
+  senar: number;
+}
+
+// ---------------------------------------------------------------- desembarque (app offline)
+
+export interface LinhaDesembarque {
+  categoriaGTA: string;
+  vivos: number;
+  mortos: number;
+  faltantes: number;
+}
+
+export interface OcorrenciaDesembarque {
+  categoriaGTA: string;
+  tipo: 'condicao' | 'sinistro';
+  descricao: string;
+  quantidade: number;
+}
+
+export interface Desembarque extends Carimbo {
+  id: Id;
+  gtaId: Id;
+  fazendaId: Fazenda['id'];
+  tipoDestino: 'Curral' | 'Pasto' | 'Confinamento';
+  destino: string;
+  loteRecepcao?: string;
+  linhas: LinhaDesembarque[];
+  excedentes: { categoriaGTA: string; quantidade: number }[];
+  ocorrencias: OcorrenciaDesembarque[];
+}
+
+// ---------------------------------------------------------------- auditoria
+
+export interface RegistroAuditoria {
+  id: Id;
+  entidade: 'oportunidade' | 'item' | 'animal' | 'negociacao' | 'gta' | 'desembarque' | 'premissas';
+  entidadeId: Id;
+  acao: 'criar' | 'alterar' | 'excluir';
+  campo?: string;
+  valorAnterior?: unknown;
+  valorNovo?: unknown;
+  em: DataHora;
+  por: Id;
+}
