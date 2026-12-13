@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { ROTULO_STATUS } from '../dominio/compra/status';
-import type { Oportunidade, StatusCompra } from '../dominio/compra/tipos';
+import type { AnimalPesado, Oportunidade, StatusCompra } from '../dominio/compra/tipos';
 import { visaoOportunidade } from '../dominio/compra/visao-oportunidade';
 import { useCadastros } from '../ui/cadastros';
 import { brl, dataBR, num } from '../ui/formato';
@@ -15,6 +15,17 @@ export default function ListaOportunidades() {
   const nav = useNavigate();
   const cad = useCadastros();
   const ops = useLiveQuery(() => banco.oportunidades.orderBy('numero').reverse().toArray(), []);
+  // animais pesados por oportunidade: depois da pesagem a lista usa o peso real
+  const pesados = useLiveQuery(async () => {
+    const mapas = await banco.mapas.toArray();
+    const opDoMapa = new Map(mapas.map((m) => [m.id, m.oportunidadeId]));
+    const porOp = new Map<string, AnimalPesado[]>();
+    for (const a of await banco.animais.toArray()) {
+      const opId = opDoMapa.get(a.mapaId);
+      if (opId) porOp.set(opId, [...(porOp.get(opId) ?? []), a]);
+    }
+    return porOp;
+  }, []);
   const [fStatus, setFStatus] = useState<StatusCompra | ''>('');
   const [fFazenda, setFFazenda] = useState('');
   const [fNegociada, setFNegociada] = useState<'' | 'sim' | 'nao' | 'pendente'>('');
@@ -30,10 +41,10 @@ export default function ListaOportunidades() {
             (fNegociada === 'sim' ? o.compraNegociada === true : fNegociada === 'nao' ? o.compraNegociada === false : o.compraNegociada == null),
         )
         .map((o) => {
-          const v = visaoOportunidade(o).indicadores;
+          const v = visaoOportunidade(o, pesados?.get(o.id) ?? []).indicadores;
           return { ...o, cab: v.cabecas, arrobas: v.totalArrobas, valor: v.valorAnimais, mediaNeg: v.mediaValorNegociado };
         }),
-    [ops, fStatus, fFazenda, fNegociada],
+    [ops, pesados, fStatus, fFazenda, fNegociada],
   );
 
   const colunas: Coluna<Linha>[] = [
