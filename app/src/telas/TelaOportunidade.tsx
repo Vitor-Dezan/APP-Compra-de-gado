@@ -15,7 +15,7 @@ import { podeFazer, useUsuario } from '../dados/sessao';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 import { previstoXPesado } from '../dominio/compra/pesagem';
 import { ROTULO_STATUS } from '../dominio/compra/status';
-import type { ItemOportunidade, Oportunidade, QualidadeAnimal } from '../dominio/compra/tipos';
+import type { ItemOportunidade, Oportunidade, QualidadeAnimal, TipoComissao } from '../dominio/compra/tipos';
 import {
   aprovacaoGestorValida,
   bloqueiosCompraNegociada,
@@ -261,10 +261,29 @@ export default function TelaOportunidade() {
         <h3>Custos e cotação</h3>
         <p className="sub">Comissão, frete e SENAR entram no custo total real. A B3 e a distância alimentam o valor máximo da calculadora.</p>
         <fieldset disabled={!podeEditar} className="grade-campos">
-          <label>
-            Comissão total (R$)
-            <CampoNumero valor={op.comissaoTotal} aoMudar={(n) => mudar({ comissaoTotal: n })} placeholder="0,00" />
-          </label>
+          <div className="campo-comissao">
+            <label>
+              Comissão
+              <select value={op.comissaoTipo ?? 'total'} onChange={(e) => mudar({ comissaoTipo: e.target.value as TipoComissao })}>
+                <option value="total">Valor total (R$)</option>
+                <option value="cabeca">Por cabeça (R$)</option>
+                <option value="percentual">% do valor dos animais</option>
+              </select>
+            </label>
+            <label>
+              {(op.comissaoTipo ?? 'total') === 'total' ? 'R$ total' : op.comissaoTipo === 'cabeca' ? 'R$ por cabeça' : '% do valor'}
+              {op.comissaoTipo === 'cabeca' ? (
+                <CampoNumero rotulo="Comissão por cabeça" valor={op.comissaoPorCabeca} aoMudar={(n) => mudar({ comissaoPorCabeca: n })} placeholder="0,00" />
+              ) : op.comissaoTipo === 'percentual' ? (
+                <CampoNumero rotulo="Comissão em %" valor={op.comissaoPercentual} escala={100} aoMudar={(n) => mudar({ comissaoPercentual: n })} placeholder="0,00" />
+              ) : (
+                <CampoNumero rotulo="Comissão total" valor={op.comissaoTotal} aoMudar={(n) => mudar({ comissaoTotal: n })} placeholder="0,00" />
+              )}
+            </label>
+            {(op.comissaoTipo ?? 'total') !== 'total' && (
+              <small className="dica">Total calculado: {brl(ind.comissaoTotal)} ({brl(ind.comissaoPorCabeca)}/cab)</small>
+            )}
+          </div>
           <label>
             Frete total (R$)
             <CampoNumero valor={op.freteTotal} aoMudar={(n) => mudar({ freteTotal: n })} placeholder="0,00" />
@@ -291,7 +310,7 @@ export default function TelaOportunidade() {
         <Card titulo="Custo total real" valor={brl(ind.custoTotalReal)} sub={`animais ${brl(ind.valorAnimais)}`} />
         <Card titulo="Cabeças · Total de @" valor={`${num(ind.cabecas, 0)} · ${num(ind.totalArrobas)}`} />
         <Card titulo="SENAR (0,20%)" valor={brl(ind.senarTotal)} sub="custo nosso, por linha" />
-        <Card titulo="Comissão por cabeça" valor={brl(ind.comissaoPorCabeca)} />
+        <Card titulo="Comissão por cabeça" valor={brl(ind.comissaoPorCabeca)} sub={`total ${brl(ind.comissaoTotal)}`} />
         <Card titulo="Frete" valor={`${brl(ind.fretePorCabeca)}/cab`} sub={`${brl(ind.fretePorArroba)}/@`} />
       </section>
 
@@ -334,7 +353,7 @@ export default function TelaOportunidade() {
                 <th>Categoria GTA</th><th>Raça</th><th>Qualidade</th><th className="n">Qtd</th><th className="n">Carga</th>
                 <th className="n">RC %</th><th className="n">Peso médio kg</th><th className="n">R$/@ ref.</th>
                 <th className="n">R$/@ negociado</th><th className="n">Total @</th><th className="n">Valor</th>
-                <th className="n">SENAR</th><th className="n">Máx. calculadora</th><th className="n">Margem</th><th></th>
+                <th className="n">SENAR</th><th className="n">Máx. calculadora</th><th className="n" title="Margem projetada sem juros, mesma base da meta da calculadora">Margem s/ juros</th><th></th>
               </tr>
             </thead>
             <tbody>
@@ -385,7 +404,8 @@ export default function TelaOportunidade() {
                       {l.cotacao.categoria && <small>{l.cotacao.categoria}</small>}
                     </td>
                     <td className={'n calc ' + (l.cotacao.acimaDoMaximo ? 'ruim' : '')}>
-                      {pct(l.cotacao.margemComNegociado)}
+                      {l.cotacao.margemComNegociado != null ? pct(l.cotacao.margemComNegociado) : '—'}
+                      {l.cotacao.margemComReferencia != null && <small>na ref. {pct(l.cotacao.margemComReferencia)}</small>}
                       {l.cotacao.resultado && <small>meta {pct(l.cotacao.resultado.margem)}</small>}
                     </td>
                     <td>

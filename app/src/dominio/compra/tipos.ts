@@ -149,6 +149,9 @@ export interface ItemOportunidade {
   valorArrobaNegociado?: number;
 }
 
+/** como a comissão é informada: valor total, R$ por cabeça ou % do valor dos animais */
+export type TipoComissao ='total' | 'cabeca' | 'percentual';
+
 export interface Oportunidade extends Carimbo {
   id: Id;
   /** nº automático, ex.: 1044 */
@@ -171,8 +174,14 @@ export interface Oportunidade extends Carimbo {
    * da pesagem (as linhas depois seguem o mapa; este número não muda).
    */
   previstoPorCategoria?: Record<string, number>;
+  /** como a comissão foi informada (padrão: valor total) */
+  comissaoTipo?: TipoComissao;
   /** comissão total do corretor (R$). Ver também comissaoPorArroba. */
   comissaoTotal?: number;
+  /** comissão em R$ por cabeça (comissaoTipo = 'cabeca') */
+  comissaoPorCabeca?: number;
+  /** comissão em fração do valor dos animais, ex.: 0,02 = 2% (comissaoTipo = 'percentual') */
+  comissaoPercentual?: number;
   /** alternativa: comissão em R$/@ (a calculadora trabalha assim) */
   comissaoPorArroba?: number;
   /** frete total (R$) */

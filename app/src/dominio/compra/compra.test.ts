@@ -111,6 +111,12 @@ describe('linhas, SENAR e recálculo', () => {
   it('comissão em R$/@ vira total pela @ da compra', () => {
     expect(indicadores({ cabecas: 10, totalArrobas: 120, valorAnimais: 48000, comissaoPorArroba: 3 }).comissaoTotal).toBe(360);
   });
+  it('comissão por cabeça e em % do valor dos animais calculam o total sozinhas', () => {
+    expect(indicadores({ cabecas: 150, totalArrobas: 1658.4, valorAnimais: 789996.84, comissaoPorCabeca: 210 }).comissaoTotal).toBe(31500);
+    const pct = indicadores({ cabecas: 150, totalArrobas: 1658.4, valorAnimais: 789996.84, comissaoPercentual: 0.02 });
+    expect(pct.comissaoTotal).toBe(15799.94);
+    expect(pct.comissaoPorCabeca).toBeCloseTo(105.33, 2);
+  });
 });
 
 describe('ajuste das linhas por carga', () => {
@@ -230,11 +236,19 @@ describe('ligação com a calculadora', () => {
     expect(c.categoria).toBe('Angus');
     expect(c.resultado!.agio).toBe(0.15);
   });
-  it('pagando exatamente o máximo, a margem projetada fica perto da meta', () => {
+  it('pagando exatamente o máximo, a margem (sem juros) fica na meta', () => {
     const base = cotarLinha(BASE_PADRAO, item({}), 12, cat, nelore, p);
     const c = cotarLinha(BASE_PADRAO, item({ valorArrobaNegociado: base.valorMaximo! }), 12, cat, nelore, p);
     expect(c.acimaDoMaximo).toBe(false);
-    expect(c.margemComNegociado!).toBeCloseTo(base.resultado!.margemLiq, 10);
+    // só difere da meta pelo arredondamento do valor máximo (R$ 1/@)
+    expect(Math.abs(c.margemComNegociado! - base.resultado!.margem)).toBeLessThan(0.005);
+    // sem juros: maior que a margem líquida do simulador (que desconta os juros)
+    expect(c.margemComNegociado!).toBeGreaterThan(base.resultado!.margemLiq);
+  });
+  it('margem também pelo R$/@ de referência; menor preço → margem maior', () => {
+    const c = cotarLinha(BASE_PADRAO, item({ valorArrobaReferencia: 280, valorArrobaNegociado: 300 }), 12, cat, nelore, p);
+    expect(c.margemComReferencia!).toBeGreaterThan(c.margemComNegociado!);
+    expect(cotarLinha(BASE_PADRAO, item({}), 12, cat, nelore, p).margemComReferencia).toBeNull();
   });
   it('acima do máximo sinaliza para o Gestor', () => {
     const base = cotarLinha(BASE_PADRAO, item({}), 12, cat, nelore, p);

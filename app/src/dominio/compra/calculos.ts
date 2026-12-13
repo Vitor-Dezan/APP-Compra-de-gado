@@ -138,6 +138,9 @@ export function indicadores(p: {
   senarTotal?: number;
   comissaoTotal?: number;
   comissaoPorArroba?: number;
+  comissaoPorCabeca?: number;
+  /** fração do valor dos animais (0,02 = 2%) */
+  comissaoPercentual?: number;
   freteTotal?: number;
   outrosCustos?: number;
   /** o SENAR é custo nosso (resposta do usuário); false reproduz o AgriX */
@@ -145,7 +148,11 @@ export function indicadores(p: {
 }): IndicadoresCompra {
   const { cabecas, totalArrobas, valorAnimais } = p;
   const comissaoTotal =
-    p.comissaoTotal ?? (p.comissaoPorArroba != null ? arred2(p.comissaoPorArroba * totalArrobas) : 0);
+    p.comissaoTotal ??
+    (p.comissaoPorCabeca != null ? arred2(p.comissaoPorCabeca * cabecas)
+      : p.comissaoPercentual != null ? arred2(p.comissaoPercentual * valorAnimais)
+      : p.comissaoPorArroba != null ? arred2(p.comissaoPorArroba * totalArrobas)
+      : 0);
   const freteTotal = p.freteTotal ?? 0;
   const outrosCustos = p.outrosCustos ?? 0;
   const senarTotal = p.senarTotal ?? 0;
@@ -187,8 +194,10 @@ export function calcularOportunidade(op: Oportunidade, animais: AnimalPesado[]) 
       totalArrobas,
       valorAnimais,
       senarTotal,
-      comissaoTotal: op.comissaoTotal,
-      comissaoPorArroba: op.comissaoPorArroba,
+      // só o valor do tipo escolhido (por cabeça e % recalculam com a quantidade e o valor)
+      ...(op.comissaoTipo === 'cabeca' ? { comissaoPorCabeca: op.comissaoPorCabeca ?? 0 }
+        : op.comissaoTipo === 'percentual' ? { comissaoPercentual: op.comissaoPercentual ?? 0 }
+        : { comissaoTotal: op.comissaoTotal, comissaoPorArroba: op.comissaoPorArroba }),
       freteTotal: op.freteTotal,
       outrosCustos: op.outrosCustos,
     }),

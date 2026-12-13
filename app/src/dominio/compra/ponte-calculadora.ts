@@ -33,9 +33,24 @@ export interface CotacaoLinha {
   categoria: string | null;
   resultado: ResultadoCalculo | null;
   valorMaximo: number | null;
-  /** margem líquida projetada pagando o valor negociado (mesma conta do Simulador) */
+  /** margem projetada pagando o valor negociado (sem juros, mesma base da meta) */
   margemComNegociado: number | null;
+  /** margem projetada pagando o R$/@ de referência (sem juros) */
+  margemComReferencia: number | null;
   acimaDoMaximo: boolean;
+}
+
+/**
+ * Margem projetada pagando `valorArroba` R$/@, SEM juros de captação: a mesma
+ * base da meta de margem da calculadora (pagar o valor máximo ≈ meta).
+ * (receita − imposto − compra − comissão − frete − custo de produção) ÷ (receita − imposto)
+ */
+export function margemSemJuros(r: ResultadoCalculo, valorArroba: number | undefined): number | null {
+  if (!(valorArroba != null && valorArroba > 0)) return null;
+  const receitaLiq = r.receita - r.imposto;
+  if (!receitaLiq) return null;
+  const custo = (valorArroba + r.comissao + r.fretePorArroba) * r.arroba + r.custoProducao;
+  return (receitaLiq - custo) / receitaLiq;
 }
 
 /**
@@ -52,7 +67,7 @@ export function cotarLinha(
 ): CotacaoLinha {
   const categoria = categoriaCalculadora(cat, raca, item.castrado);
   if (!categoria || !(arrobaMediaCompra > 0) || !(p.precoB3 > 0)) {
-    return { categoria, resultado: null, valorMaximo: null, margemComNegociado: null, acimaDoMaximo: false };
+    return { categoria, resultado: null, valorMaximo: null, margemComNegociado: null, margemComReferencia: null, acimaDoMaximo: false };
   }
   const agio = B.racas[raca.racaCalculadora]?.agio ?? 0;
   const resultado = calcular(B, {
@@ -67,27 +82,15 @@ export function cotarLinha(
     cab: p.cabecasPorCarreta,
   });
   if (!resultado) {
-    return { categoria, resultado: null, valorMaximo: null, margemComNegociado: null, acimaDoMaximo: false };
+    return { categoria, resultado: null, valorMaximo: null, margemComNegociado: null, margemComReferencia: null, acimaDoMaximo: false };
   }
-  let margemComNegociado: number | null = null;
   const neg = item.valorArrobaNegociado;
-  if (neg != null && neg > 0) {
-    const receitaLiq = resultado.receita - resultado.imposto;
-    const custo =
-      neg * resultado.arroba +
-      resultado.comissao * resultado.arroba +
-      resultado.fretePorArroba * resultado.arroba +
-      resultado.custoProducao;
-    const juros =
-      neg * resultado.arroba *
-      (Math.pow(1 + resultado.jurosMes, resultado.dias / (B.geral.diasMes || 30.4)) - 1);
-    margemComNegociado = receitaLiq ? (receitaLiq - custo - juros) / receitaLiq : null;
-  }
   return {
     categoria,
     resultado,
     valorMaximo: resultado.valorMax,
-    margemComNegociado,
+    margemComNegociado: margemSemJuros(resultado, neg),
+    margemComReferencia: margemSemJuros(resultado, item.valorArrobaReferencia),
     acimaDoMaximo: neg != null && neg > resultado.valorMax,
   };
 }

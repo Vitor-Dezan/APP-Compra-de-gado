@@ -90,6 +90,10 @@ a { color: var(--caramelo); }
 fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
 .grade-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 12px; }
 .grade-campos .largo { grid-column: 1 / -1; }
+.campo-comissao { grid-column: span 2; display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-bottom: 12px; }
+.campo-comissao label { margin-bottom: 0; }
+.campo-comissao .dica { grid-column: 1 / -1; margin-top: 4px; font-size: 12px; color: var(--caramelo); }
+@media (max-width: 560px) { .campo-comissao { grid-column: auto; } }
 input:read-only, select:disabled, input:disabled { background: #f7f1e1; color: #6b5535; }
 input.num { text-align: right; }
 input.curto { width: 72px; }

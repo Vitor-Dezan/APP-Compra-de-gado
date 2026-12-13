@@ -74,7 +74,7 @@ const CAMPOS_AUDITADOS_ITEM: (keyof ItemOportunidade)[] = [
   'quantidade', 'valorArrobaNegociado', 'valorArrobaReferencia', 'rc', 'carga', 'categoriaGTA', 'raca',
 ];
 const CAMPOS_AUDITADOS_OP: (keyof Oportunidade)[] = [
-  'comissaoTotal', 'comissaoPorArroba', 'freteTotal', 'outrosCustos', 'compraNegociada', 'status', 'fornecedorBP',
+  'comissaoTipo', 'comissaoTotal', 'comissaoPorCabeca', 'comissaoPercentual', 'comissaoPorArroba', 'freteTotal', 'outrosCustos', 'compraNegociada', 'status', 'fornecedorBP',
 ];
 
 /** Diferenças auditadas entre duas versões (valores negociados, quantidades, status...). */

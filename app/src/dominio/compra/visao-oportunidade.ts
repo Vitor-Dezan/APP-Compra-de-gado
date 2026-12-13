@@ -32,8 +32,8 @@ export function visaoOportunidade(
 ): VisaoOportunidade {
   const { linhas, indicadores } = calcularOportunidade(op, animais);
   const comissaoPorArrobaCalculadora =
-    op.comissaoPorArroba ??
-    (op.comissaoTotal && indicadores.totalArrobas ? op.comissaoTotal / indicadores.totalArrobas : 0);
+    (!op.comissaoTipo || op.comissaoTipo === 'total' ? op.comissaoPorArroba : undefined) ??
+    (indicadores.comissaoTotal && indicadores.totalArrobas ? indicadores.comissaoTotal / indicadores.totalArrobas : 0);
 
   const visoes = op.itens.map((item, idx) => {
     const calculo = linhas[idx];
@@ -49,7 +49,7 @@ export function visaoOportunidade(
             distanciaKm: op.distanciaKm ?? 0,
             cabecasPorCarreta: arrobaCalculadora > 0 ? cabecasPadrao(B, arrobaCalculadora) : 0,
           })
-        : { categoria: null, resultado: null, valorMaximo: null, margemComNegociado: null, acimaDoMaximo: false };
+        : { categoria: null, resultado: null, valorMaximo: null, margemComNegociado: null, margemComReferencia: null, acimaDoMaximo: false };
     return { calculo, cotacao, arrobaCalculadora };
   });
 
