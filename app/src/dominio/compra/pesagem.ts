@@ -1,0 +1,194 @@
+/**
+ * Regras do mapa de pesagem na origem (curral do fornecedor).
+ * O peso é individual: cada animal tem o seu, e a média de cada linha da
+ * oportunidade sai dos animais daquela categoria/carga.
+ * O RC não é pedido no curral: vem da linha da oportunidade da mesma categoria.
+ */
+import { animaisAtivos, arrobas } from './calculos';
+import type { AnimalPesado, ItemOportunidade, Oportunidade } from './tipos';
+
+/** RC usado para a categoria: o da primeira linha da oportunidade com aquela categoria. */
+export function rcDaCategoria(op: Pick<Oportunidade, 'itens'>, categoriaGTA: string): number {
+  return (op.itens.find((i) => i.categoriaGTA === categoriaGTA) ?? op.itens[0])?.rc ?? 0.5;
+}
+
+export interface GrupoPesagem {
+  categoriaGTA: string;
+  carga: number;
+  cabecas: number;
+  pesoVivoTotal: number;
+  pesoMedio: number;
+  arrobas: number;
+}
+
+export interface ResumoPesagem {
+  cabecas: number;
+  previstas: number;
+  pesoVivoTotal: number;
+  pesoMedio: number;
+  /** Total de Arrobas = Σ peso vivo × RC ÷ 15 (RC da linha da categoria) */
+  totalArrobas: number;
+  pesoMedioArrobas: number;
+  porCarga: { carga: number; cabecas: number; arrobas: number }[];
+  porCategoria: { categoriaGTA: string; cabecas: number; pesoMedio: number; arrobas: number }[];
+  /** categoria × carga: base do ajuste das linhas */
+  grupos: GrupoPesagem[];
+}
+
+export function resumoPesagem(op: Pick<Oportunidade, 'itens'>, animais: AnimalPesado[]): ResumoPesagem {
+  const ativos = animaisAtivos(animais);
+  const grupos = new Map<string, GrupoPesagem>();
+  for (const a of ativos) {
+    const k = a.categoriaGTA + '|' + a.carga;
+    const g = grupos.get(k) ?? { categoriaGTA: a.categoriaGTA, carga: a.carga, cabecas: 0, pesoVivoTotal: 0, pesoMedio: 0, arrobas: 0 };
+    g.cabecas += 1;
+    g.pesoVivoTotal += a.pesoVivoKg;
+    grupos.set(k, g);
+  }
+  const lista = [...grupos.values()]
+    .map((g) => ({ ...g, pesoMedio: g.pesoVivoTotal / g.cabecas, arrobas: arrobas(g.pesoVivoTotal, rcDaCategoria(op, g.categoriaGTA)) }))
+    .sort((a, b) => a.carga - b.carga || a.categoriaGTA.localeCompare(b.categoriaGTA));
+
+  const somar = <K extends 'carga' | 'categoriaGTA'>(chave: K) => {
+    const m = new Map<GrupoPesagem[K], { cabecas: number; peso: number; arrobas: number }>();
+    for (const g of lista) {
+      const t = m.get(g[chave]) ?? { cabecas: 0, peso: 0, arrobas: 0 };
+      t.cabecas += g.cabecas;
+      t.peso += g.pesoVivoTotal;
+      t.arrobas += g.arrobas;
+      m.set(g[chave], t);
+    }
+    return m;
+  };
+
+  const cabecas = ativos.length;
+  const pesoVivoTotal = lista.reduce((s, g) => s + g.pesoVivoTotal, 0);
+  const totalArrobas = lista.reduce((s, g) => s + g.arrobas, 0);
+  return {
+    cabecas,
+    previstas: op.itens.reduce((s, i) => s + (i.quantidade || 0), 0),
+    pesoVivoTotal,
+    pesoMedio: cabecas ? pesoVivoTotal / cabecas : 0,
+    totalArrobas,
+    pesoMedioArrobas: cabecas ? totalArrobas / cabecas : 0,
+    porCarga: [...somar('carga')].map(([carga, t]) => ({ carga, cabecas: t.cabecas, arrobas: t.arrobas })),
+    porCategoria: [...somar('categoriaGTA')].map(([categoriaGTA, t]) => ({
+      categoriaGTA, cabecas: t.cabecas, pesoMedio: t.peso / t.cabecas, arrobas: t.arrobas,
+    })),
+    grupos: lista,
+  };
+}
+
+/**
+ * Ajuste das linhas depois da pesagem: uma linha por categoria × carga, com a
+ * quantidade pesada. Raça, qualidade, RC e valores da @ vêm da linha original
+ * da mesma categoria (ou da primeira linha). A soma fica igual aos pesados.
+ */
+export function linhasPelaPesagem(
+  itens: ItemOportunidade[],
+  animais: AnimalPesado[],
+  novoId: () => string,
+): ItemOportunidade[] {
+  const grupos = resumoPesagem({ itens }, animais).grupos;
+  const usados = new Set<string>();
+  return grupos.map((g) => {
+    const modelo = itens.find((i) => i.categoriaGTA === g.categoriaGTA) ?? itens[0];
+    // reaproveita o id da linha que já era desta categoria/carga (mantém auditoria)
+    const mesma = itens.find((i) => i.categoriaGTA === g.categoriaGTA && i.carga === g.carga && !usados.has(i.id))
+      ?? itens.find((i) => i.categoriaGTA === g.categoriaGTA && i.carga == null && !usados.has(i.id));
+    const id = mesma?.id ?? novoId();
+    usados.add(id);
+    return {
+      ...(modelo ?? { raca: 'NE', rc: 0.5 }),
+      ...(mesma ?? {}),
+      id,
+      categoriaGTA: g.categoriaGTA,
+      carga: g.carga,
+      quantidade: g.cabecas,
+      // fêmea não é castrada
+      castrado: g.categoriaGTA.startsWith('F') ? undefined : (mesma ?? modelo)?.castrado,
+    } as ItemOportunidade;
+  });
+}
+
+// ---------------------------------------------------------------- arquivo da balança
+
+export interface LeituraBalanca {
+  idUsual?: string;
+  pesoVivoKg: number;
+  categoriaGTA?: string;
+  carga?: number;
+}
+
+export interface ResultadoImportacao {
+  leituras: LeituraBalanca[];
+  ignoradas: { linha: number; texto: string; motivo: string }[];
+}
+
+const num = (s: string) => {
+  let t = s.trim().replace(/\s/g, '').replace(/kg$/i, '');
+  if (!t) return NaN;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  return Number(t);
+};
+
+/**
+ * Lê o arquivo exportado pela balança (CSV/TXT). O formato da balança ainda
+ * não foi confirmado, então aceita:
+ *  - separador ; , tab ou espaços;
+ *  - cabeçalho opcional com colunas id/brinco, peso, categoria, carga;
+ *  - sem cabeçalho: 1 coluna = peso; 2 colunas = ID e peso; 3+ = ID, peso, categoria, carga.
+ */
+export function lerArquivoBalanca(texto: string, codigosCategoria: string[] = []): ResultadoImportacao {
+  const linhas = texto.replace(/^﻿/, '').split(/\r?\n/);
+  const sep = (l: string): string | RegExp => {
+    if (l.includes(';')) return ';';
+    if (l.includes('\t')) return '\t';
+    if (/\s/.test(l)) return /\s+/;
+    // "312,5" é peso com vírgula decimal; "622776,312" é ID e peso
+    const p = l.split(',');
+    return p.length > 2 || (p.length === 2 && p[1].length > 2) ? ',' : ';';
+  };
+  const leituras: LeituraBalanca[] = [];
+  const ignoradas: ResultadoImportacao['ignoradas'] = [];
+  let cols: { id?: number; peso: number; cat?: number; carga?: number } | null = null;
+
+  linhas.forEach((bruta, idx) => {
+    const l = bruta.trim();
+    if (!l) return;
+    const partes = l.split(sep(l)).map((p) => p.trim().replace(/^"|"$/g, ''));
+    if (cols == null && partes.some((p) => /peso/i.test(p))) {
+      const acha = (re: RegExp) => { const k = partes.findIndex((p) => re.test(p)); return k < 0 ? undefined : k; };
+      cols = { id: acha(/^(id|brinco|animal|identifica|n[ºo°]?\b)/i), peso: acha(/peso/i)!, cat: acha(/categ/i), carga: acha(/carga|carreta/i) };
+      return;
+    }
+    const c = cols ?? (partes.length === 1 ? { peso: 0 } : partes.length === 2 ? { id: 0, peso: 1 } : { id: 0, peso: 1, cat: 2, carga: 3 });
+    const peso = num(partes[c.peso] ?? '');
+    if (!(peso > 0)) {
+      ignoradas.push({ linha: idx + 1, texto: l, motivo: 'peso inválido' });
+      return;
+    }
+    const leitura: LeituraBalanca = { pesoVivoKg: peso };
+    if (c.id != null && partes[c.id]) leitura.idUsual = partes[c.id];
+    if (c.cat != null && partes[c.cat]) {
+      const bruto = partes[c.cat].toUpperCase().replace(/\s+/g, ' ');
+      const cod = codigosCategoria.find((k) => k === bruto) ?? normalizarCategoria(bruto);
+      if (cod) leitura.categoriaGTA = cod;
+    }
+    if (c.carga != null && partes[c.carga]) {
+      const n = Number(partes[c.carga]);
+      if (Number.isInteger(n) && n > 0) leitura.carga = n;
+    }
+    leituras.push(leitura);
+  });
+  return { leituras, ignoradas };
+}
+
+/** "MACHOS 13-24" → "M13-24"; "FEMEAS ACIMA 36" → "FACIMA36" */
+function normalizarCategoria(s: string): string | undefined {
+  const m = /^(MACHOS?|FEMEAS?|FÊMEAS?|M|F)\s*(\d{2}-\d{2}|ACIMA\s*36|>36)$/.exec(s);
+  if (!m) return undefined;
+  const sexo = m[1].startsWith('M') ? 'M' : 'F';
+  const faixa = m[2].replace(/\s/g, '').replace('>36', 'ACIMA36');
+  return sexo + faixa;
+}

@@ -209,9 +209,13 @@ export interface AnimalPesado {
   /** ID usual (sequência sugerida, editável) */
   idUsual: string;
   categoriaGTA: string;
+  /** sexo visto no curral; vazio = o da categoria */
+  sexo?: Sexo;
   pesoVivoKg: number;
   carga: number;
   observacao?: string;
+  /** de onde veio o peso: digitado ou importado do arquivo da balança */
+  origemPeso?: 'digitado' | 'balanca_arquivo' | 'balanca_direta';
   /** gravados pelo app */
   pesadoEm: DataHora;
   pesadoPor: Id;

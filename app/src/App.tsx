@@ -7,11 +7,12 @@ import type { Perfil } from './dominio/compra/tipos';
 import Calculadora from './telas/Calculadora';
 import ListaOportunidades from './telas/ListaOportunidades';
 import TelaOportunidade from './telas/TelaOportunidade';
+import TelaPesagem from './telas/TelaPesagem';
 
 const MODULOS = [
   { nome: 'Modelo de dados e motor de cálculo', fase: 1, pronto: true },
   { nome: 'Oportunidade de compra', fase: 2, pronto: true },
-  { nome: 'Mapa de pesagem (offline)', fase: 3 },
+  { nome: 'Mapa de pesagem (offline)', fase: 3, pronto: true },
   { nome: 'Negociação', fase: 4 },
   { nome: 'GTA de compra', fase: 5 },
   { nome: 'Desembarque (offline)', fase: 6 },
@@ -72,6 +73,7 @@ export default function App() {
             <Route path="/" element={<Inicio />} />
             <Route path="/oportunidades" element={<ListaOportunidades />} />
             <Route path="/oportunidades/:id" element={<TelaOportunidade />} />
+            <Route path="/oportunidades/:id/pesagem" element={<TelaPesagem />} />
             <Route path="/calculadora" element={<Calculadora />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>

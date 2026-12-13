@@ -141,3 +141,32 @@ label.arquivo input { display: none; }
   .linha3 { grid-template-columns: 1fr 1fr; }
 }
 main > *, .tela-oportunidade > * { min-width: 0; }
+
+/* ---- Fase 3: mapa de pesagem (uso no curral, celular) ---- */
+.botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.tela-pesagem { display: grid; gap: 16px; }
+.tela-pesagem > * { min-width: 0; }
+.linha-curral { display: grid; grid-template-columns: 110px minmax(180px, 1fr) auto; gap: 0 12px; align-items: end; }
+form.linha-curral { grid-template-columns: 150px 190px minmax(160px, 1fr) auto; }
+.campo-sexo { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 700; color: var(--caramelo); margin-bottom: 12px; }
+.campo-sexo .segmentado { margin: 0; }
+.campo-sexo .segmentado button { padding: 10px 14px; }
+input.peso-grande { font-size: 30px; font-weight: 700; padding: 8px 12px; background: #fff6da; border: 2px solid var(--dourado); }
+.acoes-curral { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.btn.grande { font-size: 17px; padding: 14px 20px; }
+.btn-sec.perigo { color: #a32020; border-color: #e5b5b5; }
+.alertas-peso { background: #fff3cd; color: #6b4e00; border-radius: 8px; padding: 10px 14px 10px 30px; margin: 4px 0 8px; font-size: 14px; }
+.card.alerta-card { border-color: var(--dourado); background: #fff6da; }
+details.importar { margin-top: 8px; border-top: 1px solid var(--borda); padding-top: 10px; }
+details.importar summary { cursor: pointer; font-weight: 700; color: var(--caramelo); margin-bottom: 8px; }
+details.importar input[type='file'] { background: none; border: none; padding: 0; }
+tr.subtotal td { font-weight: 700; background: var(--creme); }
+.alerta.conferencia { margin: 0 0 12px; justify-content: space-between; }
+.alerta.conferencia ul { margin: 0; padding-left: 18px; width: 100%; }
+.alerta.conferencia .dica { width: 100%; font-size: 12px; }
+.tabela-paginada tr.clicavel { cursor: pointer; }
+@media (max-width: 720px) {
+  .linha-curral, form.linha-curral { grid-template-columns: 1fr 1fr; }
+  .linha-curral .cat, form.linha-curral .obs, .acoes-curral, .campo-sexo { grid-column: 1 / -1; }
+  .btn.grande { flex: 1; justify-content: center; }
+}

@@ -10,7 +10,9 @@ import {
   novoItem,
   salvarOportunidade,
 } from '../dados/oportunidades';
+import { itensAjustados, podePesar } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
+import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { ItemOportunidade, Oportunidade, QualidadeAnimal } from '../dominio/compra/tipos';
 import {
@@ -75,6 +77,7 @@ export default function TelaOportunidade() {
   }, [salva, nova, alterado]);
 
   const v = useMemo(() => (op ? visaoOportunidade(op, animais) : null), [op, animais]);
+  const pesados = animais.filter((a) => !a.excluido).length;
   const podeEditar = podeFazer(u, 'originador') && op?.status !== 'compra_finalizada';
   const ehGestor = u.perfis.includes('gestor');
 
@@ -91,6 +94,12 @@ export default function TelaOportunidade() {
 
   async function salvar(prox?: Partial<Oportunidade>) {
     const alvo = { ...op!, ...prox };
+    // depois da pesagem: linhas batendo com os pesados = "Linhas ajustadas"
+    if (!prox?.status && pesados > 0) {
+      const ok = validarLinhasContraPesagem(alvo.itens, animais).length === 0;
+      if (ok && alvo.status === 'pesagem_concluida') alvo.status = 'linhas_ajustadas';
+      if (!ok && alvo.status === 'linhas_ajustadas') alvo.status = 'pesagem_concluida';
+    }
     const e = validarOportunidade(alvo).map((x) => x.mensagem);
     setErros(e);
     if (e.length) return;
@@ -144,6 +153,8 @@ export default function TelaOportunidade() {
   const ind = v.indicadores;
   const travado = !podeEditar || op.compraNegociada === true;
   const aprovacaoOk = aprovacaoGestorValida(op, v);
+  const errosLinhas = pesados > 0 ? validarLinhasContraPesagem(op.itens, animais).map((e) => e.mensagem) : [];
+  const somaLinhas = op.itens.reduce((s, i) => s + (i.quantidade || 0), 0);
 
   return (
     <div className="tela-oportunidade">
@@ -159,11 +170,18 @@ export default function TelaOportunidade() {
               </p>
             )}
           </div>
-          {podeEditar && (
-            <button className="btn" onClick={() => salvar()} disabled={!alterado && !nova}>
-              {nova ? 'Criar oportunidade' : 'Salvar'}
-            </button>
-          )}
+          <div className="botoes">
+            {!nova && (pesados > 0 || podePesar(op)) && (
+              <Link className="btn-sec" to={`/oportunidades/${op.id}/pesagem`}>
+                Mapa de pesagem{pesados > 0 ? ` (${pesados})` : ''}
+              </Link>
+            )}
+            {podeEditar && (
+              <button className="btn" onClick={() => salvar()} disabled={!alterado && !nova}>
+                {nova ? 'Criar oportunidade' : 'Salvar'}
+              </button>
+            )}
+          </div>
         </div>
         {erros.length > 0 && (
           <ul className="erros" role="alert">
@@ -286,10 +304,27 @@ export default function TelaOportunidade() {
           )}
         </div>
         <p className="sub">
-          {animais.length
-            ? `Peso real do mapa de pesagem (${animais.filter((a) => !a.excluido).length} animais).`
+          {pesados
+            ? `Peso médio real do mapa de pesagem (${pesados} animais), por categoria e carga.`
             : 'Antes da pesagem o cálculo usa o peso médio estimado de cada linha.'}
         </p>
+        {pesados > 0 && (
+          <div className={'alerta conferencia ' + (errosLinhas.length ? '' : 'ok')}>
+            <span>
+              Animais pesados: <strong>{pesados}</strong> · soma das linhas: <strong>{somaLinhas}</strong>
+              {errosLinhas.length ? '' : ' · as linhas conferem com a pesagem.'}
+            </span>
+            {errosLinhas.length > 0 && <ul>{errosLinhas.map((e) => <li key={e}>{e}</li>)}</ul>}
+            {!travado && (
+              <button className="btn-sec" onClick={() => mudar({ itens: itensAjustados(op, animais) })}>
+                Ajustar linhas pela pesagem
+              </button>
+            )}
+            {!travado && errosLinhas.length > 0 && (
+              <small className="dica">Uma linha por categoria e carga, com a quantidade pesada. Raça, RC e R$/@ vêm das linhas atuais.</small>
+            )}
+          </div>
+        )}
         <div className="tabela-rolagem">
           <table className="itens">
             <thead>

@@ -21,7 +21,7 @@ supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```bash
 cd app
 npm install
-npm test          # 56 testes
+npm test          # 68 testes
 npm run dev       # abre em http://localhost:5173
 ```
 
@@ -54,6 +54,27 @@ O que os testes conferem:
 5. **Não** exige o motivo. Perfis Balanceiro/Recepção/Financeiro só leem.
 6. **+ Nova oportunidade**: nasce com uma linha; pede fornecedor e quantidade; recebe
    o próximo número (1045). Anexos aceitam Excel, PDF, Word e fotos.
+
+### Fase 3 — mapa de pesagem na origem (celular, sem internet)
+
+1. Na oportunidade, toque **Mapa de pesagem** (perfil **Balanceiro** ou Gestor).
+2. Escolha **carga** e **categoria** uma vez: elas ficam até o operador trocar.
+   O sexo acompanha a categoria; tocar no outro sexo gera alerta.
+3. Digite o **peso** e aperte **Enter**: grava (com data, hora e usuário automáticos),
+   sugere o próximo **ID usual** e volta ao campo de peso. Pode passar do previsto.
+4. Peso fora de 100–700 kg ou mais de 25% longe da média → alerta; Enter de novo grava.
+   ID repetido é recusado. Toque num animal da lista para **corrigir** ou **excluir**
+   (fica no log de auditoria; o excluído sai dos totais).
+5. Totais: cabeças pesadas × previstas, peso médio, **Total de Arrobas**
+   (peso vivo × RC da linha ÷ 15), Peso Médio Arrobas, e tabela por carga × categoria.
+6. **Importar arquivo da balança** (CSV/TXT): só o peso, ID e peso, ou com cabeçalho
+   ID; Peso; Categoria; Carga. O formato real da balança ainda precisa ser confirmado.
+7. **Concluir pesagem** → na oportunidade, **Ajustar linhas pela pesagem** cria uma
+   linha por categoria × carga com a quantidade pesada (raça, RC e R$/@ vêm das linhas
+   atuais). O **peso médio de cada linha passa a ser o real** e valor, SENAR, @ e cards
+   recalculam. Salvar com a soma batendo leva o status a **Linhas ajustadas**.
+8. Tudo grava no aparelho (IndexedDB) e fica pendente de sincronizar até o Supabase
+   ser ligado.
 
 ## Instalar no iPhone
 
