@@ -23,7 +23,7 @@ export const PESO_MAX_KG = 700;
 export const DESVIO_MAX_MEDIA = 0.25;
 
 export interface AlertaPesagem {
-  tipo: 'id_duplicado' | 'peso_fora_faixa' | 'peso_fora_media' | 'sexo_diferente';
+  tipo: 'id_duplicado' | 'peso_fora_faixa' | 'peso_fora_media' | 'sexo_diferente' | 'categoria_fora';
   mensagem: string;
   bloqueia: boolean;
 }

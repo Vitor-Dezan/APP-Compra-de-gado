@@ -38,10 +38,10 @@ export default function TelaPesagem() {
   const ativos = useMemo(() => animaisAtivos(animais), [animais]);
   const resumo = useMemo(() => (op ? resumoPesagem(op, animais) : null), [op, animais]);
 
-  // categorias da oportunidade primeiro, depois as demais
+  // só as categorias que estão nas linhas da oportunidade
   const categorias = useMemo(() => {
     const daOp = new Set(op?.itens.map((i) => i.categoriaGTA));
-    return [...cad.categorias.filter((c) => daOp.has(c.codigo)), ...cad.categorias.filter((c) => !daOp.has(c.codigo))];
+    return cad.categorias.filter((c) => daOp.has(c.codigo));
   }, [op, cad.categorias]);
 
   const [ultima, setUltima] = useState<Ultima | null>(null);
@@ -63,6 +63,8 @@ export default function TelaPesagem() {
     let salva: Ultima | null = null;
     try { salva = JSON.parse(localStorage.getItem(CHAVE_ULTIMA + '.' + op.id) ?? 'null'); } catch { /* sem dado salvo */ }
     const ultimoAnimal = ativos.at(-1);
+    // categoria guardada que saiu da oportunidade não vale mais
+    if (salva && !op.itens.some((i) => i.categoriaGTA === salva!.categoriaGTA)) salva = null;
     setUltima(salva ?? {
       categoriaGTA: ultimoAnimal?.categoriaGTA ?? op.itens[0]?.categoriaGTA ?? 'M13-24',
       carga: ultimoAnimal?.carga ?? 1,
@@ -107,6 +109,8 @@ export default function TelaPesagem() {
       observacao: obs.trim() || undefined,
     };
     const a = validarAnimal({ ...novo, sexoObservado: sexo }, animais, cad.categorias, editando?.id);
+    if (!categorias.some((c) => c.codigo === novo.categoriaGTA))
+      a.unshift({ tipo: 'categoria_fora', mensagem: 'Escolha uma categoria da oportunidade.', bloqueia: true });
     setAlertas(a);
     if (a.some((x) => x.bloqueia)) return;
     // alerta (peso fora da faixa/média, sexo diferente): Enter de novo confirma
@@ -164,6 +168,10 @@ export default function TelaPesagem() {
         carga: l.carga ?? ultima!.carga,
         origemPeso: 'balanca_arquivo',
       };
+      if (!categorias.some((c) => c.codigo === novo.categoriaGTA)) {
+        recusados.push(`${id}: categoria ${descCat(novo.categoriaGTA)} não está na oportunidade`);
+        continue;
+      }
       const bloqueio = validarAnimal(novo, base, cad.categorias).find((x) => x.bloqueia);
       if (bloqueio) {
         recusados.push(`${id}: ${bloqueio.mensagem}`);
@@ -180,9 +188,9 @@ export default function TelaPesagem() {
   async function concluir() {
     if (!op) return;
     if (resumo!.cabecas !== resumo!.previstas &&
-      !confirm(`Foram pesados ${resumo!.cabecas} animais e a oportunidade prevê ${resumo!.previstas}. Concluir mesmo assim? As linhas serão ajustadas na oportunidade.`)) return;
+      !confirm(`Foram pesados ${resumo!.cabecas} animais e a oportunidade prevê ${resumo!.previstas}. Concluir mesmo assim? As linhas da oportunidade passam a ter as quantidades pesadas.`)) return;
     await concluirPesagem(banco, u, op.id);
-    setAviso('Pesagem concluída. Ajuste as linhas na oportunidade.');
+    setAviso('Pesagem concluída. As linhas da oportunidade foram ajustadas pelo mapa.');
   }
 
   const colunas: Coluna<AnimalPesado>[] = [

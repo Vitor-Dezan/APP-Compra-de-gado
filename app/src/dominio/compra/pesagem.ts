@@ -79,6 +79,40 @@ export function resumoPesagem(op: Pick<Oportunidade, 'itens'>, animais: AnimalPe
   };
 }
 
+/** Categorias em que já se pesou mais animais do que a soma das linhas da oportunidade. */
+export function categoriasExcedidas(itens: ItemOportunidade[], animais: AnimalPesado[]): string[] {
+  const pesados = new Map<string, number>();
+  for (const a of animaisAtivos(animais)) pesados.set(a.categoriaGTA, (pesados.get(a.categoriaGTA) ?? 0) + 1);
+  return [...pesados].filter(([cat, n]) => n > itens.filter((i) => i.categoriaGTA === cat).reduce((s, i) => s + (i.quantidade || 0), 0))
+    .map(([cat]) => cat);
+}
+
+/**
+ * Refaz pela pesagem só as linhas das categorias indicadas (uma por carga, com a
+ * quantidade pesada), no lugar onde estavam; as outras linhas ficam como estão.
+ */
+export function ajustarCategorias(
+  itens: ItemOportunidade[],
+  animais: AnimalPesado[],
+  categorias: Iterable<string>,
+  novoId: () => string,
+): ItemOportunidade[] {
+  const alvo = new Set(categorias);
+  if (!alvo.size) return itens;
+  const novas = linhasPelaPesagem(itens, animaisAtivos(animais).filter((a) => alvo.has(a.categoriaGTA)), novoId);
+  const feitas = new Set<string>();
+  const saida: ItemOportunidade[] = [];
+  for (const i of itens) {
+    if (!alvo.has(i.categoriaGTA)) saida.push(i);
+    else if (!feitas.has(i.categoriaGTA)) {
+      feitas.add(i.categoriaGTA);
+      saida.push(...novas.filter((n) => n.categoriaGTA === i.categoriaGTA));
+    }
+  }
+  saida.push(...novas.filter((n) => !feitas.has(n.categoriaGTA)));
+  return saida;
+}
+
 /**
  * Ajuste das linhas depois da pesagem: uma linha por categoria × carga, com a
  * quantidade pesada. Raça, qualidade, RC e valores da @ vêm da linha original

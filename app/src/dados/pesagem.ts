@@ -4,8 +4,10 @@
  * sistema. Correções e exclusões vão para o log de auditoria.
  */
 import type { BancoLocal } from './banco-local';
-import { novoId } from './oportunidades';
-import { linhasPelaPesagem } from '../dominio/compra/pesagem';
+import { novoId, salvarOportunidade } from './oportunidades';
+import { animaisAtivos } from '../dominio/compra/calculos';
+import { ajustarCategorias, categoriasExcedidas, linhasPelaPesagem } from '../dominio/compra/pesagem';
+import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 import type { AnimalPesado, MapaPesagem, Oportunidade, RegistroAuditoria, Usuario } from '../dominio/compra/tipos';
 
 const agora = () => new Date().toISOString();
@@ -55,7 +57,29 @@ async function mudarStatus(db: BancoLocal, u: Usuario, opId: string, de: Oportun
   await db.auditoria.add(auditoria(u, 'oportunidade', opId, 'alterar', 'status', op.status, para));
 }
 
-export type NovoAnimal = Pick<AnimalPesado, 'idUsual' | 'categoriaGTA' | 'pesoVivoKg' | 'carga'> &
+/**
+ * Mantém as linhas da oportunidade de acordo com o mapa, sem ação do usuário:
+ * - durante a pesagem, a categoria que passar da quantidade prevista tem as
+ *   suas linhas refeitas pelos animais pesados (as demais continuam previstas);
+ * - com a pesagem concluída, todas as linhas seguem o mapa (soma = pesados).
+ */
+async function sincronizarLinhas(db: BancoLocal, u: Usuario, opId: string) {
+  const op = await db.oportunidades.get(opId);
+  if (!op || !podePesar(op)) return;
+  const mapa = await mapaDaOportunidade(db, opId);
+  const animais = await animaisDaOportunidade(db, opId);
+  const concluida = !!mapa?.concluidoEm;
+  const itens = concluida
+    ? linhasPelaPesagem(op.itens, animais, novoId)
+    : ajustarCategorias(op.itens, animais, categoriasExcedidas(op.itens, animais), novoId);
+  let status = op.status;
+  if (concluida && animaisAtivos(animais).length && validarLinhasContraPesagem(itens, animais).length === 0 &&
+    ['pesagem_concluida', 'em_pesagem', 'oportunidade_aberta'].includes(status)) status = 'linhas_ajustadas';
+  if (status === op.status && JSON.stringify(itens) === JSON.stringify(op.itens)) return;
+  await salvarOportunidade(db, u, { ...op, itens, status });
+}
+
+export type NovoAnimal =Pick<AnimalPesado, 'idUsual' | 'categoriaGTA' | 'pesoVivoKg' | 'carga'> &
   Partial<Pick<AnimalPesado, 'sexo' | 'observacao' | 'origemPeso'>>;
 
 /** Grava um animal (ou vários, na importação) numa transação só. */
@@ -78,7 +102,8 @@ export async function registrarAnimais(db: BancoLocal, u: Usuario, opId: string,
     }));
     await db.animais.bulkAdd(gravados.map((a) => ({ ...a, sincronizado: 0 as const })));
     if (mapa.concluidoEm) await db.mapas.put({ ...mapa, concluidoEm: undefined, alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
-    await mudarStatus(db, u, opId, ['oportunidade_aberta', 'pesagem_concluida'], 'em_pesagem');
+    await mudarStatus(db, u, opId, ['oportunidade_aberta', 'pesagem_concluida', 'linhas_ajustadas'], 'em_pesagem');
+    await sincronizarLinhas(db, u, opId);
     return gravados;
   });
 }
@@ -86,7 +111,7 @@ export async function registrarAnimais(db: BancoLocal, u: Usuario, opId: string,
 const CAMPOS_ANIMAL = ['idUsual', 'categoriaGTA', 'sexo', 'pesoVivoKg', 'carga', 'observacao'] as const;
 
 export async function corrigirAnimal(db: BancoLocal, u: Usuario, id: string, p: Partial<NovoAnimal>) {
-  return db.transaction('rw', db.animais, db.auditoria, async () => {
+  return db.transaction('rw', [db.mapas, db.animais, db.oportunidades, db.auditoria], async () => {
     const a = await db.animais.get(id);
     if (!a) return;
     const novo = { ...a, ...p, idUsual: (p.idUsual ?? a.idUsual).trim(), sincronizado: 0 as const };
@@ -94,25 +119,33 @@ export async function corrigirAnimal(db: BancoLocal, u: Usuario, id: string, p: 
     if (!regs.length) return;
     await db.animais.put(novo);
     await db.auditoria.bulkAdd(regs);
+    await sincronizarLinhas(db, u, await opDoMapa(db, a.mapaId));
   });
 }
 
 /** Exclusão lógica: o animal some dos totais, mas fica no banco e no log. */
 export async function excluirAnimal(db: BancoLocal, u: Usuario, id: string) {
-  return db.transaction('rw', db.animais, db.auditoria, async () => {
+  return db.transaction('rw', [db.mapas, db.animais, db.oportunidades, db.auditoria], async () => {
     const a = await db.animais.get(id);
     if (!a || a.excluido) return;
     await db.animais.put({ ...a, excluido: true, sincronizado: 0 });
     await db.auditoria.add(auditoria(u, 'animal', id, 'excluir', undefined, { idUsual: a.idUsual, pesoVivoKg: a.pesoVivoKg }, undefined));
+    await sincronizarLinhas(db, u, await opDoMapa(db, a.mapaId));
   });
 }
 
+async function opDoMapa(db: BancoLocal, mapaId: string): Promise<string> {
+  return (await db.mapas.get(mapaId))?.oportunidadeId ?? '';
+}
+
 export async function concluirPesagem(db: BancoLocal, u: Usuario, opId: string) {
-  return db.transaction('rw', [db.mapas, db.oportunidades, db.auditoria], async () => {
+  return db.transaction('rw', [db.mapas, db.animais, db.oportunidades, db.auditoria], async () => {
     const mapa = await mapaDaOportunidade(db, opId);
     if (!mapa) return;
     await db.mapas.put({ ...mapa, concluidoEm: agora(), alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
     await mudarStatus(db, u, opId, ['oportunidade_aberta', 'em_pesagem'], 'pesagem_concluida');
+    // linhas da oportunidade passam a seguir o mapa (soma = pesados) → "Linhas ajustadas"
+    await sincronizarLinhas(db, u, opId);
   });
 }
 
