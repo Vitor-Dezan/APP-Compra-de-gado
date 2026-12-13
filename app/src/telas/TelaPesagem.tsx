@@ -14,7 +14,7 @@ import {
 } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { animaisAtivos, proximoIdUsual } from '../dominio/compra/calculos';
-import { lerArquivoBalanca, resumoPesagem, type LeituraBalanca } from '../dominio/compra/pesagem';
+import { lerArquivoBalanca, previstoXPesado, resumoPesagem, type LeituraBalanca } from '../dominio/compra/pesagem';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { AnimalPesado, Sexo } from '../dominio/compra/tipos';
 import { validarAnimal, type AlertaPesagem } from '../dominio/compra/validacoes';
@@ -37,6 +37,7 @@ export default function TelaPesagem() {
   const animais = useLiveQuery(() => animaisDaOportunidade(banco, id), [id]) ?? NENHUM;
   const ativos = useMemo(() => animaisAtivos(animais), [animais]);
   const resumo = useMemo(() => (op ? resumoPesagem(op, animais) : null), [op, animais]);
+  const pxp = useMemo(() => previstoXPesado(op ?? { itens: [] }, animais), [op, animais]);
 
   // só as categorias que estão nas linhas da oportunidade
   const categorias = useMemo(() => {
@@ -187,8 +188,8 @@ export default function TelaPesagem() {
 
   async function concluir() {
     if (!op) return;
-    if (resumo!.cabecas !== resumo!.previstas &&
-      !confirm(`Foram pesados ${resumo!.cabecas} animais e a oportunidade prevê ${resumo!.previstas}. Concluir mesmo assim? As linhas da oportunidade passam a ter as quantidades pesadas.`)) return;
+    if (pxp.pesado !== pxp.previsto &&
+      !confirm(`Foram pesados ${pxp.pesado} animais e a oportunidade foi criada com ${pxp.previsto}. Concluir mesmo assim? As linhas da oportunidade passam a ter as quantidades pesadas.`)) return;
     await concluirPesagem(banco, u, op.id);
     setAviso('Pesagem concluída. As linhas da oportunidade foram ajustadas pelo mapa.');
   }
@@ -220,10 +221,24 @@ export default function TelaPesagem() {
       </section>
 
       <section className="cards" aria-label="Totais da pesagem">
-        <div className={'card' + (resumo.cabecas > resumo.previstas ? ' alerta-card' : '')}>
+        <div className={'card' + (pxp.pesado > pxp.previsto ? ' alerta-card' : '')}>
           <span>Cabeças pesadas</span>
-          <strong>{resumo.cabecas} / {resumo.previstas}</strong>
-          <small>pesadas / previstas</small>
+          <strong>{pxp.pesado} / {pxp.previsto}</strong>
+          <small>
+            pesadas / criadas na oportunidade
+            {pxp.pesado !== pxp.previsto && (
+              <> · <b>{pxp.pesado > pxp.previsto ? `+${pxp.pesado - pxp.previsto} a mais` : `faltam ${pxp.previsto - pxp.pesado}`}</b></>
+            )}
+          </small>
+        </div>
+        <div className="card por-categoria">
+          <span>Por categoria</span>
+          {pxp.porCategoria.map((c) => (
+            <div key={c.categoriaGTA} className={c.pesado > c.previsto ? 'acima' : ''}>
+              {descCat(c.categoriaGTA)} <b className="num">{c.pesado} / {c.previsto}</b>
+            </div>
+          ))}
+          <small>pesadas / criadas</small>
         </div>
         <div className="card"><span>Peso médio</span><strong>{num(resumo.pesoMedio, 1)} kg</strong></div>
         <div className="card destaque"><span>Total de Arrobas</span><strong>{num(resumo.totalArrobas)}</strong><small>peso vivo × RC ÷ 15</small></div>

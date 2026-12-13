@@ -10,7 +10,7 @@ import {
   itensAjustados,
   registrarAnimais,
 } from './pesagem';
-import { resumoPesagem } from '../dominio/compra/pesagem';
+import { previstoXPesado, resumoPesagem } from '../dominio/compra/pesagem';
 import type { Usuario } from '../dominio/compra/tipos';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 
@@ -118,6 +118,11 @@ describe('mapa de pesagem offline', () => {
       ['F05-12', undefined, 10, 300], // fêmeas continuam previstas
     ]);
     expect(itens[0].id).toBe(op.itens[0].id); // mesma linha, auditada
+    // a quantidade criada na oportunidade continua guardada
+    const salva = (await db.oportunidades.get(op.id))!;
+    expect(salva.previstoPorCategoria).toEqual({ 'M13-24': 2, 'F05-12': 10 });
+    const pxp = previstoXPesado(salva, await animaisDaOportunidade(db, op.id));
+    expect([pxp.pesado, pxp.previsto]).toEqual([3, 12]);
     const log = await db.auditoria.where('entidade').equals('item').toArray();
     expect(log.some((r) => r.acao === 'criar')).toBe(true);
     db.close();

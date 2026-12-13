@@ -166,6 +166,11 @@ export interface Oportunidade extends Carimbo {
   /** Sim = virou negociação; Não = não virou (com motivo) */
   compraNegociada: boolean | null;
   motivoReprovacao?: string;
+  /**
+   * Quantidade criada na oportunidade, por categoria da GTA, guardada no início
+   * da pesagem (as linhas depois seguem o mapa; este número não muda).
+   */
+  previstoPorCategoria?: Record<string, number>;
   /** comissão total do corretor (R$). Ver também comissaoPorArroba. */
   comissaoTotal?: number;
   /** alternativa: comissão em R$/@ (a calculadora trabalha assim) */

@@ -13,6 +13,7 @@ import {
 import { itensAjustados, podePesar } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
+import { previstoXPesado } from '../dominio/compra/pesagem';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { ItemOportunidade, Oportunidade, QualidadeAnimal } from '../dominio/compra/tipos';
 import {
@@ -311,7 +312,8 @@ export default function TelaOportunidade() {
         {pesados > 0 && (
           <div className={'alerta conferencia ' + (errosLinhas.length ? '' : 'ok')}>
             <span>
-              Animais pesados: <strong>{pesados}</strong> · soma das linhas: <strong>{somaLinhas}</strong>
+              Criados na oportunidade: <strong>{previstoXPesado(op, animais).previsto}</strong> ·
+              {' '}animais pesados: <strong>{pesados}</strong> · soma das linhas: <strong>{somaLinhas}</strong>
               {errosLinhas.length ? '' : ' · as linhas conferem com a pesagem.'}
             </span>
             {errosLinhas.length > 0 && <ul>{errosLinhas.map((e) => <li key={e}>{e}</li>)}</ul>}

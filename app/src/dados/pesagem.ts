@@ -6,7 +6,7 @@
 import type { BancoLocal } from './banco-local';
 import { novoId, salvarOportunidade } from './oportunidades';
 import { animaisAtivos } from '../dominio/compra/calculos';
-import { ajustarCategorias, categoriasExcedidas, linhasPelaPesagem } from '../dominio/compra/pesagem';
+import { ajustarCategorias, categoriasExcedidas, linhasPelaPesagem, quantidadePorCategoria } from '../dominio/compra/pesagem';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 import type { AnimalPesado, MapaPesagem, Oportunidade, RegistroAuditoria, Usuario } from '../dominio/compra/tipos';
 
@@ -75,8 +75,10 @@ async function sincronizarLinhas(db: BancoLocal, u: Usuario, opId: string) {
   let status = op.status;
   if (concluida && animaisAtivos(animais).length && validarLinhasContraPesagem(itens, animais).length === 0 &&
     ['pesagem_concluida', 'em_pesagem', 'oportunidade_aberta'].includes(status)) status = 'linhas_ajustadas';
-  if (status === op.status && JSON.stringify(itens) === JSON.stringify(op.itens)) return;
-  await salvarOportunidade(db, u, { ...op, itens, status });
+  // guarda a quantidade criada na oportunidade antes de as linhas seguirem o mapa
+  const previstoPorCategoria = op.previstoPorCategoria ?? quantidadePorCategoria(op.itens);
+  if (op.previstoPorCategoria && status === op.status && JSON.stringify(itens) === JSON.stringify(op.itens)) return;
+  await salvarOportunidade(db, u, { ...op, itens, status, previstoPorCategoria });
 }
 
 export type NovoAnimal =Pick<AnimalPesado, 'idUsual' | 'categoriaGTA' | 'pesoVivoKg' | 'carga'> &

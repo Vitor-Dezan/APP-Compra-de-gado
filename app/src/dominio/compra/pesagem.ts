@@ -79,6 +79,29 @@ export function resumoPesagem(op: Pick<Oportunidade, 'itens'>, animais: AnimalPe
   };
 }
 
+/** Quantidade por categoria somando as linhas. */
+export function quantidadePorCategoria(itens: ItemOportunidade[]): Record<string, number> {
+  const r: Record<string, number> = {};
+  for (const i of itens) r[i.categoriaGTA] = (r[i.categoriaGTA] ?? 0) + (i.quantidade || 0);
+  return r;
+}
+
+/** Criado na oportunidade × pesado, por categoria (para mostrar no mapa e na oportunidade). */
+export function previstoXPesado(op: Pick<Oportunidade, 'itens' | 'previstoPorCategoria'>, animais: AnimalPesado[]) {
+  const previsto = op.previstoPorCategoria ?? quantidadePorCategoria(op.itens);
+  const pesado: Record<string, number> = {};
+  for (const a of animaisAtivos(animais)) pesado[a.categoriaGTA] = (pesado[a.categoriaGTA] ?? 0) + 1;
+  const cats = [...new Set([...Object.keys(previsto), ...Object.keys(pesado)])];
+  const porCategoria = cats.map((categoriaGTA) => ({
+    categoriaGTA, previsto: previsto[categoriaGTA] ?? 0, pesado: pesado[categoriaGTA] ?? 0,
+  }));
+  return {
+    previsto: porCategoria.reduce((s, c) => s + c.previsto, 0),
+    pesado: porCategoria.reduce((s, c) => s + c.pesado, 0),
+    porCategoria,
+  };
+}
+
 /** Categorias em que já se pesou mais animais do que a soma das linhas da oportunidade. */
 export function categoriasExcedidas(itens: ItemOportunidade[], animais: AnimalPesado[]): string[] {
   const pesados = new Map<string, number>();
