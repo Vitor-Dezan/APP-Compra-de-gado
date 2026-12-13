@@ -5,7 +5,10 @@ import { semear } from './dados/semente';
 import { ROTULO_PERFIL, trocarPerfil, useUsuario } from './dados/sessao';
 import type { Perfil } from './dominio/compra/tipos';
 import Calculadora from './telas/Calculadora';
+import ListaNegociacoes from './telas/ListaNegociacoes';
 import ListaOportunidades from './telas/ListaOportunidades';
+import TelaCadastros from './telas/TelaCadastros';
+import TelaNegociacao from './telas/TelaNegociacao';
 import TelaOportunidade from './telas/TelaOportunidade';
 import TelaPesagem from './telas/TelaPesagem';
 
@@ -13,7 +16,7 @@ const MODULOS = [
   { nome: 'Modelo de dados e motor de cálculo', fase: 1, pronto: true },
   { nome: 'Oportunidade de compra', fase: 2, pronto: true },
   { nome: 'Mapa de pesagem (offline)', fase: 3, pronto: true },
-  { nome: 'Negociação', fase: 4 },
+  { nome: 'Negociação e cadastros do SAP', fase: 4, pronto: true },
   { nome: 'GTA de compra', fase: 5 },
   { nome: 'Desembarque (offline)', fase: 6 },
   { nome: 'Pedido SAP e relatório', fase: 7 },
@@ -54,7 +57,9 @@ function Cabecalho() {
       <nav>
         <NavLink to="/" end>Início</NavLink>
         <NavLink to="/oportunidades">Oportunidades</NavLink>
+        <NavLink to="/negociacoes">Negociações</NavLink>
         <NavLink to="/calculadora">Calculadora</NavLink>
+        <NavLink to="/cadastros">Cadastros</NavLink>
       </nav>
     </header>
   );
@@ -74,6 +79,9 @@ export default function App() {
             <Route path="/oportunidades" element={<ListaOportunidades />} />
             <Route path="/oportunidades/:id" element={<TelaOportunidade />} />
             <Route path="/oportunidades/:id/pesagem" element={<TelaPesagem />} />
+            <Route path="/oportunidades/:id/negociacao" element={<TelaNegociacao />} />
+            <Route path="/negociacoes" element={<ListaNegociacoes />} />
+            <Route path="/cadastros" element={<TelaCadastros />} />
             <Route path="/calculadora" element={<Calculadora />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>

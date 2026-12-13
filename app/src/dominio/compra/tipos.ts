@@ -47,6 +47,13 @@ export interface DadosBancarios {
   cpfCnpjTitular: string;
 }
 
+export interface Testemunha {
+  nome: string;
+  cpf: string;
+  /** código da testemunha no SAP */
+  codigoSAP?: string;
+}
+
 /** Parceiro de negócio do SAP. Mostrado como "Nº BP – Nome". */
 export interface ParceiroBP {
   /** número do BP no SAP, ex.: "1113" */
@@ -58,8 +65,8 @@ export interface ParceiroBP {
   municipio?: string;
   uf?: string;
   banco?: DadosBancarios;
-  testemunha1?: { nome: string; cpf: string };
-  testemunha2?: { nome: string; cpf: string };
+  testemunha1?: Testemunha;
+  testemunha2?: Testemunha;
   /** origem do cadastro: importado do SAP ou criado no app aguardando o SAP */
   origem: 'sap' | 'pendente_sap';
   atualizadoEm: DataHora;
@@ -257,15 +264,25 @@ export interface DadosBoitel {
   dataLimiteSaida?: Data;
 }
 
+/**
+ * Negociação: nasce da oportunidade com "Compra Negociada = Sim". Tudo o que
+ * já existe na oportunidade (quantidades, @, valores, partes, condição de
+ * pagamento) ou no SAP (dados bancários, testemunhas) é lido de lá, travado;
+ * aqui ficam só os campos próprios da negociação.
+ */
 export interface Negociacao extends Carimbo {
   id: Id;
   oportunidadeId: Id;
+  /** nº da oportunidade de origem (para listar sem abrir a oportunidade) */
+  numeroOportunidade: number;
   dataEmbarque?: Data;
   observacoes?: string;
+  /** só quando a compra é boitel */
   boitel?: DadosBoitel;
   observacoesTransportadora?: string;
   dataPagamento?: Data;
   observacoesFinanceiro?: string;
+  /** parcelas pela condição de pagamento do SAP (recalculadas ao salvar) */
   parcelas: Parcela[];
   dataPagamentoComissao?: Data;
   aprovadaEm?: DataHora;

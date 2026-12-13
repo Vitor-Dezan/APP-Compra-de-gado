@@ -178,6 +178,24 @@ tr.subtotal td { font-weight: 700; background: var(--creme); }
 .alerta.conferencia ul { margin: 0; padding-left: 18px; width: 100%; }
 .alerta.conferencia .dica { width: 100%; font-size: 12px; }
 .tabela-paginada tr.clicavel { cursor: pointer; }
+/* ---- Fase 4: negociação e cadastros ---- */
+textarea {
+  font: inherit; font-size: 16px; color: var(--marrom); background: var(--creme-2); border: 1px solid var(--borda);
+  border-radius: 8px; padding: 10px 12px; width: 100%; resize: vertical;
+}
+textarea:disabled { background: #f7f1e1; color: #6b5535; }
+.abas { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+.abas button {
+  font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  padding: 9px 14px; border-radius: 999px; border: 1px solid var(--borda); background: #fff; color: var(--caramelo);
+}
+.abas button.ativa { background: var(--marrom); border-color: var(--marrom); color: var(--creme); }
+.resumo-custos { list-style: none; padding: 0; margin: 14px 0 0; max-width: 520px; }
+.resumo-custos li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #efe3c4; font-size: 14px; }
+.resumo-custos li b { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.resumo-custos li.total { font-weight: 700; border-bottom: 2px solid var(--borda); }
+label.btn.arquivo { color: var(--creme); }
+h3 + .grade-campos, .painel h3:not(:first-child) { margin-top: 14px; }
 @media (max-width: 720px) {
   .linha-curral, form.linha-curral { grid-template-columns: 1fr 1fr; }
   .linha-curral .cat, form.linha-curral .obs, .acoes-curral, .campo-sexo { grid-column: 1 / -1; }

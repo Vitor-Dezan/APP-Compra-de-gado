@@ -10,6 +10,7 @@ import {
   novoItem,
   salvarOportunidade,
 } from '../dados/oportunidades';
+import { abrirNegociacao, negociacaoDaOportunidade } from '../dados/negociacoes';
 import { itensAjustados, podePesar } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
@@ -58,6 +59,7 @@ export default function TelaOportunidade() {
     const mapas = await banco.mapas.where('oportunidadeId').equals(id).toArray();
     return banco.animais.where('mapaId').anyOf(mapas.map((m) => m.id)).toArray();
   }, [id, nova]) ?? [];
+  const negociacao = useLiveQuery(() => (nova || !id ? undefined : negociacaoDaOportunidade(banco, id)), [id, nova]);
 
   const [op, setOp] = useState<Oportunidade | null>(nova ? rascunho() : null);
   const [alterado, setAlterado] = useState(false);
@@ -128,7 +130,19 @@ export default function TelaOportunidade() {
         return;
       }
       await salvar({ compraNegociada: true, motivoReprovacao: undefined, status: 'compra_negociada' });
-    } else if (valor === false) {
+      // a negociação nasce da oportunidade com "Compra Negociada = Sim"
+      const salvaAgora = await banco.oportunidades.get(op!.id);
+      if (salvaAgora?.compraNegociada) {
+        await abrirNegociacao(banco, u, salvaAgora);
+        setAviso('Compra negociada. A negociação foi aberta.');
+      }
+      return;
+    }
+    if (negociacao?.aprovadaEm) {
+      setErros(['A negociação já foi aprovada. Para mudar "Compra Negociada", o Gestor precisa reabrir a negociação.']);
+      return;
+    }
+    if (valor === false) {
       if (!op!.motivoReprovacao?.trim()) {
         setErros(['Informe o motivo de a compra não ter sido negociada.']);
         return;
@@ -178,6 +192,11 @@ export default function TelaOportunidade() {
             {!nova && (pesados > 0 || podePesar(op)) && (
               <Link className="btn-sec" to={`/oportunidades/${op.id}/pesagem`}>
                 Mapa de pesagem{pesados > 0 ? ` (${pesados})` : ''}
+              </Link>
+            )}
+            {negociacao && (
+              <Link className="btn-sec" to={`/oportunidades/${op.id}/negociacao`}>
+                Negociação{negociacao.aprovadaEm ? ' (aprovada)' : ''} ›
               </Link>
             )}
             {podeEditar && (

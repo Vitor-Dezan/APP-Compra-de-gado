@@ -1,0 +1,445 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { banco } from '../dados/banco-local';
+import { aprovarNegociacao, negociacaoDaOportunidade, reabrirNegociacao, salvarNegociacao } from '../dados/negociacoes';
+import { abrirAnexo, ANEXOS_ACEITOS, anexarArquivo } from '../dados/oportunidades';
+import { podeFazer, useUsuario } from '../dados/sessao';
+import { bloqueiosAprovacao, parcelasDaNegociacao, resumoNegociacao, situacaoNegociacao } from '../dominio/compra/negociacao';
+import { ROTULO_STATUS } from '../dominio/compra/status';
+import type { DadosBancarios, Desembarque, GTA, Negociacao, ParceiroBP, Testemunha } from '../dominio/compra/tipos';
+import { visaoOportunidade } from '../dominio/compra/visao-oportunidade';
+import { CampoNumero } from '../ui/CampoNumero';
+import { useCadastros } from '../ui/cadastros';
+import { brl, dataBR, dataHoraBR, num, tamanhoArquivo } from '../ui/formato';
+
+const ABAS = ['Geral', 'Transportadora', 'Dados financeiros', 'Comissionado', 'Lotes', 'GTAs', 'Resumo', 'Anexos'] as const;
+type Aba = (typeof ABAS)[number];
+
+const NENHUMA_GTA: GTA[] = [];
+const NENHUM_DESEMBARQUE: Desembarque[] = [];
+
+const ROTULO_COMISSAO ={ total: 'valor total', cabeca: 'R$ por cabeça', percentual: '% do valor dos animais' };
+
+export default function TelaNegociacao() {
+  const { id = '' } = useParams();
+  const u = useUsuario();
+  const cad = useCadastros();
+  const op = useLiveQuery(() => banco.oportunidades.get(id), [id]);
+  const salva = useLiveQuery(() => negociacaoDaOportunidade(banco, id), [id]);
+  const animais = useLiveQuery(async () => {
+    const mapas = await banco.mapas.where('oportunidadeId').equals(id).toArray();
+    return banco.animais.where('mapaId').anyOf(mapas.map((m) => m.id)).toArray();
+  }, [id]);
+  const gtas = useLiveQuery(() => (salva ? banco.gtas.where('negociacaoId').equals(salva.id).toArray() : []), [salva?.id]) ?? NENHUMA_GTA;
+  const idsGTA = gtas.map((g) => g.id).join('|');
+  const desembarques = useLiveQuery(
+    () => (idsGTA ? banco.desembarques.where('gtaId').anyOf(idsGTA.split('|')).toArray() : []),
+    [idsGTA],
+  ) ?? NENHUM_DESEMBARQUE;
+
+  const [neg, setNeg] = useState<Negociacao | null>(null);
+  const [alterado, setAlterado] = useState(false);
+  const [aba, setAba] = useState<Aba>('Geral');
+  const [erros, setErros] = useState<string[]>([]);
+  const [aviso, setAviso] = useState('');
+
+  useEffect(() => {
+    if (salva && !alterado) setNeg(salva);
+  }, [salva, alterado]);
+
+  const v = useMemo(() => (op && animais ? visaoOportunidade(op, animais) : null), [op, animais]);
+  const r = useMemo(() => (op && v && animais ? resumoNegociacao(op, v, animais) : null), [op, v, animais]);
+  const condicao = cad.condicoes.find((c) => c.codigo === op?.condicaoPagamento);
+  const parcelas = useMemo(
+    () => (r && neg ? parcelasDaNegociacao(r.valorTotal, condicao, neg.dataEmbarque) : []),
+    [r, neg, condicao],
+  );
+
+  if (op === undefined || salva === undefined || !animais) return <section className="painel"><p>Carregando…</p></section>;
+  if (!op || !neg || !v || !r) {
+    return (
+      <section className="painel">
+        <p>Esta oportunidade ainda não tem negociação. Ela é aberta quando a oportunidade é marcada como "Compra Negociada = Sim".</p>
+        <Link className="voltar" to={'/oportunidades/' + id}>Voltar para a oportunidade</Link>
+      </section>
+    );
+  }
+
+  const aprovada = !!neg.aprovadaEm;
+  const podeNegociar = podeFazer(u, 'originador') && !aprovada;
+  // data de pagamento e observações financeiras: o financeiro ajusta mesmo depois de aprovada
+  const podeFinanceiro = podeFazer(u, 'financeiro') || podeFazer(u, 'originador');
+  const ehGestor = u.perfis.includes('gestor');
+  const fornecedor = cad.parceiros.find((p) => p.numeroBP === op.fornecedorBP);
+  const corretor = cad.parceiros.find((p) => p.numeroBP === op.corretorBP);
+  const bloqueios = bloqueiosAprovacao({ ...neg, parcelas }, op, v, condicao).filter((b) => !b.startsWith('A negociação já'));
+
+  function mudar(p: Partial<Negociacao>) {
+    setNeg({ ...neg!, ...p });
+    setAlterado(true);
+    setAviso('');
+    setErros([]);
+  }
+
+  async function salvar() {
+    const s = await salvarNegociacao(banco, u, { ...neg!, parcelas });
+    setNeg(s);
+    setAlterado(false);
+    setAviso('Salvo.');
+  }
+
+  async function aprovar() {
+    if (bloqueios.length) {
+      setErros(bloqueios);
+      return;
+    }
+    const s = await aprovarNegociacao(banco, u, { ...neg!, parcelas }, op!);
+    setNeg(s);
+    setAlterado(false);
+    setAviso('Negociação aprovada. Próximo passo: GTA de compra.');
+  }
+
+  async function reabrir() {
+    if (!confirm('Reabrir a negociação? Ela volta para "Em negociação" e a oportunidade para "Compra Negociada".')) return;
+    try {
+      const s = await reabrirNegociacao(banco, u, neg!, op!);
+      setNeg(s);
+      setAlterado(false);
+      setAviso('Negociação reaberta.');
+    } catch (e) {
+      setErros([(e as Error).message]);
+    }
+  }
+
+  async function anexar(files: FileList | null) {
+    if (!files?.length) return;
+    const novos = [];
+    for (const f of Array.from(files)) novos.push(await anexarArquivo(banco, u, f));
+    mudar({ anexos: [...neg!.anexos, ...novos] });
+  }
+
+  const descCat = (c: string) => cad.categorias.find((x) => x.codigo === c)?.descricao ?? c;
+  const descRaca = (c: string) => cad.racas.find((x) => x.codigo === c)?.descricao ?? c;
+  const forma = cad.formas.find((f) => f.codigo === op.formaPagamento)?.descricao;
+
+  return (
+    <div className="tela-oportunidade">
+      <section className="painel">
+        <div className="titulo-acoes">
+          <div>
+            <Link to={'/oportunidades/' + op.id} className="voltar">Voltar para a Oportunidade nº {op.numero}</Link>
+            <h2>Negociação de compra</h2>
+            <p className="sub">
+              <span className={'chip ' + (aprovada ? 'st-negociacao_aprovada' : 'st-em_pesagem')}>{situacaoNegociacao(neg)}</span>
+              {' '}· oportunidade nº {op.numero} · {cad.nomeBP(op.fornecedorBP)}
+              {op.controle && <> · {op.controle}</>}
+              {aprovada && <> · aprovada em {dataHoraBR(neg.aprovadaEm)}</>}
+            </p>
+          </div>
+          <div className="botoes">
+            {(podeNegociar || podeFinanceiro) && (
+              <button className="btn-sec" onClick={salvar} disabled={!alterado}>Salvar</button>
+            )}
+            {podeNegociar && <button className="btn" onClick={aprovar}>Aprovar negociação</button>}
+            {aprovada && ehGestor && <button className="btn-sec" onClick={reabrir}>Reabrir</button>}
+          </div>
+        </div>
+        {erros.length > 0 && <ul className="erros" role="alert">{erros.map((e) => <li key={e}>{e}</li>)}</ul>}
+        {aviso && <p className="ok" role="status">{aviso}</p>}
+        {!aprovada && bloqueios.length > 0 && !erros.length && (
+          <p className="info">Para aprovar falta: {bloqueios.join(' · ')}</p>
+        )}
+        <p className="sub">
+          Status da compra: <span className={'chip st-' + op.status}>{ROTULO_STATUS[op.status]}</span>
+          {' '}· quantidades, valores, frete, comissão e condição de pagamento vêm da oportunidade; dados bancários e testemunhas vêm do SAP.
+        </p>
+      </section>
+
+      <section className="cards" aria-label="Valores da negociação">
+        <Card titulo="Cabeças" valor={num(r.quantidade, 0)} sub={`${num(r.totalArrobas)} @`} />
+        <Card titulo="Valor total da compra" valor={brl(r.valorTotal)} sub={`${brl(r.valorPorAnimal)} por animal`} />
+        <Card titulo="Preço por @" valor={brl(r.precoArroba)} sub="média valor negociado" />
+        <Card titulo="Valor Total da Arroba" valor={brl(r.valorTotalArroba)} sub="custo total real ÷ total de @" destaque />
+      </section>
+
+      <nav className="abas" role="tablist" aria-label="Abas da negociação">
+        {ABAS.map((a) => (
+          <button key={a} role="tab" aria-selected={aba === a} className={aba === a ? 'ativa' : ''} onClick={() => setAba(a)}>
+            {a}{a === 'GTAs' && gtas.length ? ` (${gtas.length})` : ''}{a === 'Anexos' && neg.anexos.length ? ` (${neg.anexos.length})` : ''}
+          </button>
+        ))}
+      </nav>
+
+      <section className="painel" role="tabpanel" aria-label={aba}>
+        {aba === 'Geral' && (
+          <>
+            <fieldset className="grade-campos" disabled={!podeNegociar}>
+              <Ver rotulo="Quantidade negociada" valor={num(r.quantidade, 0) + ' cab.'} />
+              <Ver rotulo="Valor por animal" valor={brl(r.valorPorAnimal)} />
+              <Ver rotulo="Valor total da compra" valor={brl(r.valorTotal)} />
+              <label>
+                Data de embarque
+                <input type="date" value={neg.dataEmbarque ?? ''} onChange={(e) => mudar({ dataEmbarque: e.target.value || undefined })} />
+              </label>
+              <Ver rotulo="Preço por @" valor={brl(r.precoArroba)} />
+              <Ver rotulo="Quantidade de @" valor={num(r.totalArrobas)} />
+              <Ver rotulo={r.pesado ? 'Peso médio inicial (pesagem)' : 'Peso médio inicial (estimado)'} valor={num(r.pesoMedioInicialKg, 1) + ' kg'} />
+              <Ver rotulo="Peso Médio Arrobas" valor={num(r.pesoMedioArrobas, 3)} />
+              <label className="largo">
+                Observações
+                <textarea rows={3} value={neg.observacoes ?? ''} onChange={(e) => mudar({ observacoes: e.target.value || undefined })} />
+              </label>
+            </fieldset>
+            {op.tipoCompra === 'boitel' && (
+              <>
+                <h3>Boitel</h3>
+                <fieldset className="grade-campos" disabled={!podeNegociar}>
+                  <label>
+                    Tabela de preço do boitel
+                    <input value={neg.boitel?.tabelaPrecoBoitel ?? ''} onChange={(e) => mudar({ boitel: { ...neg.boitel, tabelaPrecoBoitel: e.target.value || undefined } })} />
+                  </label>
+                  <label>
+                    Quantidade de diárias
+                    <CampoNumero inteiro valor={neg.boitel?.quantidadeDiarias} aoMudar={(n) => mudar({ boitel: { ...neg.boitel, quantidadeDiarias: n } })} />
+                  </label>
+                  <label>
+                    Dias mínimos de confinamento
+                    <CampoNumero inteiro valor={neg.boitel?.diasMinimosConfinamento} aoMudar={(n) => mudar({ boitel: { ...neg.boitel, diasMinimosConfinamento: n } })} />
+                  </label>
+                  <label>
+                    Data limite de saída
+                    <input type="date" value={neg.boitel?.dataLimiteSaida ?? ''} onChange={(e) => mudar({ boitel: { ...neg.boitel, dataLimiteSaida: e.target.value || undefined } })} />
+                  </label>
+                </fieldset>
+              </>
+            )}
+          </>
+        )}
+
+        {aba === 'Transportadora' && (
+          <fieldset className="grade-campos" disabled={!podeNegociar}>
+            <Ver rotulo="Transportador" valor={cad.nomeBP(op.transportadorBP)} largo />
+            <Ver rotulo="Valor do frete" valor={brl(r.freteTotal)} />
+            <Ver rotulo="Frete por cabeça" valor={brl(r.fretePorCabeca)} />
+            <Ver rotulo="Frete por @" valor={brl(r.fretePorArroba)} />
+            <Ver rotulo="Nº de cargas" valor={r.cargas ? num(r.cargas, 0) : '—'} />
+            <label className="largo">
+              Observações
+              <textarea rows={3} value={neg.observacoesTransportadora ?? ''} onChange={(e) => mudar({ observacoesTransportadora: e.target.value || undefined })} />
+            </label>
+          </fieldset>
+        )}
+
+        {aba === 'Dados financeiros' && (
+          <>
+            <h3>Fornecedor</h3>
+            <DadosSAP parceiro={fornecedor} rotulo={cad.nomeBP(op.fornecedorBP)} />
+            <h3>Pagamento</h3>
+            <div className="grade-campos">
+              <Ver rotulo="Condição de pagamento" valor={condicao?.descricao ?? '—'} />
+              <Ver rotulo="Forma de pagamento" valor={forma ?? '—'} />
+              <label>
+                Data de pagamento
+                <input type="date" value={neg.dataPagamento ?? ''} disabled={!podeFinanceiro} onChange={(e) => mudar({ dataPagamento: e.target.value || undefined })} />
+              </label>
+            </div>
+            <div className="tabela-rolagem">
+              <table>
+                <thead><tr><th>Parcela</th><th>Vencimento</th><th className="n">Valor</th></tr></thead>
+                <tbody>
+                  {parcelas.map((p) => (
+                    <tr key={p.numero}><td>{p.numero}</td><td>{dataBR(p.vencimento)}</td><td className="n calc">{brl(p.valor)}</td></tr>
+                  ))}
+                  {!parcelas.length && (
+                    <tr><td colSpan={3} className="vazio-tabela">
+                      {!condicao ? 'A oportunidade não tem condição de pagamento.' : 'Informe a data de embarque (aba Geral): os vencimentos contam a partir dela.'}
+                    </td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <label>
+              Observações
+              <textarea rows={3} value={neg.observacoesFinanceiro ?? ''} disabled={!podeFinanceiro} onChange={(e) => mudar({ observacoesFinanceiro: e.target.value || undefined })} />
+            </label>
+            <h3>Testemunhas</h3>
+            <div className="grade-campos">
+              <VerTestemunha n={1} t={fornecedor?.testemunha1} />
+              <VerTestemunha n={2} t={fornecedor?.testemunha2} />
+            </div>
+          </>
+        )}
+
+        {aba === 'Comissionado' && (
+          op.corretorBP ? (
+            <>
+              <DadosSAP parceiro={corretor} rotulo={cad.nomeBP(op.corretorBP)} />
+              <div className="grade-campos">
+                <Ver rotulo="Valor total da comissão" valor={brl(r.comissaoTotal)} />
+                <Ver rotulo="Comissão por cabeça" valor={brl(r.comissaoPorCabeca)} />
+                <Ver rotulo="Informada como" valor={ROTULO_COMISSAO[op.comissaoTipo ?? 'total']} />
+                <label>
+                  Data de pagamento da comissão
+                  <input type="date" value={neg.dataPagamentoComissao ?? ''} disabled={!podeFinanceiro} onChange={(e) => mudar({ dataPagamentoComissao: e.target.value || undefined })} />
+                </label>
+              </div>
+            </>
+          ) : (
+            <p className="sub">Esta compra não tem corretor.</p>
+          )
+        )}
+
+        {aba === 'Lotes' && (
+          <p className="info">O lote de recepção não é definido na negociação: ele é escolhido no desembarque, na fazenda (opcional).</p>
+        )}
+
+        {aba === 'GTAs' && (
+          <div className="tabela-rolagem">
+            <table>
+              <thead>
+                <tr><th>Nº da GTA</th><th>Série</th><th>Emissão</th><th className="n">Qtd.</th><th className="n">Desembarcada</th><th className="n">Mortos</th><th className="n">Faltando</th><th className="n">Excedentes</th><th>GTA de devolução</th></tr>
+              </thead>
+              <tbody>
+                {gtas.map((g) => {
+                  const d = desembarques.find((x) => x.gtaId === g.id);
+                  const soma = (f: 'vivos' | 'mortos' | 'faltantes') => d ? d.linhas.reduce((s, l) => s + l[f], 0) : null;
+                  return (
+                    <tr key={g.id}>
+                      <td>{g.numeroGTA}</td><td>{g.serie}</td><td>{dataBR(g.dataEmissao)}</td>
+                      <td className="n">{g.linhas.reduce((s, l) => s + l.machos + l.femeas, 0)}</td>
+                      <td className="n">{soma('vivos') ?? '—'}</td><td className="n">{soma('mortos') ?? '—'}</td>
+                      <td className="n">{soma('faltantes') ?? '—'}</td>
+                      <td className="n">{d ? d.excedentes.reduce((s, e) => s + e.quantidade, 0) : '—'}</td>
+                      <td>{g.gtaDevolucao ?? '—'}</td>
+                    </tr>
+                  );
+                })}
+                {!gtas.length && (
+                  <tr><td colSpan={9} className="vazio-tabela">Nenhuma GTA vinculada. Depois de aprovada, a GTA de compra é lançada e já fica vinculada aqui, sem aprovação.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {aba === 'Resumo' && (
+          <>
+            <div className="tabela-rolagem">
+              <table>
+                <thead>
+                  <tr><th>Categoria GTA</th><th>Raça</th><th className="n">Carga</th><th className="n">Qtd.</th><th className="n">Peso médio kg</th><th className="n">Total @</th><th className="n">R$/@</th><th className="n">Valor</th><th className="n">SENAR</th></tr>
+                </thead>
+                <tbody>
+                  {r.linhas.map((l) => (
+                    <tr key={l.itemId}>
+                      <td>{descCat(l.categoriaGTA)}</td><td>{descRaca(l.raca)}</td><td className="n">{l.carga ?? '—'}</td>
+                      <td className="n">{num(l.quantidade, 0)}</td><td className="n calc">{num(l.pesoMedioKg, 1)}</td>
+                      <td className="n calc">{num(l.arrobas)}</td><td className="n calc">{brl(l.valorArroba)}</td>
+                      <td className="n calc">{brl(l.valor)}</td><td className="n calc">{brl(l.senar)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="subtotal">
+                    <td colSpan={3}>Total</td><td className="n">{num(r.quantidade, 0)}</td><td className="n calc">{num(r.pesoMedioInicialKg, 1)}</td>
+                    <td className="n calc">{num(r.totalArrobas)}</td><td className="n calc">{brl(r.precoArroba)}</td>
+                    <td className="n calc">{brl(r.valorTotal)}</td><td className="n calc">{brl(r.senarTotal)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <ul className="resumo-custos">
+              <li><span>Valor dos animais</span><b>{brl(r.valorTotal)}</b></li>
+              <li><span>SENAR (0,20%, por linha)</span><b>{brl(r.senarTotal)}</b></li>
+              <li><span>Comissão ({brl(r.comissaoPorCabeca)}/cab)</span><b>{brl(r.comissaoTotal)}</b></li>
+              <li><span>Frete ({brl(r.fretePorCabeca)}/cab · {brl(r.fretePorArroba)}/@)</span><b>{brl(r.freteTotal)}</b></li>
+              {r.outrosCustos > 0 && <li><span>Outros custos</span><b>{brl(r.outrosCustos)}</b></li>}
+              <li className="total"><span>Custo total real</span><b>{brl(r.custoTotalReal)}</b></li>
+              <li><span>Média Valor Negociado</span><b>{brl(r.precoArroba)}/@</b></li>
+              <li className="total"><span>Valor Total da Arroba</span><b>{brl(r.valorTotalArroba)}/@</b></li>
+            </ul>
+          </>
+        )}
+
+        {aba === 'Anexos' && (
+          <>
+            <ul className="anexos">
+              {neg.anexos.map((a) => (
+                <li key={a.id}>
+                  <button className="link" onClick={() => abrirAnexo(banco, a)}>{a.nome}</button>
+                  <span>{tamanhoArquivo(a.tamanho)} · {dataHoraBR(a.enviadoEm)}</span>
+                  {podeFinanceiro && <button className="btn-icone" aria-label={`Remover ${a.nome}`} onClick={() => mudar({ anexos: neg.anexos.filter((x) => x.id !== a.id) })}>×</button>}
+                </li>
+              ))}
+              {!neg.anexos.length && <li className="sub">Nenhum anexo. Os anexos da oportunidade continuam lá.</li>}
+            </ul>
+            {podeFinanceiro && (
+              <label className="btn-sec arquivo">
+                + Anexar arquivo
+                <input type="file" multiple accept={ANEXOS_ACEITOS} onChange={(e) => { void anexar(e.target.files); e.target.value = ''; }} />
+              </label>
+            )}
+          </>
+        )}
+      </section>
+
+      {alterado && (
+        <div className="barra-salvar">
+          <span>Alterações não salvas</span>
+          <button className="btn" onClick={salvar}>Salvar</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Campo somente leitura (vem da oportunidade ou do SAP). */
+function Ver(p: { rotulo: string; valor: string; largo?: boolean }) {
+  return (
+    <label className={p.largo ? 'largo' : undefined}>
+      {p.rotulo}
+      <input readOnly value={p.valor} tabIndex={-1} />
+    </label>
+  );
+}
+
+function DadosSAP(p: { parceiro?: ParceiroBP; rotulo: string }) {
+  const b: Partial<DadosBancarios> = p.parceiro?.banco ?? {};
+  return (
+    <>
+      <div className="grade-campos">
+        <Ver rotulo="Parceiro (BP)" valor={p.rotulo} />
+        <Ver rotulo="CPF/CNPJ" valor={p.parceiro?.cpfCnpj ?? '—'} />
+        <Ver rotulo="Banco" valor={b.banco ?? '—'} />
+        <Ver rotulo="Agência" valor={b.agencia ?? '—'} />
+        <Ver rotulo="Conta" valor={b.conta ?? '—'} />
+        <Ver rotulo="Titular" valor={b.titular ?? '—'} />
+        <Ver rotulo="CPF/CNPJ do titular" valor={b.cpfCnpjTitular ?? '—'} />
+      </div>
+      {!p.parceiro?.banco && (
+        <p className="info">Sem dados bancários deste BP. Eles vêm do SAP: importe a planilha de BPs em <Link to="/cadastros">Cadastros</Link>.</p>
+      )}
+    </>
+  );
+}
+
+function VerTestemunha(p: { n: 1 | 2; t?: Testemunha }) {
+  return (
+    <>
+      <Ver rotulo={`Testemunha ${p.n}`} valor={p.t?.nome ?? '—'} />
+      <Ver rotulo={`CPF testemunha ${p.n}`} valor={p.t?.cpf || '—'} />
+      <Ver rotulo={`Código SAP testemunha ${p.n}`} valor={p.t?.codigoSAP ?? '—'} />
+    </>
+  );
+}
+
+function Card(p: { titulo: string; valor: string; sub?: string; destaque?: boolean }) {
+  return (
+    <div className={'card' + (p.destaque ? ' destaque' : '')}>
+      <span>{p.titulo}</span>
+      <strong>{p.valor}</strong>
+      {p.sub && <small>{p.sub}</small>}
+    </div>
+  );
+}

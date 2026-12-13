@@ -21,7 +21,7 @@ supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```bash
 cd app
 npm install
-npm test          # 68 testes
+npm test          # 87 testes
 npm run dev       # abre em http://localhost:5173
 ```
 
@@ -62,19 +62,44 @@ O que os testes conferem:
    O sexo acompanha a categoria; tocar no outro sexo gera alerta.
 3. Digite o **peso** e aperte **Enter**: grava (com data, hora e usuário automáticos),
    sugere o próximo **ID usual** e volta ao campo de peso. Pode passar do previsto.
-4. Peso fora de 100–700 kg ou mais de 25% longe da média → alerta; Enter de novo grava.
+4. Peso fora de 100–700 kg ou mais de 25% longe do peso médio da categoria na
+   oportunidade (ou da média já pesada da mesma categoria) → alerta; Enter de novo grava.
    ID repetido é recusado. Toque num animal da lista para **corrigir** ou **excluir**
    (fica no log de auditoria; o excluído sai dos totais).
 5. Totais: cabeças pesadas × previstas, peso médio, **Total de Arrobas**
    (peso vivo × RC da linha ÷ 15), Peso Médio Arrobas, e tabela por carga × categoria.
 6. **Importar arquivo da balança** (CSV/TXT): só o peso, ID e peso, ou com cabeçalho
    ID; Peso; Categoria; Carga. O formato real da balança ainda precisa ser confirmado.
-7. **Concluir pesagem** → na oportunidade, **Ajustar linhas pela pesagem** cria uma
-   linha por categoria × carga com a quantidade pesada (raça, RC e R$/@ vêm das linhas
-   atuais). O **peso médio de cada linha passa a ser o real** e valor, SENAR, @ e cards
-   recalculam. Salvar com a soma batendo leva o status a **Linhas ajustadas**.
-8. Tudo grava no aparelho (IndexedDB) e fica pendente de sincronizar até o Supabase
+7. Só aparecem as categorias da oportunidade. Se uma categoria passa do previsto, as
+   linhas dela seguem o mapa na hora; a quantidade criada na oportunidade continua
+   visível (pesadas / criadas).
+8. **Concluir pesagem** volta para a oportunidade com as linhas já ajustadas (uma por
+   categoria × carga, raça, RC e R$/@ das linhas atuais) e status **Linhas ajustadas**.
+   O **peso médio de cada linha passa a ser o real** e valor, SENAR, @ e cards recalculam.
+9. Tudo grava no aparelho (IndexedDB) e fica pendente de sincronizar até o Supabase
    ser ligado.
+
+### Fase 4 — negociação e cadastros do SAP
+
+1. Na oportunidade, marque **Compra Negociada = Sim**: a negociação é aberta e aparece o
+   botão **Negociação ›** (e o menu **Negociações**, em tabela).
+2. Abas **Geral, Transportadora, Dados financeiros, Comissionado, Lotes, GTAs, Resumo e
+   Anexos**. Quantidade, valor por animal, valor total, preço e quantidade de @, peso
+   médio inicial (da pesagem), frete (total, por cabeça, por @), comissão (total e por
+   cabeça) e condição de pagamento vêm da oportunidade, travados. Banco, agência, conta,
+   titular, CPF/CNPJ e testemunhas vêm do cadastro do SAP, só leitura.
+3. Editáveis: data de embarque, observações, campos de **boitel** (só se a compra for
+   boitel), data de pagamento e data de pagamento da comissão.
+4. **Parcelas** seguem a condição de pagamento, contando os dias a partir da data de
+   embarque (ex.: 30/60 DIAS com embarque em 10/01 → 09/02 e 11/03).
+5. **Aprovar negociação** exige Compra Negociada = Sim, R$/@ em todas as linhas, data de
+   embarque, condição de pagamento e, se acima do máximo, a aprovação do Gestor. A
+   oportunidade vai para **Negociação aprovada**. O Gestor pode **Reabrir** enquanto não
+   houver GTA vinculada. Tudo vai para o log de auditoria.
+6. **Cadastros**: importe a planilha de BPs e a de condições de pagamento exportadas do
+   SAP (CSV com ";"; **Baixar modelo** mostra as colunas). O mesmo BP importado de novo é
+   atualizado. Condição que ainda não existe no SAP pode ser criada como
+   "Pendente no SAP".
 
 ## Instalar no iPhone
 
@@ -87,7 +112,11 @@ botão Compartilhar → **Adicionar à Tela de Início**.
 2. SENAR 0,20% sobre o valor dos animais, por linha, é **custo nosso** e entra no custo total real.
 3. Arrobas = peso vivo × RC da linha ÷ 15.
 4. Média Valor Negociado = valor total ÷ total de @ (dá R$ 476,36; o AgriX mostrava R$ 476,38).
-5. Comissão: valor total (ou R$/@, convertido pelo total de @).
+5. Comissão: valor total, R$ por cabeça ou % do valor dos animais; paga por nós ao corretor
+   (dados bancários do corretor na aba Comissionado).
+10. Vencimentos das parcelas contam a partir da data de embarque.
+11. BPs, dados bancários, testemunhas e condições de pagamento chegam por planilha
+    exportada do SAP (CSV), até haver integração.
 6. ID usual gerado pelo app na pesagem de origem (sequência sugerida, editável).
 7. Nº do pedido SAP: 10 dígitos começando com 45.
 8. Layout do Multbovinos não é copiado; o app cobre o processo antes da entrada no Multbovinos.
