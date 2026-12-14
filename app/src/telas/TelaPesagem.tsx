@@ -190,11 +190,15 @@ export default function TelaPesagem() {
 
   async function concluir() {
     if (!op) return;
-    if (pxp.pesado !== pxp.previsto &&
-      !confirm(`Foram pesados ${pxp.pesado} animais e a oportunidade foi criada com ${pxp.previsto}. Concluir mesmo assim? As linhas da oportunidade passam a ter as quantidades pesadas.`)) return;
+    // sem janela de confirmação: conclui e volta direto para a oportunidade
+    const diferenca = pxp.pesado !== pxp.previsto
+      ? ` Foram pesados ${pxp.pesado} animais (oportunidade criada com ${pxp.previsto}).`
+      : '';
     await concluirPesagem(banco, u, op.id);
     // volta para a oportunidade, já com as linhas ajustadas pelo mapa
-    navigate('/oportunidades/' + op.id, { state: { aviso: 'Pesagem concluída. As linhas foram ajustadas pelo mapa de pesagem.' } });
+    navigate('/oportunidades/' + op.id, {
+      state: { aviso: 'Pesagem concluída. As linhas foram ajustadas pelo mapa de pesagem.' + diferenca },
+    });
   }
 
   const colunas: Coluna<AnimalPesado>[] = [

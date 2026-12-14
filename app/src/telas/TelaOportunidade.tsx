@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import {
   abrirAnexo,
@@ -15,8 +15,9 @@ import { itensAjustados, podePesar } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 import { previstoXPesado } from '../dominio/compra/pesagem';
+import { oportunidadeDaCotacao, previstoXRealizado } from '../dominio/compra/cotacao';
 import { ROTULO_STATUS } from '../dominio/compra/status';
-import type { ItemOportunidade, Oportunidade, QualidadeAnimal, TipoComissao } from '../dominio/compra/tipos';
+import type { AnimalPesado, Cotacao, ItemOportunidade, Oportunidade, QualidadeAnimal, TipoComissao } from '../dominio/compra/tipos';
 import {
   aprovacaoGestorValida,
   bloqueiosCompraNegociada,
@@ -25,7 +26,7 @@ import {
 } from '../dominio/compra/visao-oportunidade';
 import { CampoNumero } from '../ui/CampoNumero';
 import { useCadastros } from '../ui/cadastros';
-import { brl, dataHoraBR, num, pct, tamanhoArquivo } from '../ui/formato';
+import { brl, dataBR, dataHoraBR, num, pct, tamanhoArquivo } from '../ui/formato';
 
 const QUALIDADES: QualidadeAnimal[] = ['Excelente', 'Boa', 'Regular', 'Ruim'];
 
@@ -60,6 +61,10 @@ export default function TelaOportunidade() {
     return banco.animais.where('mapaId').anyOf(mapas.map((m) => m.id)).toArray();
   }, [id, nova]) ?? [];
   const negociacao = useLiveQuery(() => (nova || !id ? undefined : negociacaoDaOportunidade(banco, id)), [id, nova]);
+  // cálculo da calculadora: o que vai abrir a oportunidade nova ou o que originou esta
+  const cotacaoNova = useSearchParams()[0].get('cotacao');
+  const cotacaoId = nova ? cotacaoNova : salva?.cotacaoId;
+  const cotacao = useLiveQuery(() => (cotacaoId ? banco.cotacoes.get(cotacaoId) : undefined), [cotacaoId]);
 
   const [op, setOp] = useState<Oportunidade | null>(nova ? rascunho() : null);
   const [alterado, setAlterado] = useState(false);
@@ -76,6 +81,13 @@ export default function TelaOportunidade() {
     setErros([]);
     setAviso(avisoRecebido);
   }, [id, nova, avisoRecebido]);
+
+  // oportunidade nova a partir de um cálculo salvo: já nasce com fazenda, B3, distância, comissão e a linha
+  useEffect(() => {
+    if (nova && cotacao && !cotacao.oportunidadeId && !alterado) {
+      setOp((atual) => (atual && !atual.cotacaoId ? { ...atual, ...oportunidadeDaCotacao(cotacao, novoItem().id) } : atual));
+    }
+  }, [nova, cotacao, alterado]);
 
   // versão gravada mudou (outro usuário/sincronização): atualiza se não há edição em curso
   useEffect(() => {
@@ -272,7 +284,7 @@ export default function TelaOportunidade() {
           <label>
             Tipo da compra
             <select value={op.tipoCompra} onChange={(e) => mudar({ tipoCompra: e.target.value as Oportunidade['tipoCompra'] })}>
-              <option value="normal">Normal</option>
+              <option value="normal">Compra</option>
               <option value="boitel">Boitel</option>
             </select>
           </label>
@@ -336,6 +348,8 @@ export default function TelaOportunidade() {
         <Card titulo="Frete" valor={`${brl(ind.fretePorCabeca)}/cab`} sub={`${brl(ind.fretePorArroba)}/@`} />
       </section>
 
+      {cotacao && <PainelPrevistoRealizado op={op} cotacao={cotacao} animais={animais} nova={nova} />}
+
       <section className="painel">
         <div className="titulo-acoes">
           <h3>Itens</h3>
@@ -373,7 +387,7 @@ export default function TelaOportunidade() {
             <thead>
               <tr>
                 <th>Categoria GTA</th><th>Raça</th><th>Qualidade</th><th className="n">Qtd</th><th className="n">Carga</th>
-                <th className="n">RC %</th><th className="n">Peso médio kg</th><th className="n">R$/@ ref.</th>
+                <th className="n">RC %</th><th className="n">Peso médio kg</th><th className="n">R$/@ B3</th>
                 <th className="n">R$/@ negociado</th><th className="n">Total @</th><th className="n">Valor</th>
                 <th className="n">SENAR</th><th className="n">Máx. calculadora</th><th className="n" title="Margem projetada sem juros, mesma base da meta da calculadora">Margem s/ juros</th><th></th>
               </tr>
@@ -416,7 +430,7 @@ export default function TelaOportunidade() {
                         <CampoNumero rotulo="Peso médio estimado" valor={it.pesoMedioEstimadoKg} aoMudar={(n) => mudarItem(k, { pesoMedioEstimadoKg: n })} somenteLeitura={travado} />
                       )}
                     </td>
-                    <td><CampoNumero rotulo="R$/@ referência" valor={it.valorArrobaReferencia} aoMudar={(n) => mudarItem(k, { valorArrobaReferencia: n })} somenteLeitura={travado} /></td>
+                    <td><CampoNumero rotulo="R$/@ B3" valor={it.valorArrobaReferencia} aoMudar={(n) => mudarItem(k, { valorArrobaReferencia: n })} somenteLeitura={travado} /></td>
                     <td><CampoNumero rotulo="R$/@ negociado" valor={it.valorArrobaNegociado} aoMudar={(n) => mudarItem(k, { valorArrobaNegociado: n })} somenteLeitura={travado} className="forte" /></td>
                     <td className="n calc">{num(l.calculo.arrobas)}</td>
                     <td className="n calc">{brl(l.calculo.valor)}</td>
@@ -508,6 +522,49 @@ export default function TelaOportunidade() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Cálculo da calculadora (previsto) conferido com a oportunidade como está agora (realizado). */
+function PainelPrevistoRealizado(p: { op: Oportunidade; cotacao: Cotacao; animais: AnimalPesado[]; nova: boolean }) {
+  const { cotacao: c } = p;
+  const pr = previstoXRealizado(c, p.op, p.animais);
+  const dif = pr.valorArroba.diferenca;
+  const linhas: [string, string, string][] = [
+    ['Cabeças', c.quantidade ? num(c.quantidade, 0) : '—', num(pr.cabecas.realizado, 0)],
+    [pr.pesado ? '@ por cabeça (pesagem)' : '@ por cabeça (estimada)', num(pr.arroba.previsto), num(pr.arroba.realizado)],
+    ['B3 (R$/@)', num(pr.precoB3.previsto), num(pr.precoB3.realizado)],
+    ['R$/@ (máx. calculadora × negociado)', brl(pr.valorArroba.previsto), brl(pr.valorArroba.realizado)],
+    ['Margem s/ juros (meta × projetada)', pct(pr.margem.meta), pct(pr.margem.realizado)],
+  ];
+  return (
+    <section className="painel">
+      <h3>Previsto (calculadora) × realizado</h3>
+      <p className="sub">
+        Cálculo salvo em {dataBR(c.criadoEm)} · {c.categoria} · abate previsto em {dataBR(c.dataAbatePrevista)}
+        {p.nova && ' · a oportunidade nova já vem com fazenda, B3, distância, comissão e a linha deste cálculo.'}
+      </p>
+      <div className="tabela-rolagem">
+        <table>
+          <thead>
+            <tr><th></th><th className="n">Previsto</th><th className="n">Realizado</th></tr>
+          </thead>
+          <tbody>
+            {linhas.map(([rot, prev, real]) => (
+              <tr key={rot}><td>{rot}</td><td className="n calc">{prev}</td><td className="n calc">{real}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {dif != null && (
+        <p className={dif > 0 ? 'alerta' : 'ok'}>
+          {dif > 0
+            ? `Negociado ${brl(dif)}/@ acima do previsto pela calculadora.`
+            : `Negociado ${brl(-dif)}/@ abaixo do previsto: os valores se mantêm.`}
+          {pr.valorMaximoAtual != null && ` Máximo recalculado agora (peso e B3 atuais): ${brl(pr.valorMaximoAtual)}/@.`}
+        </p>
+      )}
+    </section>
   );
 }
 

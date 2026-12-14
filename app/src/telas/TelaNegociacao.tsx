@@ -7,7 +7,7 @@ import { abrirAnexo, ANEXOS_ACEITOS, anexarArquivo } from '../dados/oportunidade
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { bloqueiosAprovacao, parcelasDaNegociacao, resumoNegociacao, situacaoNegociacao } from '../dominio/compra/negociacao';
 import { ROTULO_STATUS } from '../dominio/compra/status';
-import type { DadosBancarios, Desembarque, GTA, Negociacao, ParceiroBP, Testemunha } from '../dominio/compra/tipos';
+import type { DadosBancarios, Desembarque, GTA, Negociacao, ParceiroBP } from '../dominio/compra/tipos';
 import { visaoOportunidade } from '../dominio/compra/visao-oportunidade';
 import { CampoNumero } from '../ui/CampoNumero';
 import { useCadastros } from '../ui/cadastros';
@@ -152,7 +152,7 @@ export default function TelaNegociacao() {
         )}
         <p className="sub">
           Status da compra: <span className={'chip st-' + op.status}>{ROTULO_STATUS[op.status]}</span>
-          {' '}· quantidades, valores, frete, comissão e condição de pagamento vêm da oportunidade; dados bancários e testemunhas vêm do SAP.
+          {' '}· quantidades, valores, frete, comissão e condição de pagamento vêm da oportunidade; dados bancários vêm do SAP.
         </p>
       </section>
 
@@ -263,11 +263,6 @@ export default function TelaNegociacao() {
               Observações
               <textarea rows={3} value={neg.observacoesFinanceiro ?? ''} disabled={!podeFinanceiro} onChange={(e) => mudar({ observacoesFinanceiro: e.target.value || undefined })} />
             </label>
-            <h3>Testemunhas</h3>
-            <div className="grade-campos">
-              <VerTestemunha n={1} t={fornecedor?.testemunha1} />
-              <VerTestemunha n={2} t={fornecedor?.testemunha2} />
-            </div>
           </>
         )}
 
@@ -420,16 +415,6 @@ function DadosSAP(p: { parceiro?: ParceiroBP; rotulo: string }) {
       {!p.parceiro?.banco && (
         <p className="info">Sem dados bancários deste BP. Eles vêm do SAP: importe a planilha de BPs em <Link to="/cadastros">Cadastros</Link>.</p>
       )}
-    </>
-  );
-}
-
-function VerTestemunha(p: { n: 1 | 2; t?: Testemunha }) {
-  return (
-    <>
-      <Ver rotulo={`Testemunha ${p.n}`} valor={p.t?.nome ?? '—'} />
-      <Ver rotulo={`CPF testemunha ${p.n}`} valor={p.t?.cpf || '—'} />
-      <Ver rotulo={`Código SAP testemunha ${p.n}`} valor={p.t?.codigoSAP ?? '—'} />
     </>
   );
 }

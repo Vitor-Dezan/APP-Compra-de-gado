@@ -119,6 +119,42 @@ export interface ResponsavelTecnico {
   nome: string;
 }
 
+// ---------------------------------------------------------------- cotação (calculadora)
+
+/**
+ * Cálculo da Formação de Preço salvo: é o "previsto". A oportunidade criada a
+ * partir dele traz o "realizado" (valores negociados e peso real).
+ */
+export interface Cotacao extends Carimbo {
+  id: Id;
+  fazendaId: Fazenda['id'];
+  /** raça e sexo no conceito da calculadora */
+  raca: 'Nelore' | 'Cruzado' | 'Angus';
+  sexo: 'Macho inteiro' | 'Macho castrado' | 'Fêmea';
+  /** categoria da calculadora, ex.: "Macho Nelore" */
+  categoria: string;
+  /** categoria da GTA que a linha da oportunidade vai usar */
+  categoriaGTA: string;
+  quantidade?: number;
+  /** @ de compra (peso vivo ÷ 30) */
+  arroba: number;
+  precoB3: number;
+  comissaoPorArroba: number;
+  distanciaKm: number;
+  cabecasPorCarreta?: number;
+  dataCompra: Data;
+  // resultado
+  valorMaximo: number;
+  valorPorCabeca: number;
+  margemMeta: number;
+  dias: number;
+  arrobaAbate: number;
+  fretePorArroba: number;
+  dataAbatePrevista: Data;
+  /** oportunidade criada com esta cotação */
+  oportunidadeId?: Id;
+}
+
 // ---------------------------------------------------------------- oportunidade
 
 export type TipoCompra = 'normal' | 'boitel';
@@ -202,6 +238,8 @@ export interface Oportunidade extends Carimbo {
   status: StatusCompra;
   itens: ItemOportunidade[];
   anexos: Anexo[];
+  /** cotação da calculadora que originou a oportunidade (previsto × realizado) */
+  cotacaoId?: Id;
   /** Gestor aprovou pagar acima do valor máximo da calculadora */
   aprovacaoGestor?: {
     em: DataHora;
@@ -361,7 +399,7 @@ export interface Desembarque extends Carimbo {
 
 export interface RegistroAuditoria {
   id: Id;
-  entidade: 'oportunidade' | 'item' | 'animal' | 'negociacao' | 'gta' | 'desembarque' | 'premissas';
+  entidade: 'oportunidade' | 'item' | 'animal' | 'negociacao' | 'gta' | 'desembarque' | 'premissas' | 'cotacao';
   entidadeId: Id;
   acao: 'criar' | 'alterar' | 'excluir';
   campo?: string;

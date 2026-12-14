@@ -13,6 +13,7 @@ import type {
   Oportunidade,
   ParceiroBP,
   CondicaoPagamento,
+  Cotacao,
   RegistroAuditoria,
   ResponsavelTecnico,
 } from '../dominio/compra/tipos';
@@ -37,6 +38,8 @@ export class BancoLocal extends Dexie {
   responsaveis!: Table<ResponsavelTecnico, string>;
   /** sequências locais, ex.: nº da oportunidade */
   contadores!: Table<{ nome: string; valor: number }, string>;
+  /** cotações salvas da calculadora (previsto) */
+  cotacoes!: Table<Cotacao & ControleSync, string>;
 
   constructor(nome = 'compra-gado') {
     super(nome);
@@ -55,6 +58,9 @@ export class BancoLocal extends Dexie {
       arquivos: 'id',
       responsaveis: 'id, nome',
       contadores: 'nome',
+    });
+    this.version(3).stores({
+      cotacoes: 'id, oportunidadeId, criadoEm, sincronizado',
     });
   }
 }

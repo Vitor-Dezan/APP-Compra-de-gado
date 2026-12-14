@@ -52,6 +52,8 @@ export async function criarOportunidade(
   };
   await db.oportunidades.add({ ...op, sincronizado: 0 });
   await db.auditoria.add(registro(u, op.id, 'oportunidade', 'criar'));
+  // criada a partir de uma cotação da calculadora: liga as duas (previsto × realizado)
+  if (op.cotacaoId) await db.cotacoes.update(op.cotacaoId, { oportunidadeId: op.id, sincronizado: 0 });
   return op;
 }
 

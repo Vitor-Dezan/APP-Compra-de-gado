@@ -21,7 +21,7 @@ supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```bash
 cd app
 npm install
-npm test          # 87 testes
+npm test          # 93 testes
 npm run dev       # abre em http://localhost:5173
 ```
 
@@ -79,6 +79,17 @@ O que os testes conferem:
 9. Tudo grava no aparelho (IndexedDB) e fica pendente de sincronizar até o Supabase
    ser ligado.
 
+### Calculadora → oportunidade (previsto × realizado)
+
+1. Em **Calculadora**, o resultado mostra a **data prevista de abate** (hoje + dias na fazenda).
+2. Informe a categoria da GTA e, se quiser, as cabeças; toque **Salvar cálculo** e depois
+   **Criar oportunidade com este cálculo**: a oportunidade nasce com fazenda, B3,
+   distância, comissão e uma linha (categoria, raça, peso = @ × 30, R$/@ B3).
+3. Na oportunidade aparece o painel **Previsto (calculadora) × realizado**: cabeças, @,
+   B3, R$/@ máximo × negociado e margem. O histórico fica na tela da Calculadora.
+4. Tipo da compra: **Compra** ou **Boitel**. A coluna de referência dos itens chama
+   **R$/@ B3**.
+
 ### Fase 4 — negociação e cadastros do SAP
 
 1. Na oportunidade, marque **Compra Negociada = Sim**: a negociação é aberta e aparece o
@@ -87,7 +98,7 @@ O que os testes conferem:
    Anexos**. Quantidade, valor por animal, valor total, preço e quantidade de @, peso
    médio inicial (da pesagem), frete (total, por cabeça, por @), comissão (total e por
    cabeça) e condição de pagamento vêm da oportunidade, travados. Banco, agência, conta,
-   titular, CPF/CNPJ e testemunhas vêm do cadastro do SAP, só leitura.
+   titular e CPF/CNPJ vêm do cadastro do SAP, só leitura (testemunhas não aparecem).
 3. Editáveis: data de embarque, observações, campos de **boitel** (só se a compra for
    boitel), data de pagamento e data de pagamento da comissão.
 4. **Parcelas** seguem a condição de pagamento, contando os dias a partir da data de
@@ -115,7 +126,7 @@ botão Compartilhar → **Adicionar à Tela de Início**.
 5. Comissão: valor total, R$ por cabeça ou % do valor dos animais; paga por nós ao corretor
    (dados bancários do corretor na aba Comissionado).
 10. Vencimentos das parcelas contam a partir da data de embarque.
-11. BPs, dados bancários, testemunhas e condições de pagamento chegam por planilha
+11. BPs, dados bancários e condições de pagamento chegam por planilha
     exportada do SAP (CSV), até haver integração.
 6. ID usual gerado pelo app na pesagem de origem (sequência sugerida, editável).
 7. Nº do pedido SAP: 10 dígitos começando com 45.
