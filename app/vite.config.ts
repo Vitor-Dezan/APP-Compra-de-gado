@@ -7,6 +7,8 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // o link publicado é protegido por e-mail: o manifesto precisa ir com o login
+      useCredentials: true,
       includeAssets: ['icone-180.png'],
       manifest: {
         name: 'Compra de Gado · Jotabasso',

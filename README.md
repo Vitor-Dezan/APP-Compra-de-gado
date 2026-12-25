@@ -152,7 +152,14 @@ O que os testes conferem:
 
 ## Instalar no iPhone
 
-Depois de publicado (ex.: Vercel ou Netlify, gratuito), abra o endereço no **Safari** →
+Hospedagem: **Cloudflare Pages**, ligada a este repositório.
+
+- Diretório raiz: `app` · comando: `npm run build` · saída: `dist`
+- Antes de passar o link, ligue o **Cloudflare Access** no endereço de produção e libere só
+  os e-mails da equipe. O app ainda não tem login próprio e leva as premissas de custo e margem.
+
+
+Depois de publicado, abra o endereço no **Safari** →
 botão Compartilhar → **Adicionar à Tela de Início**.
 
 ## Premissas adotadas (confirmar)
