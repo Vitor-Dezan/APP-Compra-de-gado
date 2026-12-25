@@ -119,7 +119,8 @@ O que os testes conferem:
    deixa passar da quantidade negociada. Pode ser alterado depois de aprovada.
 8. **Aparte e venda**: separa por sexo e raça e divide em lotes de até 150 animais, do mais
    pesado ao mais leve (250 cab. = 125 + 125). Um grupo que cabe numa baia só é dividido se a
-   média dos lotes diferir 30 kg ou mais e cada um tiver ao menos 1/3 da baia. Os dois números
+   média dos lotes diferir 30 kg ou mais e cada um tiver ao menos 1/3 da baia. Em **Quantidade
+   de apartes** dá para escolher quantos lotes fazer (mínimo de um por sexo e raça). Os números
    são editáveis. Cada baia passa pelo motor da calculadora com
    o seu peso médio e mostra dias, data de abate e contrato da B3. A tabela por mês mostra @,
    contratos (330 @), preço de equilíbrio e lucro com o preço da B3 digitado.

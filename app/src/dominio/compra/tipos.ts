@@ -322,6 +322,8 @@ export interface ParametrosAparte {
   cabecasPorBaia: number;
   /** diferença entre a média do lote pesado e a do leve que justifica separar: 30 kg */
   diferencaKg: number;
+  /** quantidade total de apartes escolhida pelo usuário; vazio = automático */
+  quantidadeLotes?: number;
 }
 
 export interface DadosBoitel {

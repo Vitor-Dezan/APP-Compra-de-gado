@@ -107,7 +107,24 @@ export interface EstimativaAparte {
   /** animais sem peso nenhum informado: ficam fora da estimativa */
   semPeso: number;
   lotes: LoteAparte[];
+  /** menor quantidade de apartes possível: um por sexo e raça */
+  minimoLotes: number;
   meses: MesVenda[];
+}
+
+/**
+ * Reparte a quantidade de apartes escolhida entre os grupos de sexo e raça:
+ * um para cada e o resto, um a um, para o grupo com os lotes maiores.
+ */
+export function distribuirLotes(tamanhos: number[], total: number): number[] {
+  const k = tamanhos.map(() => 1);
+  for (let falta = Math.floor(total) - k.length; falta > 0; falta--) {
+    let maior = -1;
+    tamanhos.forEach((n, i) => { if (n > k[i] && (maior < 0 || n / k[i] > tamanhos[maior] / k[maior])) maior = i; });
+    if (maior < 0) break; // já tem um animal por lote
+    k[maior]++;
+  }
+  return k;
 }
 
 /** Grupo que cabe numa baia só é dividido se cada lote ficar com pelo menos 1/3 da baia. */
@@ -118,8 +135,9 @@ const OCUPACAO_MINIMA = 1 / 3;
  * define quantos lotes são. Grupo que cabe numa baia só vira pesado + leve
  * quando a MÉDIA dos dois difere pelo menos `diferencaKg` e nenhum fica pequeno.
  * Animal muito leve ou muito pesado fica no lote mais próximo, sem baia própria.
+ * Com `quantidade`, faz exatamente essa quantidade de lotes, mesmo acima da lotação.
  */
-export function formarBaias<T extends { peso: number }>(animais: T[], p: ParametrosAparte): T[][] {
+export function formarBaias<T extends { peso: number }>(animais: T[], p: ParametrosAparte, quantidade?: number): T[][] {
   const n = animais.length;
   if (!n) return [];
   const cab = Math.max(1, Math.floor(p.cabecasPorBaia));
@@ -127,6 +145,7 @@ export function formarBaias<T extends { peso: number }>(animais: T[], p: Paramet
   // a sobra da divisão vai para os lotes mais leves
   const dividir = (k: number) => Array.from({ length: k }, (_, i) => ordem.slice(Math.floor((i * n) / k), Math.floor(((i + 1) * n) / k)));
   const media = (l: T[]) => l.reduce((s, a) => s + a.peso, 0) / l.length;
+  if (quantidade) return dividir(Math.min(n, Math.max(1, Math.floor(quantidade))));
   if (n > cab) return dividir(Math.ceil(n / cab));
   const [pesado, leve] = dividir(2);
   const separa = pesado.length >= Math.max(1, cab * OCUPACAO_MINIMA) && media(pesado) - media(leve) >= p.diferencaKg - 1e-9;
@@ -158,7 +177,8 @@ export function estimarAparte(p: {
   const grupos = new Map<string, (AnimalDaLinha & { peso: number; sexo: SexoCalculadora })[]>();
   for (const a of comPeso) {
     const cat = CATEGORIAS_GTA.find((c) => c.codigo === a.item.categoriaGTA);
-    if (!cat) continue;
+    const raca = RACAS.find((r) => r.codigo === a.item.raca);
+    if (!cat || !raca || !categoriaCalculadora(cat, raca, a.item.castrado)) continue;
     const sexo = sexoCalculadora(cat, a.item.castrado);
     const k = sexo + '|' + a.item.raca;
     const g = grupos.get(k) ?? [];
@@ -167,8 +187,10 @@ export function estimarAparte(p: {
   }
 
   const lotes: LoteAparte[] = [];
-  for (const g of grupos.values()) {
-    for (const baia of formarBaias(g, param)) {
+  const gs = [...grupos.values()];
+  const escolhidos = param.quantidadeLotes ? distribuirLotes(gs.map((g) => g.length), param.quantidadeLotes) : [];
+  for (const [k, g] of gs.entries()) {
+    for (const baia of formarBaias(g, param, escolhidos[k])) {
       const { item, sexo } = baia[0];
       const raca = RACAS.find((r) => r.codigo === item.raca);
       const cat = CATEGORIAS_GTA.find((c) => c.codigo === item.categoriaGTA);
@@ -252,6 +274,7 @@ export function estimarAparte(p: {
     estimados: comPeso.filter((a) => !a.animal).length,
     semPeso: todos.length - comPeso.length,
     lotes,
+    minimoLotes: gs.length,
     meses,
   };
 }

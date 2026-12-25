@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { oportunidade1044 } from '../../dados/semente';
-import { estimarAparte, formarBaias, animaisPorLinha } from './aparte';
+import { distribuirLotes, estimarAparte, formarBaias, animaisPorLinha } from './aparte';
 import { cabecasDaCarreta, saldoCarretas, sugerirCarretas, validarCarretas } from './carretas';
 import type { AnimalPesado, ItemOportunidade } from './tipos';
 import { visaoOportunidade } from './visao-oportunidade';
@@ -40,6 +40,14 @@ describe('formação das baias', () => {
     }
     expect(formarBaias([], p)).toEqual([]);
   });
+  it('quantidade escolhida manda na divisão', () => {
+    expect(formarBaias(gado(163, 300, 510), p, 4).map((l) => l.length)).toEqual([40, 41, 41, 41]);
+    expect(formarBaias(gado(250, 285, 375), p, 1).map((l) => l.length)).toEqual([250]);
+    expect(formarBaias(gado(3, 285, 375), p, 9)).toHaveLength(3);
+    expect(distribuirLotes([100, 50], 3)).toEqual([2, 1]);
+    expect(distribuirLotes([100, 50], 1)).toEqual([1, 1]);
+    expect(distribuirLotes([2, 1], 9)).toEqual([2, 1]);
+  });
 });
 
 describe('estimativa de aparte e mês de venda', () => {
@@ -60,6 +68,11 @@ describe('estimativa de aparte e mês de venda', () => {
       'Fêmea,NE,2', 'Macho inteiro,CO,1', 'Macho inteiro,NE,2', 'Macho inteiro,NE,2',
     ]);
     expect(e.cabecas).toBe(7);
+    expect(e.minimoLotes).toBe(3);
+    const q = (quantidadeLotes: number) => estimarAparte({ op, animais, dataEmbarque: '2027-01-10', parametros: { ...parametros, quantidadeLotes } }).lotes;
+    expect(q(1)).toHaveLength(3);
+    expect(q(5)).toHaveLength(5);
+    expect(q(5).reduce((s, l) => s + l.cabecas, 0)).toBe(7);
     expect(e.estimados).toBe(0);
   });
 

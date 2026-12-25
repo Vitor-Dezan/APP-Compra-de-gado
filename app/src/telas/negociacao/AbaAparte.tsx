@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { APARTE_PADRAO, ARROBAS_POR_CONTRATO, estimarAparte } from '../../dominio/compra/aparte';
 import { hojeISO } from '../../dominio/compra/datas';
-import type { AnimalPesado, Negociacao, Oportunidade } from '../../dominio/compra/tipos';
+import type { AnimalPesado, Negociacao, Oportunidade, ParametrosAparte } from '../../dominio/compra/tipos';
 import { baixarCSV } from '../../integracoes/arquivo';
 import { CampoNumero } from '../../ui/CampoNumero';
 import { brl, dataBR, num, pct } from '../../ui/formato';
@@ -18,14 +18,24 @@ export function AbaAparte(p: {
   aoMudar: (m: Partial<Negociacao>) => void;
 }) {
   const { op, neg, animais, dataEntradaReal } = p;
-  const param = neg.aparte ?? APARTE_PADRAO;
+  // compra finalizada: dá para simular o aparte na tela, sem gravar
+  const [simulado, setSimulado] = useState<ParametrosAparte>();
+  const param = (p.podeEditar ? undefined : simulado) ?? neg.aparte ?? APARTE_PADRAO;
+  const mudarParam = (m: Partial<ParametrosAparte>) => {
+    const novo = { ...param, ...m };
+    if (p.podeEditar) p.aoMudar({ aparte: novo });
+    else setSimulado(novo);
+  };
   const e = useMemo(
     () => estimarAparte({
       op, animais, dataEntradaReal, dataEmbarque: neg.dataEmbarque ?? hojeISO(),
-      parametros: neg.aparte ?? APARTE_PADRAO, precosB3: neg.precosB3,
+      parametros: param, precosB3: neg.precosB3,
     }),
-    [op, animais, dataEntradaReal, neg.dataEmbarque, neg.aparte, neg.precosB3],
+    [op, animais, dataEntradaReal, neg.dataEmbarque, param, neg.precosB3],
   );
+  const maximo = Math.max(e.minimoLotes, Math.min(e.cabecas, e.minimoLotes + 11));
+  const quantidade = param.quantidadeLotes && Math.min(maximo, Math.max(e.minimoLotes, param.quantidadeLotes));
+  const lotadas = e.lotes.filter((l) => l.cabecas > param.cabecasPorBaia);
   const total = (f: (m: (typeof e.meses)[number]) => number) => e.meses.reduce((s, m) => s + f(m), 0);
   const semPreco = e.meses.some((m) => !m.precoB3);
 
@@ -45,14 +55,29 @@ export function AbaAparte(p: {
         {' '}Entrada {dataEntradaReal ? 'real' : 'prevista'} em {dataBR(e.dataEntrada)}
         {!dataEntradaReal && (neg.dataEmbarque ? ' (embarque + 7 dias).' : ' (sem data de embarque: contando a partir de hoje + 7 dias).')}
       </p>
-      <fieldset className="grade-campos" disabled={!p.podeEditar}>
+      <div className="grade-campos">
+        <label>Quantidade de apartes
+          <select value={quantidade ?? ''} onChange={(ev) => mudarParam({ quantidadeLotes: Number(ev.target.value) || undefined })}>
+            <option value="">Automático</option>
+            {Array.from({ length: maximo - e.minimoLotes + 1 }, (_, k) => e.minimoLotes + k).filter(Boolean).map((k) => (
+              <option key={k} value={k}>{k} {k === 1 ? 'lote' : 'lotes'}</option>
+            ))}
+          </select>
+        </label>
         <label>Animais por baia (máx.)
-          <CampoNumero inteiro valor={param.cabecasPorBaia} aoMudar={(n) => n && n > 0 && p.aoMudar({ aparte: { ...param, cabecasPorBaia: n } })} />
+          <CampoNumero inteiro valor={param.cabecasPorBaia} aoMudar={(n) => n && n > 0 && mudarParam({ cabecasPorBaia: n })} />
         </label>
-        <label>Diferença entre a média dos lotes (kg)
-          <CampoNumero inteiro valor={param.diferencaKg} aoMudar={(n) => n && n > 0 && p.aoMudar({ aparte: { ...param, diferencaKg: n } })} />
-        </label>
-      </fieldset>
+        {!quantidade && (
+          <label>Diferença entre a média dos lotes (kg)
+            <CampoNumero inteiro valor={param.diferencaKg} aoMudar={(n) => n && n > 0 && mudarParam({ diferencaKg: n })} />
+          </label>
+        )}
+      </div>
+      {!p.podeEditar && <p className="sub">Aqui é só simulação: o que você mudar nestes campos não fica gravado nesta compra.</p>}
+      {quantidade && e.minimoLotes > 1 && <p className="sub">O mínimo é {e.minimoLotes} lotes, porque machos, fêmeas e raças diferentes não ficam juntos.</p>}
+      {quantidade && lotadas.length > 0 && (
+        <p className="info">Com {quantidade} {quantidade === 1 ? 'lote' : 'lotes'}, {lotadas.length === 1 ? 'uma baia passa' : lotadas.length + ' baias passam'} de {param.cabecasPorBaia} animais (baia {lotadas.map((l) => l.numero).join(', ')}).</p>
+      )}
       {e.estimados > 0 && (
         <p className="info">{e.estimados} de {e.cabecas} animais ainda sem pesagem individual: entraram todos com o peso médio da linha, então a separação entre leves e pesados só fica real depois do mapa de pesagem.</p>
       )}
