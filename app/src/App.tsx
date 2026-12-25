@@ -74,7 +74,7 @@ function Cabecalho() {
 /** cada tela abre no topo, com o aviso à vista */
 function VoltarAoTopo() {
   const { pathname } = useLocation();
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return null;
 }
 
