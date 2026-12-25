@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { banco } from './dados/banco-local';
 import { semear } from './dados/semente';
-import { ROTULO_PERFIL, trocarPerfil, useUsuario } from './dados/sessao';
+import { conferirAcesso, MODO_TESTE, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
 import type { Perfil } from './dominio/compra/tipos';
 import Calculadora from './telas/Calculadora';
 import ListaNegociacoes from './telas/ListaNegociacoes';
@@ -12,9 +12,11 @@ import TelaCadastros from './telas/TelaCadastros';
 import TelaDesembarque from './telas/TelaDesembarque';
 import TelaFechamento from './telas/TelaFechamento';
 import TelaGTA from './telas/TelaGTA';
+import { TelaLogin, TelaTrocarSenha } from './telas/TelaLogin';
 import TelaNegociacao from './telas/TelaNegociacao';
 import TelaOportunidade from './telas/TelaOportunidade';
 import TelaPesagem from './telas/TelaPesagem';
+import TelaUsuarios from './telas/TelaUsuarios';
 
 const MODULOS = [
   { nome: 'Modelo de dados e motor de cálculo', fase: 1, rota: '/calculadora' },
@@ -51,12 +53,17 @@ function Cabecalho() {
           <strong>Pecuária Jotabasso</strong>
           <span>Compra de Gado</span>
         </div>
-        <label className="perfil">
-          Perfil
+        {MODO_TESTE ? <label className="perfil">
+          Perfil (modo de teste)
           <select value={u.perfis[0]} onChange={(e) => trocarPerfil(e.target.value as Perfil)}>
             {Object.entries(ROTULO_PERFIL).map(([k, r]) => <option key={k} value={k}>{r}</option>)}
           </select>
-        </label>
+        </label> : (
+          <div className="perfil">
+            {u.nome}
+            <button type="button" className="link" onClick={() => confirm('Sair deste aparelho? Para entrar de novo precisa de internet.') && void sair()}>Sair</button>
+          </div>
+        )}
       </div>
       <nav>
         <NavLink to="/" end>Início</NavLink>
@@ -66,6 +73,7 @@ function Cabecalho() {
         <NavLink to="/desembarque">Desembarque</NavLink>
         <NavLink to="/calculadora">Calculadora</NavLink>
         <NavLink to="/cadastros">Cadastros</NavLink>
+        {(MODO_TESTE || u.administrador) && <NavLink to="/usuarios">Usuários</NavLink>}
       </nav>
     </header>
   );
@@ -79,9 +87,18 @@ function VoltarAoTopo() {
 }
 
 export default function App() {
+  const u = useUsuario();
+  const [recusado, setRecusado] = useState('');
   useEffect(() => {
     void semear(banco);
+    // confere o acesso ao abrir e quando a internet volta
+    const conferir = () => { conferirAcesso().then(() => setRecusado(''), (e: Error) => setRecusado(e.message)); };
+    conferir();
+    window.addEventListener('online', conferir);
+    return () => window.removeEventListener('online', conferir);
   }, []);
+  if (!u.id) return <>{recusado && <p className="erros" role="alert">{recusado}</p>}<TelaLogin /></>;
+  if (u.trocarSenha) return <TelaTrocarSenha />;
   return (
     <BrowserRouter>
       <VoltarAoTopo />
@@ -100,6 +117,7 @@ export default function App() {
             <Route path="/desembarque" element={<ListaDesembarque />} />
             <Route path="/desembarque/:gtaId" element={<TelaDesembarque />} />
             <Route path="/negociacoes" element={<ListaNegociacoes />} />
+            <Route path="/usuarios" element={<TelaUsuarios />} />
             <Route path="/cadastros" element={<TelaCadastros />} />
             <Route path="/calculadora" element={<Calculadora />} />
             <Route path="*" element={<Navigate to="/" />} />

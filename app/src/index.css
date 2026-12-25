@@ -240,3 +240,16 @@ td input.num { min-width: 96px; padding: 7px 8px; }
 @media (max-width: 620px) { .linha-lancamento.ocorrencia { grid-template-columns: 1fr 1fr; } }
 .btn-sec:disabled { opacity: 0.5; cursor: not-allowed; }
 .cartao .linha3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* ---- login e usuários ---- */
+.tela-login { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.tela-login form { width: min(400px, 100%); }
+.tela-login .btn { width: 100%; margin: 8px 0; }
+.senha-provisoria { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border: 2px solid var(--dourado); border-radius: 10px; padding: 12px; margin: 12px 0; }
+.senha-provisoria p { flex-basis: 100%; margin: 0; }
+.senha-provisoria code { font-family: 'IBM Plex Mono', monospace; font-size: 20px; user-select: all; }
+.opcoes-perfil { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0; }
+.opcoes-perfil label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.opcoes-perfil input { width: auto; margin: 0; }
+div.perfil { text-align: right; }
+div.perfil .link { color: var(--dourado); display: block; margin-left: auto; }

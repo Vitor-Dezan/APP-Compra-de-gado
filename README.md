@@ -22,7 +22,7 @@ supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```bash
 cd app
 npm install
-npm test          # 111 testes
+npm test          # 115 testes
 npm run dev       # abre em http://localhost:5173
 ```
 
@@ -149,6 +149,24 @@ O que os testes conferem:
 3. **Finalizar compra** exige nº SAP e todas as GTAs desembarcadas. O relatório (PDF e Excel)
    sai como **Prévia** até lá. O Gestor pode reabrir.
 
+
+## Login e usuários
+
+Sem configurar a nuvem, o app roda em **modo de teste** (sem login, perfil trocado no topo).
+Para ligar o login:
+
+1. Crie o projeto no Supabase e rode `0001` e `0002` de `supabase/migrations/` no SQL Editor.
+2. **Authentication → Sign In / Providers**: desligue "Allow new users to sign up".
+3. Crie o primeiro usuário em **Authentication → Users** e rode no SQL Editor:
+   `select tornar_administrador('email', 'Nome');`
+4. Publique a função: `supabase functions deploy usuarios`.
+5. Copie `app/.env.example` para `app/.env.local` e preencha a URL e a chave "anon".
+
+Só o **administrador** cria, altera e bloqueia acessos (menu **Usuários**). A pessoa entra com
+a senha provisória e escolhe a dela. Tudo vai para o log. Depois do primeiro acesso o app abre
+sem internet; um bloqueio só chega ao aparelho quando ele volta a ter conexão.
+
+Os lançamentos ainda ficam em cada aparelho: a sincronização é o próximo passo.
 
 ## Instalar no iPhone
 

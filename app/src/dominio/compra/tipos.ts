@@ -25,6 +25,10 @@ export interface Usuario {
   email: string;
   perfis: Perfil[];
   ativo: boolean;
+  /** cria, altera e bloqueia usuários */
+  administrador?: boolean;
+  /** está com senha provisória */
+  trocarSenha?: boolean;
 }
 
 /** Carimbo automático de criação/alteração */
