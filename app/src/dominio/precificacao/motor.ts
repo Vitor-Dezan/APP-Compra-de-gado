@@ -76,7 +76,12 @@ export interface BasePremissas {
   fazendas: Record<string, PremissasFazenda>;
 }
 
-export const BASE_PADRAO: BasePremissas = basePadrao as BasePremissas;
+export const BASE_PADRAO: BasePremissas = { ...basePadrao } as BasePremissas;
+
+/** Troca as premissas em uso (no app publicado elas vêm do banco, depois do login). */
+export function usarPremissas(b: BasePremissas) {
+  Object.assign(BASE_PADRAO, b);
+}
 
 export const FAZENDAS: { id: FazendaId; nome: string; curto: string }[] = [
   { id: 'Verde', nome: 'Fazenda Verde', curto: 'Verde' },

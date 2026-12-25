@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { banco } from './dados/banco-local';
+import { baixarDadosDaEmpresa, premissasProntas } from './dados/empresa';
 import { semear } from './dados/semente';
 import { conferirAcesso, MODO_TESTE, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
 import type { Perfil } from './dominio/compra/tipos';
@@ -89,6 +90,15 @@ function VoltarAoTopo() {
 export default function App() {
   const u = useUsuario();
   const [recusado, setRecusado] = useState('');
+  const [, setVersao] = useState(0);
+  const [falhaDados, setFalhaDados] = useState('');
+  const buscarDados = () => {
+    setFalhaDados('');
+    baixarDadosDaEmpresa(banco).then(() => setVersao((v) => v + 1), (e: Error) => setFalhaDados(e.message));
+  };
+  // depois de entrar, busca premissas e cadastros
+  const liberado = !!u.id && !u.trocarSenha;
+  useEffect(() => { if (liberado) buscarDados(); }, [liberado]);
   useEffect(() => {
     void semear(banco);
     // confere o acesso ao abrir e quando a internet volta
@@ -99,6 +109,13 @@ export default function App() {
   }, []);
   if (!u.id) return <>{recusado && <p className="erros" role="alert">{recusado}</p>}<TelaLogin /></>;
   if (u.trocarSenha) return <TelaTrocarSenha />;
+  if (!premissasProntas()) {
+    return (
+      <section className="painel" style={{ margin: 16 }}>
+        {falhaDados ? <><p className="erros" role="alert">{falhaDados}</p><button type="button" className="btn" onClick={buscarDados}>Tentar de novo</button></> : <p>Buscando os dados da empresa…</p>}
+      </section>
+    );
+  }
   return (
     <BrowserRouter>
       <VoltarAoTopo />

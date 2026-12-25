@@ -1,13 +1,29 @@
 import react from '@vitejs/plugin-react';
+import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+/**
+ * App publicado (build com Supabase): qualquer um consegue baixar os arquivos,
+ * então as premissas de custo e os parceiros de exemplo ficam de fora. Eles
+ * vêm do banco depois do login (src/dados/empresa.ts).
+ */
+const semDadosDaEmpresa: Plugin = {
+  name: 'sem-dados-da-empresa',
+  enforce: 'pre',
+  load(id) {
+    if (id.endsWith('/base-padrao-2027.json')) return '{}';
+    if (id.endsWith('/dados/semente.ts')) return 'export async function semear() {}';
+  },
+};
+
+export default defineConfig(({ command, mode }) => ({
   plugins: [
+    command === 'build' && loadEnv(mode, process.cwd(), 'VITE_').VITE_SUPABASE_URL ? semDadosDaEmpresa : null,
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      // o link publicado é protegido por e-mail: o manifesto precisa ir com o login
+      // só faz diferença se um dia o link tiver trava por e-mail (Cloudflare Access)
       useCredentials: true,
       includeAssets: ['icone-180.png'],
       manifest: {
@@ -28,4 +44,4 @@ export default defineConfig({
     }),
   ],
   test: { environment: 'node' },
-});
+}));

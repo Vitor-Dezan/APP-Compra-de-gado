@@ -95,8 +95,8 @@ export default function TelaCadastros() {
           <h3>Parceiros (BP)</h3>
           <div className="botoes">
             <button className="btn-sec" onClick={() => baixar('modelo-bps-sap.csv', modeloCSV(COLUNAS_MODELO_BP, [
-              ['114', 'MARCELO GARCIA DE ANDRADE', '000.000.000-00', 'Fornecedor', 'Fazenda Exemplo', 'Cuiabá', 'MT', 'BANCO DO BRASIL', '0000-0', '00000-0', 'MARCELO GARCIA DE ANDRADE', '000.000.000-00', 'NOME TESTEMUNHA 1', '000.000.000-00', 'T1', 'NOME TESTEMUNHA 2', '000.000.000-00', 'T2'],
-              ['1113', 'FERNANDO VITOR ROCHA', '000.000.000-00', 'Corretor', '', '', 'MS', 'SICREDI', '0000', '00000-0', 'FERNANDO VITOR ROCHA', '000.000.000-00', '', '', '', '', '', ''],
+              ['114', 'NOME DO FORNECEDOR', '000.000.000-00', 'Fornecedor', 'Fazenda Exemplo', 'Cuiabá', 'MT', 'BANCO DO BRASIL', '0000-0', '00000-0', 'NOME DO FORNECEDOR', '000.000.000-00', 'NOME TESTEMUNHA 1', '000.000.000-00', 'T1', 'NOME TESTEMUNHA 2', '000.000.000-00', 'T2'],
+              ['1113', 'NOME DO CORRETOR', '000.000.000-00', 'Corretor', '', '', 'MS', 'SICREDI', '0000', '00000-0', 'NOME DO CORRETOR', '000.000.000-00', '', '', '', '', '', ''],
             ]))}>Baixar modelo</button>
             {pode && (
               <label className="btn arquivo">
