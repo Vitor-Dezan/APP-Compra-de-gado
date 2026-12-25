@@ -142,6 +142,7 @@ export interface Cotacao extends Carimbo {
   comissaoPorArroba: number;
   distanciaKm: number;
   cabecasPorCarreta?: number;
+  /** data do embarque: a entrada é 7 dias depois */
   dataCompra: Data;
   // resultado
   valorMaximo: number;
@@ -240,6 +241,12 @@ export interface Oportunidade extends Carimbo {
   anexos: Anexo[];
   /** cotação da calculadora que originou a oportunidade (previsto × realizado) */
   cotacaoId?: Id;
+  /** nº do pedido de compra no SAP (45000xxxxx); obrigatório para finalizar */
+  numeroPedidoSAP?: string;
+  /** IDs usuais que não entraram na fazenda (mortos/faltantes), fora da exportação ao Multbovinos */
+  idsNaoRecebidos?: string[];
+  finalizadaEm?: DataHora;
+  finalizadaPor?: Id;
   /** Gestor aprovou pagar acima do valor máximo da calculadora */
   aprovacaoGestor?: {
     em: DataHora;
@@ -295,6 +302,24 @@ export interface Parcela {
   valor: number;
 }
 
+/** Carreta do embarque: quantos animais de cada categoria vão nela. */
+export interface Carreta {
+  id: Id;
+  numero: number;
+  /** opcional */
+  placa?: string;
+  /** opcional */
+  motorista?: string;
+  linhas: { categoriaGTA: string; quantidade: number }[];
+}
+
+export interface ParametrosAparte {
+  /** padrão da fazenda: 150 animais por baia */
+  cabecasPorBaia: number;
+  /** diferença máxima de peso dentro da baia: 30 kg */
+  diferencaKg: number;
+}
+
 export interface DadosBoitel {
   tabelaPrecoBoitel?: string;
   quantidadeDiarias?: number;
@@ -322,6 +347,11 @@ export interface Negociacao extends Carimbo {
   observacoesFinanceiro?: string;
   /** parcelas pela condição de pagamento do SAP (recalculadas ao salvar) */
   parcelas: Parcela[];
+  /** animais por carreta (distribuição do embarque) */
+  carretas?: Carreta[];
+  /** parâmetros da estimativa de aparte e preços da B3 por mês de abate ("2027-08") */
+  aparte?: ParametrosAparte;
+  precosB3?: Record<string, number>;
   dataPagamentoComissao?: Data;
   aprovadaEm?: DataHora;
   aprovadaPor?: Id;

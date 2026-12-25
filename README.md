@@ -13,6 +13,7 @@ app/                          PWA em React + TypeScript + Vite
     __referencia__/           cópia literal do JS da calculadora, usada nos testes
   src/dominio/compra/         modelo de dados, cálculos, validações, status
   src/dados/banco-local.ts    banco offline (IndexedDB) do celular
+  src/integracoes/            pedido SAP, Multbovinos, PDF e Excel (adaptadores isolados)
 supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```
 
@@ -21,7 +22,7 @@ supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```bash
 cd app
 npm install
-npm test          # 93 testes
+npm test          # 109 testes
 npm run dev       # abre em http://localhost:5173
 ```
 
@@ -81,7 +82,9 @@ O que os testes conferem:
 
 ### Calculadora → oportunidade (previsto × realizado)
 
-1. Em **Calculadora**, o resultado mostra a **data prevista de abate** (hoje + dias na fazenda).
+1. Em **Calculadora**, o resultado mostra a **data prevista de abate** (embarque + 7 dias +
+   dias na fazenda) e o contrato da B3 do mês. Os dois **+** abrem as premissas zootécnicas e o
+   detalhamento do cálculo (ciclo, custo, formação do preço, juros e margem líquida).
 2. Informe a categoria da GTA e, se quiser, as cabeças; toque **Salvar cálculo** e depois
    **Criar oportunidade com este cálculo**: a oportunidade nasce com fazenda, B3,
    distância, comissão e uma linha (categoria, raça, peso = @ × 30, R$/@ B3).
@@ -94,7 +97,7 @@ O que os testes conferem:
 
 1. Na oportunidade, marque **Compra Negociada = Sim**: a negociação é aberta e aparece o
    botão **Negociação ›** (e o menu **Negociações**, em tabela).
-2. Abas **Geral, Transportadora, Dados financeiros, Comissionado, Lotes, GTAs, Resumo e
+2. Abas **Geral, Transportadora, Dados financeiros, Comissionado, Aparte e venda, GTAs, Resumo e
    Anexos**. Quantidade, valor por animal, valor total, preço e quantidade de @, peso
    médio inicial (da pesagem), frete (total, por cabeça, por @), comissão (total e por
    cabeça) e condição de pagamento vêm da oportunidade, travados. Banco, agência, conta,
@@ -111,6 +114,39 @@ O que os testes conferem:
    SAP (CSV com ";"; **Baixar modelo** mostra as colunas). O mesmo BP importado de novo é
    atualizado. Condição que ainda não existe no SAP pode ser criada como
    "Pendente no SAP".
+7. **Transportadora → Animais por carreta**: uma linha por categoria e quantidade em cada
+   carreta; placa e motorista opcionais. **Montar** sugere pelas cargas da pesagem. O app não
+   deixa passar da quantidade negociada. Pode ser alterado depois de aprovada.
+8. **Aparte e venda**: separa por sexo e raça e forma baias de até 150 animais com até 30 kg
+   de diferença (os dois números são editáveis). Cada baia passa pelo motor da calculadora com
+   o seu peso médio e mostra dias, data de abate e contrato da B3. A tabela por mês mostra @,
+   contratos (330 @), preço de equilíbrio e lucro com o preço da B3 digitado.
+
+### Fase 5 — GTA de compra
+
+1. Com a negociação aprovada: aba **GTAs → + Nova GTA**. Vem preenchida com o que ainda falta
+   pôr em GTA. Informe número, série, emissão e validade. O menu **GTAs** lista todas.
+2. Categoria de fêmeas só aceita fêmeas e de machos só machos. Diferença para a negociação é
+   só aviso. Ao salvar já fica vinculada, sem aprovação. Depois de desembarcada, não muda.
+
+### Fase 6 — desembarque (celular, sem internet)
+
+1. Menu **Desembarque** (perfil **Recepção**): só GTAs pendentes. Toque numa GTA e lance vivos,
+   mortos e faltantes por categoria (**Todos vivos** preenche de uma vez). A soma tem que ser
+   igual à GTA; o que passar vai em **Excedentes**.
+2. Tipo de destino, destino e lote de recepção (opcional) são definidos aqui. Gravar já
+   encerra. Correção só pelo Gestor, com registro no log.
+
+### Fase 7 — pedido SAP, Multbovinos e fechamento
+
+1. Na negociação aprovada: **Pedido SAP e fechamento ›**. Linhas do pedido com SENAR por linha
+   (exporta CSV) e campo do **nº do pedido** (10 dígitos, começa com 45).
+2. **Entrada individual no Multbovinos**: um animal por linha com o peso da origem. Se houve
+   morto ou faltante, informe os IDs que não entraram. As colunas ficam em
+   `src/integracoes/multbovinos.ts` e **precisam ser confirmadas** com o modelo de importação.
+3. **Finalizar compra** exige nº SAP e todas as GTAs desembarcadas. O relatório (PDF e Excel)
+   sai como **Prévia** até lá. O Gestor pode reabrir.
+
 
 ## Instalar no iPhone
 
@@ -132,3 +168,6 @@ botão Compartilhar → **Adicionar à Tela de Início**.
 7. Nº do pedido SAP: 10 dígitos começando com 45.
 8. Layout do Multbovinos não é copiado; o app cobre o processo antes da entrada no Multbovinos.
 9. 4 usuários; o app substitui o AgriX nessas etapas.
+12. Entrada na fazenda = embarque + 7 dias; abate = entrada + dias na fazenda (igual à calculadora).
+13. Aparte estimado pelo peso de chegada (origem − quebra); animal sem pesagem usa o peso médio da linha.
+14. Um contrato de boi gordo da B3 = 330 @.

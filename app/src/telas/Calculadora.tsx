@@ -8,13 +8,14 @@ import { CATEGORIAS_GTA } from '../dominio/compra/cadastros-padrao';
 import {
   calcularCotacao,
   categoriaGTAPadrao,
-  hojeISO,
   previstoXRealizado,
   type PrevistoRealizado,
 } from '../dominio/compra/cotacao';
+import { contratoB3, hojeISO } from '../dominio/compra/datas';
 import type { AnimalPesado, Cotacao, Oportunidade } from '../dominio/compra/tipos';
 import { FAZENDAS, nomeFazenda } from '../dominio/precificacao/motor';
 import { TabelaPaginada, type Coluna } from '../ui/TabelaPaginada';
+import { DetalheCalculo } from '../ui/DetalheCalculo';
 import { brl, dataBR, num, pct } from '../ui/formato';
 
 /** aceita "345,50", "1.234,56" e "345.50" */
@@ -45,6 +46,7 @@ export default function Calculadora() {
   const [cab, setCab] = useState('');
   const [quantidade, setQuantidade] = useState('');
   const [catGTA, setCatGTA] = useState(categoriaGTAPadrao('Macho inteiro'));
+  const [embarque, setEmbarque] = useState(hojeISO);
   const [aviso, setAviso] = useState('');
   const [salvaId, setSalvaId] = useState<string | null>(null);
 
@@ -60,7 +62,7 @@ export default function Calculadora() {
     comissaoPorArroba: lerNumero(comissao) || 0,
     distanciaKm: lerNumero(km) || 0,
     cabecasPorCarreta: lerNumero(cab) || undefined,
-    dataCompra: hojeISO(),
+    dataCompra: embarque || hojeISO(),
   });
   const r = calc?.resultado;
   const categoriasDoSexo = CATEGORIAS_GTA.filter((c) => c.sexo === sexoGTA(sexo));
@@ -192,7 +194,7 @@ export default function Calculadora() {
             <input inputMode="numeric" value={cab} onChange={(e) => mexeu(setCab)(e.target.value)} />
           </label>
         </div>
-        <div className="linha2">
+        <div className="linha3">
           <label>
             Categoria da GTA
             <select value={catGTA} onChange={(e) => mexeu(setCatGTA)(e.target.value)}>
@@ -202,6 +204,10 @@ export default function Calculadora() {
           <label>
             Cabeças (opcional)
             <input inputMode="numeric" value={quantidade} onChange={(e) => mexeu(setQuantidade)(e.target.value)} />
+          </label>
+          <label>
+            Data do embarque
+            <input type="date" value={embarque} onChange={(e) => mexeu(setEmbarque)(e.target.value)} />
           </label>
         </div>
 
@@ -214,7 +220,8 @@ export default function Calculadora() {
                 <li><span>Valor por cabeça</span><span>{brl(r.valorCab)}</span></li>
                 <li><span>Meta de margem</span><span>{pct(r.margem)}</span></li>
                 <li><span>Dias na fazenda</span><span>{r.dias}</span></li>
-                <li><span>Data prevista de abate</span><span>{dataBR(calc.cotacao.dataAbatePrevista)}</span></li>
+                <li><span>Data prevista de abate (embarque + 7 + {r.dias} dias)</span><span>{dataBR(calc.cotacao.dataAbatePrevista)}</span></li>
+                <li><span>Contrato B3 do mês de abate</span><span>{contratoB3(calc.cotacao.dataAbatePrevista).codigo} · {contratoB3(calc.cotacao.dataAbatePrevista).rotulo}</span></li>
                 <li><span>@ de abate</span><span>{num(r.arrobaAbate)}</span></li>
                 <li><span>Frete por @</span><span>{brl(r.fretePorArroba)}</span></li>
                 <li><span>Desempenho</span><span className="fonte">{r.fonteDesempenho}</span></li>
@@ -224,7 +231,7 @@ export default function Calculadora() {
             <div className="vazio">Informe a @ e o preço da B3.</div>
           )}
         </div>
-        <p className="sub">Abate previsto = hoje ({dataBR(hojeISO())}) + dias na fazenda.</p>
+        {r && calc && <DetalheCalculo r={r} dataEmbarque={calc.cotacao.dataCompra} cabecas={calc.cotacao.quantidade} />}
         <div className="botoes">
           <button className="btn" disabled={!calc || !!salvaId} onClick={salvar}>
             {salvaId ? 'Cálculo salvo' : 'Salvar cálculo'}

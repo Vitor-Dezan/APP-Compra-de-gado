@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { aprovarNegociacao, negociacaoDaOportunidade, reabrirNegociacao, salvarNegociacao } from '../dados/negociacoes';
 import { abrirAnexo, ANEXOS_ACEITOS, anexarArquivo } from '../dados/oportunidades';
@@ -10,10 +10,15 @@ import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { DadosBancarios, Desembarque, GTA, Negociacao, ParceiroBP } from '../dominio/compra/tipos';
 import { visaoOportunidade } from '../dominio/compra/visao-oportunidade';
 import { CampoNumero } from '../ui/CampoNumero';
+import { cabecasPadrao, BASE_PADRAO } from '../dominio/precificacao/motor';
+import { validarCarretas } from '../dominio/compra/carretas';
+import { dataLocal } from '../dominio/compra/datas';
+import { AbaAparte } from './negociacao/AbaAparte';
+import { AbaCarretas } from './negociacao/AbaCarretas';
 import { useCadastros } from '../ui/cadastros';
 import { brl, dataBR, dataHoraBR, num, tamanhoArquivo } from '../ui/formato';
 
-const ABAS = ['Geral', 'Transportadora', 'Dados financeiros', 'Comissionado', 'Lotes', 'GTAs', 'Resumo', 'Anexos'] as const;
+const ABAS = ['Geral', 'Transportadora', 'Dados financeiros', 'Comissionado', 'Aparte e venda', 'GTAs', 'Resumo', 'Anexos'] as const;
 type Aba = (typeof ABAS)[number];
 
 const NENHUMA_GTA: GTA[] = [];
@@ -25,8 +30,8 @@ export default function TelaNegociacao() {
   const { id = '' } = useParams();
   const u = useUsuario();
   const cad = useCadastros();
-  const op = useLiveQuery(() => banco.oportunidades.get(id), [id]);
-  const salva = useLiveQuery(() => negociacaoDaOportunidade(banco, id), [id]);
+  const op = useLiveQuery(async () => (await banco.oportunidades.get(id)) ?? null, [id]);
+  const salva = useLiveQuery(async () => (await negociacaoDaOportunidade(banco, id)) ?? null, [id]);
   const animais = useLiveQuery(async () => {
     const mapas = await banco.mapas.where('oportunidadeId').equals(id).toArray();
     return banco.animais.where('mapaId').anyOf(mapas.map((m) => m.id)).toArray();
@@ -40,9 +45,11 @@ export default function TelaNegociacao() {
 
   const [neg, setNeg] = useState<Negociacao | null>(null);
   const [alterado, setAlterado] = useState(false);
-  const [aba, setAba] = useState<Aba>('Geral');
+  // aviso e aba trazidos da tela da GTA
+  const recebido = useLocation().state as { aviso?: string; aba?: Aba } | null;
+  const [aba, setAba] = useState<Aba>(recebido?.aba ?? 'Geral');
   const [erros, setErros] = useState<string[]>([]);
-  const [aviso, setAviso] = useState('');
+  const [aviso, setAviso] = useState(recebido?.aviso ?? '');
 
   useEffect(() => {
     if (salva && !alterado) setNeg(salva);
@@ -68,8 +75,11 @@ export default function TelaNegociacao() {
 
   const aprovada = !!neg.aprovadaEm;
   const podeNegociar = podeFazer(u, 'originador') && !aprovada;
+  const finalizada = op.status === 'compra_finalizada';
+  // carretas, aparte e preços da B3 são do dia a dia do embarque: valem também depois de aprovada
+  const podeEmbarque = podeFazer(u, 'originador') && !finalizada;
   // data de pagamento e observações financeiras: o financeiro ajusta mesmo depois de aprovada
-  const podeFinanceiro = podeFazer(u, 'financeiro') || podeFazer(u, 'originador');
+  const podeFinanceiro = (podeFazer(u, 'financeiro') || podeFazer(u, 'originador')) && !finalizada;
   const ehGestor = u.perfis.includes('gestor');
   const fornecedor = cad.parceiros.find((p) => p.numeroBP === op.fornecedorBP);
   const corretor = cad.parceiros.find((p) => p.numeroBP === op.corretorBP);
@@ -82,7 +92,15 @@ export default function TelaNegociacao() {
     setErros([]);
   }
 
+  /** devolve false (e mostra o erro) se as carretas passam do negociado */
+  function carretasOk() {
+    const e = validarCarretas(op!.itens, neg!.carretas ?? [], descCat);
+    setErros(e);
+    return !e.length;
+  }
+
   async function salvar() {
+    if (!carretasOk()) return;
     const s = await salvarNegociacao(banco, u, { ...neg!, parcelas });
     setNeg(s);
     setAlterado(false);
@@ -94,10 +112,11 @@ export default function TelaNegociacao() {
       setErros(bloqueios);
       return;
     }
+    if (!carretasOk()) return;
     const s = await aprovarNegociacao(banco, u, { ...neg!, parcelas }, op!);
     setNeg(s);
     setAlterado(false);
-    setAviso('Negociação aprovada. Próximo passo: GTA de compra.');
+    setAviso('Negociação aprovada. Próximo passo: GTA de compra (aba GTAs).');
   }
 
   async function reabrir() {
@@ -142,7 +161,8 @@ export default function TelaNegociacao() {
               <button className="btn-sec" onClick={salvar} disabled={!alterado}>Salvar</button>
             )}
             {podeNegociar && <button className="btn" onClick={aprovar}>Aprovar negociação</button>}
-            {aprovada && ehGestor && <button className="btn-sec" onClick={reabrir}>Reabrir</button>}
+            {aprovada && <Link className="btn" to={`/oportunidades/${op.id}/fechamento`}>Pedido SAP e fechamento ›</Link>}
+            {aprovada && ehGestor && !gtas.length && <button className="btn-sec" onClick={reabrir}>Reabrir</button>}
           </div>
         </div>
         {erros.length > 0 && <ul className="erros" role="alert">{erros.map((e) => <li key={e}>{e}</li>)}</ul>}
@@ -217,18 +237,24 @@ export default function TelaNegociacao() {
           </>
         )}
 
-        {aba === 'Transportadora' && (
+        {aba === 'Transportadora' && (<>
           <fieldset className="grade-campos" disabled={!podeNegociar}>
             <Ver rotulo="Transportador" valor={cad.nomeBP(op.transportadorBP)} largo />
             <Ver rotulo="Valor do frete" valor={brl(r.freteTotal)} />
             <Ver rotulo="Frete por cabeça" valor={brl(r.fretePorCabeca)} />
             <Ver rotulo="Frete por @" valor={brl(r.fretePorArroba)} />
-            <Ver rotulo="Nº de cargas" valor={r.cargas ? num(r.cargas, 0) : '—'} />
+            <Ver rotulo="Nº de cargas" valor={neg.carretas?.length || r.cargas ? num(neg.carretas?.length || r.cargas, 0) : '—'} />
             <label className="largo">
               Observações
               <textarea rows={3} value={neg.observacoesTransportadora ?? ''} onChange={(e) => mudar({ observacoesTransportadora: e.target.value || undefined })} />
             </label>
           </fieldset>
+          <AbaCarretas
+            op={op} carretas={neg.carretas ?? []} podeEditar={podeEmbarque} descCat={descCat}
+            cabPorCarreta={r.pesoMedioInicialKg ? cabecasPadrao(BASE_PADRAO, r.pesoMedioInicialKg / BASE_PADRAO.geral.kgArroba) : 0}
+            aoMudar={(carretas) => mudar({ carretas })}
+          />
+          </>
         )}
 
         {aba === 'Dados financeiros' && (
@@ -285,11 +311,14 @@ export default function TelaNegociacao() {
           )
         )}
 
-        {aba === 'Lotes' && (
-          <p className="info">O lote de recepção não é definido na negociação: ele é escolhido no desembarque, na fazenda (opcional).</p>
+        {aba === 'Aparte e venda' && (
+          <AbaAparte
+            op={op} neg={neg} animais={animais} podeEditar={podeEmbarque} descRaca={descRaca} aoMudar={mudar}
+            dataEntradaReal={desembarques.length ? desembarques.map((d) => dataLocal(d.criadoEm)).sort()[0] : undefined}
+          />
         )}
 
-        {aba === 'GTAs' && (
+        {aba === 'GTAs' && (<>
           <div className="tabela-rolagem">
             <table>
               <thead>
@@ -301,7 +330,7 @@ export default function TelaNegociacao() {
                   const soma = (f: 'vivos' | 'mortos' | 'faltantes') => d ? d.linhas.reduce((s, l) => s + l[f], 0) : null;
                   return (
                     <tr key={g.id}>
-                      <td>{g.numeroGTA}</td><td>{g.serie}</td><td>{dataBR(g.dataEmissao)}</td>
+                      <td><Link to={`/oportunidades/${op.id}/gta/${g.id}`}>{g.numeroGTA}</Link></td><td>{g.serie}</td><td>{dataBR(g.dataEmissao)}</td>
                       <td className="n">{g.linhas.reduce((s, l) => s + l.machos + l.femeas, 0)}</td>
                       <td className="n">{soma('vivos') ?? '—'}</td><td className="n">{soma('mortos') ?? '—'}</td>
                       <td className="n">{soma('faltantes') ?? '—'}</td>
@@ -311,11 +340,16 @@ export default function TelaNegociacao() {
                   );
                 })}
                 {!gtas.length && (
-                  <tr><td colSpan={9} className="vazio-tabela">Nenhuma GTA vinculada. Depois de aprovada, a GTA de compra é lançada e já fica vinculada aqui, sem aprovação.</td></tr>
+                  <tr><td colSpan={9} className="vazio-tabela">Nenhuma GTA vinculada. A GTA lançada já fica vinculada aqui, sem aprovação.</td></tr>
                 )}
               </tbody>
             </table>
           </div>
+          {aprovada && podeFazer(u, 'financeiro') && !finalizada && (
+            <div className="acoes-rodape"><Link className="btn" to={`/oportunidades/${op.id}/gta/nova`}>+ Nova GTA</Link></div>
+          )}
+          {!aprovada && <p className="info">Aprove a negociação para lançar a GTA.</p>}
+          </>
         )}
 
         {aba === 'Resumo' && (

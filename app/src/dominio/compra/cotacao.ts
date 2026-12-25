@@ -5,20 +5,18 @@
  */
 import { BASE_PADRAO, calcular, regraDe, type BasePremissas } from '../precificacao/motor';
 import { CATEGORIAS_GTA } from './cadastros-padrao';
+import { somarDias } from './datas';
 import type { AnimalPesado, Cotacao, ItemOportunidade, Oportunidade } from './tipos';
 import { visaoOportunidade } from './visao-oportunidade';
 
-/** Data + dias (ISO aaaa-mm-dd). */
-export function somarDias(data: string, dias: number): string {
-  const [a, m, d] = data.split('-').map(Number);
-  const dt = new Date(Date.UTC(a, m - 1, d));
-  dt.setUTCDate(dt.getUTCDate() + Math.round(dias));
-  return dt.toISOString().slice(0, 10);
+/** Entrada na fazenda = embarque + 7 dias (premissa da calculadora). */
+export function dataEntrada(embarque: string, B: BasePremissas = BASE_PADRAO): string {
+  return somarDias(embarque, B.geral.diasAteCompra || 0);
 }
 
-export function hojeISO(): string {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+/** Abate = entrada (embarque + 7 dias) + dias na fazenda, como na calculadora original. */
+export function dataAbate(embarque: string, dias: number, B: BasePremissas = BASE_PADRAO): string {
+  return somarDias(dataEntrada(embarque, B), dias);
 }
 
 /** Categoria da GTA sugerida pelo sexo da calculadora (o usuário troca se precisar). */
@@ -60,7 +58,7 @@ export function calcularCotacao(e: EntradaCotacao, B: BasePremissas = BASE_PADRA
       dias: r.dias,
       arrobaAbate: r.arrobaAbate,
       fretePorArroba: r.fretePorArroba,
-      dataAbatePrevista: somarDias(e.dataCompra, r.dias),
+      dataAbatePrevista: dataAbate(e.dataCompra, r.dias, B),
     } satisfies Omit<Cotacao, 'id' | 'criadoEm' | 'criadoPor'>,
   };
 }

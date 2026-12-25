@@ -44,7 +44,7 @@ export async function abrirNegociacao(db: BancoLocal, u: Usuario, op: Oportunida
 
 const CAMPOS_AUDITADOS = [
   'dataEmbarque', 'observacoes', 'boitel', 'observacoesTransportadora', 'dataPagamento',
-  'observacoesFinanceiro', 'parcelas', 'dataPagamentoComissao', 'aprovadaEm',
+  'observacoesFinanceiro', 'parcelas', 'dataPagamentoComissao', 'aprovadaEm', 'carretas', 'aparte', 'precosB3',
 ] as const;
 
 export async function salvarNegociacao(db: BancoLocal, u: Usuario, neg: Negociacao): Promise<Negociacao> {

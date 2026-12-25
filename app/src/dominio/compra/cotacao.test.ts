@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { BancoLocal } from '../../dados/banco-local';
 import { salvarCotacao } from '../../dados/cotacoes';
 import { criarOportunidade } from '../../dados/oportunidades';
-import { calcularCotacao, oportunidadeDaCotacao, previstoXRealizado, somarDias } from './cotacao';
+import { calcularCotacao, oportunidadeDaCotacao, previstoXRealizado} from './cotacao';
+import { contratoB3, somarDias } from './datas';
 import type { Cotacao, Oportunidade, Usuario } from './tipos';
 
 const u: Usuario = { id: 'orig', nome: 'Originador', email: '', perfis: ['originador'], ativo: true };
@@ -33,11 +34,11 @@ describe('cotação da calculadora', () => {
     expect(somarDias('2026-12-20', 15)).toBe('2027-01-04');
   });
 
-  it('calcula valor máximo e data prevista de abate (compra + dias na fazenda)', () => {
+  it('calcula valor máximo e data prevista de abate (embarque + 7 dias até a entrada + dias na fazenda)', () => {
     const c = calcularCotacao(entrada)!.cotacao;
     expect(c.valorMaximo).toBe(445);
     expect(c.dias).toBe(165);
-    expect(c.dataAbatePrevista).toBe('2027-06-24');
+    expect(c.dataAbatePrevista).toBe('2027-07-01');
     expect(c.categoria).toBe('Macho Nelore');
   });
 
@@ -84,5 +85,29 @@ describe('cotação da calculadora', () => {
     expect((await db.cotacoes.get(c.id))?.oportunidadeId).toBe(op.id);
     expect(await db.auditoria.where('entidade').equals('cotacao').count()).toBe(1);
     db.close();
+  });
+});
+
+describe('conferência com a tela da calculadora original (Verde, Macho Nelore, 11 @, B3 405)', () => {
+  const c = calcularCotacao({
+    fazendaId: 'Verde', raca: 'Nelore', sexo: 'Macho inteiro', categoriaGTA: 'M13-24', quantidade: 200, arroba: 11,
+    precoB3: 405, comissaoPorArroba: 4, distanciaKm: 600, cabecasPorCarreta: 75, dataCompra: '2026-12-24',
+  })!;
+  const r = c.resultado;
+  const d2 = (n: number) => Math.round(n * 100) / 100;
+
+  it('ciclo, custos, preço e margem iguais', () => {
+    expect([r.diasRecria, r.diasEngorda, r.dias]).toEqual([116, 100, 216]);
+    expect([d2(r.pesoChegada), d2(r.pesoAbate), d2(r.arrobaAbate), d2(r.arrobaProduzida)]).toEqual([310.2, 595.06, 22.54, 12.2]);
+    expect([r.custoRecria, r.custoEngorda, r.custoIndireto, r.custoSanit, r.custoMort, r.custoManejo, r.custoProducao].map(d2))
+      .toEqual([783.38, 1029.38, 335.73, 82.5, 30.84, 9.2, 2271.02]);
+    expect([r.receita, r.imposto, r.metaLucro].map(d2)).toEqual([9127.45, 296.64, 1148]);
+    expect(r.valorMax).toBe(476);
+    expect([r.jurosCab, r.custoTotalCab, r.lucroAntes, r.lucroLiq].map(d2)).toEqual([625.13, 8309.99, 1145.94, 520.82]);
+  });
+
+  it('abate em 04/08/2027, contrato BGIQ27', () => {
+    expect(c.cotacao.dataAbatePrevista).toBe('2027-08-04');
+    expect(contratoB3(c.cotacao.dataAbatePrevista)).toEqual({ mes: '2027-08', codigo: 'BGIQ27', rotulo: 'agosto/2027' });
   });
 });
