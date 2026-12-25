@@ -89,3 +89,12 @@ create policy escrita on ocorrencia_desembarque for all using (tem_perfil('recep
 -- a view respeita as regras de quem consulta
 alter view gta_desembarque_pendente set (security_invoker = true);
 revoke all on gta_desembarque_pendente from anon;
+
+-- O Supabase não expõe tabelas novas sozinho: libera só para quem tem login (as
+-- regras acima decidem as linhas) e para a função do servidor. "anon" fica sem nada.
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+revoke insert, update, delete on usuario, auditoria from authenticated;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+revoke all on all sequences in schema public from anon;
