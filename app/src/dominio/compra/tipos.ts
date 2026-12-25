@@ -316,7 +316,7 @@ export interface Carreta {
 export interface ParametrosAparte {
   /** padrão da fazenda: 150 animais por baia */
   cabecasPorBaia: number;
-  /** diferença máxima de peso dentro da baia: 30 kg */
+  /** diferença entre a média do lote pesado e a do leve que justifica separar: 30 kg */
   diferencaKg: number;
 }
 

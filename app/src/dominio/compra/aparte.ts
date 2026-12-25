@@ -1,9 +1,9 @@
 /**
  * Estimativa do aparte na fazenda e do mês de venda.
  *
- * Aparte: separa por sexo e raça e, dentro de cada grupo, forma baias de até
- * 150 animais com no máximo 30 kg entre o mais leve e o mais pesado (peso de
- * CHEGADA = peso da origem × (1 − quebra da fazenda)).
+ * Aparte como na fazenda: separa por sexo e raça e, dentro de cada grupo, faz
+ * poucos lotes grandes, do mais pesado ao mais leve (250 cab. = 125 pesados e
+ * 125 leves). Peso de CHEGADA = peso da origem × (1 − quebra da fazenda).
  * Cada baia passa pelo mesmo motor da calculadora com o seu peso médio: baia
  * pesada fica menos dias, baia leve fica mais. Daí saem a data de abate, o
  * contrato da B3 daquele mês, as @ a vender e o preço de equilíbrio.
@@ -110,16 +110,27 @@ export interface EstimativaAparte {
   meses: MesVenda[];
 }
 
-/** Baias do mais pesado para o mais leve, respeitando a diferença de peso e a lotação. */
+/** Grupo que cabe numa baia só é dividido se cada lote ficar com pelo menos 1/3 da baia. */
+const OCUPACAO_MINIMA = 1 / 3;
+
+/**
+ * Lotes do mais pesado para o mais leve, com quantidades parecidas. A lotação
+ * define quantos lotes são. Grupo que cabe numa baia só vira pesado + leve
+ * quando a MÉDIA dos dois difere pelo menos `diferencaKg` e nenhum fica pequeno.
+ * Animal muito leve ou muito pesado fica no lote mais próximo, sem baia própria.
+ */
 export function formarBaias<T extends { peso: number }>(animais: T[], p: ParametrosAparte): T[][] {
+  const n = animais.length;
+  if (!n) return [];
   const cab = Math.max(1, Math.floor(p.cabecasPorBaia));
-  const baias: T[][] = [];
-  for (const a of [...animais].sort((x, y) => y.peso - x.peso)) {
-    const b = baias.at(-1);
-    if (b && b.length < cab && b[0].peso - a.peso <= p.diferencaKg + 1e-9) b.push(a);
-    else baias.push([a]);
-  }
-  return baias;
+  const ordem = [...animais].sort((x, y) => y.peso - x.peso);
+  // a sobra da divisão vai para os lotes mais leves
+  const dividir = (k: number) => Array.from({ length: k }, (_, i) => ordem.slice(Math.floor((i * n) / k), Math.floor(((i + 1) * n) / k)));
+  const media = (l: T[]) => l.reduce((s, a) => s + a.peso, 0) / l.length;
+  if (n > cab) return dividir(Math.ceil(n / cab));
+  const [pesado, leve] = dividir(2);
+  const separa = pesado.length >= Math.max(1, cab * OCUPACAO_MINIMA) && media(pesado) - media(leve) >= p.diferencaKg - 1e-9;
+  return separa ? [pesado, leve] : [ordem];
 }
 
 export function estimarAparte(p: {

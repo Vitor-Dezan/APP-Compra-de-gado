@@ -13,20 +13,32 @@ const item = (id: string, categoriaGTA: string, raca: string, quantidade: number
 });
 
 describe('formação das baias', () => {
-  it('no máximo 30 kg de diferença e 150 animais por baia', () => {
-    const animais = Array.from({ length: 400 }, (_, k) => ({ peso: 300 + (k % 80) }));
-    const baias = formarBaias(animais, { cabecasPorBaia: 150, diferencaKg: 30 });
-    expect(baias.flat()).toHaveLength(400);
-    for (const b of baias) {
-      expect(b.length).toBeLessThanOrEqual(150);
-      expect(b[0].peso - b[b.length - 1].peso).toBeLessThanOrEqual(30);
-    }
+  const p = { cabecasPorBaia: 150, diferencaKg: 30 };
+  // n pesos espalhados por igual entre min e max
+  const gado = (n: number, min: number, max: number) => Array.from({ length: n }, (_, k) => ({ peso: min + ((max - min) * k) / (n - 1) }));
+  const media = (l: { peso: number }[]) => l.reduce((s, a) => s + a.peso, 0) / l.length;
+
+  it('250 animais de média 330 kg viram dois lotes: um pesado e um leve', () => {
+    const b = formarBaias(gado(250, 285, 375), p);
+    expect(b.map((l) => l.length)).toEqual([125, 125]);
+    expect(media(b[0])).toBeGreaterThan(350);
+    expect(media(b[1])).toBeLessThan(310);
   });
-  it('30 kg exatos ficam juntos; 31 kg separam; lotação corta', () => {
-    const p = { cabecasPorBaia: 150, diferencaKg: 30 };
-    expect(formarBaias([{ peso: 330 }, { peso: 300 }], p)).toHaveLength(1);
-    expect(formarBaias([{ peso: 331 }, { peso: 300 }], p)).toHaveLength(2);
-    expect(formarBaias(Array.from({ length: 151 }, () => ({ peso: 300 })), p).map((b) => b.length)).toEqual([150, 1]);
+  it('animal fora do padrão não ganha baia própria', () => {
+    expect(formarBaias([{ peso: 180 }, { peso: 480 }, ...gado(100, 320, 340)], p).map((l) => l.length)).toEqual([102]);
+  });
+  it('cabe numa baia: só separa se as médias diferem 30 kg e nenhum lote fica pequeno', () => {
+    expect(formarBaias(gado(120, 300, 350), p)).toHaveLength(1);
+    expect(formarBaias(gado(120, 280, 380), p).map((l) => l.length)).toEqual([60, 60]);
+    expect(formarBaias(gado(80, 280, 380), p)).toHaveLength(1);
+  });
+  it('nunca passa da lotação nem perde animal', () => {
+    for (const n of [1, 150, 151, 163, 400, 901]) {
+      const b = formarBaias(gado(n + 1, 250, 420).slice(1), p);
+      expect(b.flat()).toHaveLength(n);
+      expect(Math.max(...b.map((l) => l.length))).toBeLessThanOrEqual(150);
+    }
+    expect(formarBaias([], p)).toEqual([]);
   });
 });
 
@@ -40,7 +52,8 @@ describe('estimativa de aparte e mês de venda', () => {
     animal(1, 'M13-24', 420), animal(2, 'M13-24', 410), animal(3, 'M13-24', 300), animal(4, 'M13-24', 290),
     animal(5, 'F13-24', 280), animal(6, 'F13-24', 275), animal(7, 'M25-36', 415),
   ];
-  const e = estimarAparte({ op, animais, dataEmbarque: '2027-01-10' });
+  const parametros = { cabecasPorBaia: 2, diferencaKg: 30 };
+  const e = estimarAparte({ op, animais, dataEmbarque: '2027-01-10', parametros });
 
   it('não mistura sexo nem raça, e separa leves de pesados', () => {
     expect(e.lotes.map((l) => [l.sexo, l.raca, l.cabecas].join()).sort()).toEqual([
@@ -64,7 +77,7 @@ describe('estimativa de aparte e mês de venda', () => {
 
   it('vender no preço de equilíbrio dá lucro zero; o preço do mês muda só aquele mês', () => {
     const m = e.meses[0];
-    const eq = estimarAparte({ op, animais, dataEmbarque: '2027-01-10', precosB3: { [m.contrato.mes]: m.equilibrio } });
+    const eq = estimarAparte({ op, animais, dataEmbarque: '2027-01-10', parametros, precosB3: { [m.contrato.mes]: m.equilibrio } });
     expect(eq.meses[0].lucro).toBeCloseTo(0, 4);
     expect(eq.meses[1].lucro).toBe(e.meses[1].lucro);
     expect(m.equilibrioComJuros).toBeGreaterThan(m.equilibrio);

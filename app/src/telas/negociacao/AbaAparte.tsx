@@ -40,7 +40,7 @@ export function AbaAparte(p: {
     <>
       <h3>Estimativa do aparte na fazenda e do mês de venda</h3>
       <p className="sub">
-        Separa por sexo e raça e forma baias pelo peso de chegada (origem − {pct(e.quebra)} de quebra). Cada baia usa o cálculo da
+        Separa por sexo e raça e divide em lotes, do mais pesado ao mais leve, pelo peso de chegada (origem − {pct(e.quebra)} de quebra). Cada baia usa o cálculo da
         calculadora com o seu peso médio: a mais pesada sai antes, a mais leve fica mais dias.
         {' '}Entrada {dataEntradaReal ? 'real' : 'prevista'} em {dataBR(e.dataEntrada)}
         {!dataEntradaReal && (neg.dataEmbarque ? ' (embarque + 7 dias).' : ' (sem data de embarque: contando a partir de hoje + 7 dias).')}
@@ -49,7 +49,7 @@ export function AbaAparte(p: {
         <label>Animais por baia (máx.)
           <CampoNumero inteiro valor={param.cabecasPorBaia} aoMudar={(n) => n && n > 0 && p.aoMudar({ aparte: { ...param, cabecasPorBaia: n } })} />
         </label>
-        <label>Diferença de peso na baia (kg)
+        <label>Diferença entre a média dos lotes (kg)
           <CampoNumero inteiro valor={param.diferencaKg} aoMudar={(n) => n && n > 0 && p.aoMudar({ aparte: { ...param, diferencaKg: n } })} />
         </label>
       </fieldset>

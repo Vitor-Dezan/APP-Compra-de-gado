@@ -22,7 +22,7 @@ supabase/migrations/          esquema Postgres (Supabase) com perfis e auditoria
 ```bash
 cd app
 npm install
-npm test          # 109 testes
+npm test          # 111 testes
 npm run dev       # abre em http://localhost:5173
 ```
 
@@ -117,8 +117,10 @@ O que os testes conferem:
 7. **Transportadora → Animais por carreta**: uma linha por categoria e quantidade em cada
    carreta; placa e motorista opcionais. **Montar** sugere pelas cargas da pesagem. O app não
    deixa passar da quantidade negociada. Pode ser alterado depois de aprovada.
-8. **Aparte e venda**: separa por sexo e raça e forma baias de até 150 animais com até 30 kg
-   de diferença (os dois números são editáveis). Cada baia passa pelo motor da calculadora com
+8. **Aparte e venda**: separa por sexo e raça e divide em lotes de até 150 animais, do mais
+   pesado ao mais leve (250 cab. = 125 + 125). Um grupo que cabe numa baia só é dividido se a
+   média dos lotes diferir 30 kg ou mais e cada um tiver ao menos 1/3 da baia. Os dois números
+   são editáveis. Cada baia passa pelo motor da calculadora com
    o seu peso médio e mostra dias, data de abate e contrato da B3. A tabela por mês mostra @,
    contratos (330 @), preço de equilíbrio e lucro com o preço da B3 digitado.
 
