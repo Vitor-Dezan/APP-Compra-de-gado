@@ -177,7 +177,7 @@ código, a mesma base e o mesmo login do app de compra; só Gestor e Financeiro 
 
 - Em teste: `npm run dev` e abra http://localhost:5173/venda/
 - Publicar: `npm run build:venda`, saída em `app/dist-venda` (projeto separado no Cloudflare Pages).
-- Visual: formato do SAP Fiori (tema Horizon, Apache 2.0) com as cores do Multbovinos (`venda/src/venda.css`).
+- Visual: formato do SAP Fiori (tema Horizon, Apache 2.0) com as cores do Multbovinos, nos dois apps (`src/tema.css`; o que é só de um está em `src/compra.css` e `venda/src/venda.css`).
 - Ligação entre os dois: `VITE_URL_VENDA` (no app de compra) e `VITE_URL_COMPRA` (na plataforma).
 - Compra finalizada entra sozinha em "Compras a travar" (`dominio/venda/plataforma.ts`).
 - Multbovinos: hoje pelo Excel do Gerador de Relatórios (`integracoes/multbovinos-lotes.ts`).

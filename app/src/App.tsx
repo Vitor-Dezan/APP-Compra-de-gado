@@ -1,5 +1,6 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { banco } from './dados/banco-local';
 import { baixarDadosDaEmpresa, premissasProntas } from './dados/empresa';
 import { iniciarSincronizacao, sincronizarAgora, useSituacaoNuvem } from './dados/nuvem-sync';
@@ -19,33 +20,58 @@ import TelaNegociacao from './telas/TelaNegociacao';
 import TelaOportunidade from './telas/TelaOportunidade';
 import TelaPesagem from './telas/TelaPesagem';
 import TelaUsuarios from './telas/TelaUsuarios';
+import { Bloco } from './ui/Bloco';
+import { dataBR, num } from './ui/formato';
 
 /** Plataforma de venda: site separado, mesma base e mesmo login (em teste, no mesmo servidor). */
 const URL_VENDA = (import.meta.env.VITE_URL_VENDA as string | undefined) || (MODO_TESTE ? '/venda/' : '');
 
-const MODULOS = [
-  { nome: 'Modelo de dados e motor de cálculo', fase: 1, rota: '/calculadora' },
-  { nome: 'Oportunidade de compra', fase: 2, rota: '/oportunidades' },
-  { nome: 'Mapa de pesagem (offline)', fase: 3, rota: '/oportunidades' },
-  { nome: 'Negociação e cadastros do SAP', fase: 4, rota: '/negociacoes' },
-  { nome: 'GTA de compra', fase: 5, rota: '/gtas' },
-  { nome: 'Desembarque (offline)', fase: 6, rota: '/desembarque' },
-  { nome: 'Pedido SAP, relatório e Multbovinos', fase: 7, rota: '/negociacoes' },
-];
-
 function Inicio() {
+  const u = useUsuario();
+  const n = useLiveQuery(async () => {
+    const ops = await banco.oportunidades.toArray();
+    const recebidas = new Set((await banco.desembarques.toArray()).map((d) => d.gtaId));
+    const gtas = await banco.gtas.toArray();
+    const comNegociacao = new Set((await banco.negociacoes.toArray()).map((x) => x.oportunidadeId));
+    return {
+      abertas: ops.filter((o) => o.compraNegociada == null).length,
+      pesar: ops.filter((o) => o.status === 'oportunidade_aberta' || o.status === 'em_pesagem').length,
+      negociacoes: ops.filter((o) => comNegociacao.has(o.id) && o.status !== 'compra_finalizada').length,
+      gtas: gtas.length,
+      receber: gtas.filter((g) => !recebidas.has(g.id)).length,
+    };
+  }, []);
+  const v = (x?: number) => (x === undefined ? '' : num(x, 0));
   return (
-    <section className="painel">
-      <h2>Módulos</h2>
-      <ul className="modulos">
-        {MODULOS.map((m) => (
-          <li key={m.nome} className="pronto">
-            <Link to={m.rota}>{m.nome}</Link>
-            <em>Fase {m.fase} · pronto</em>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <>
+      <div className="titulo-tela"><div><h1>Página inicial</h1><p>Posição de {dataBR(new Date().toISOString())}</p></div></div>
+      <div>
+        <h2 className="grupo">Compra de gado</h2>
+        <div className="blocos">
+          <Bloco para="/oportunidades" icone="cart" titulo="Oportunidades" sub="Ainda sem decisão" valor={v(n?.abertas)} />
+          <Bloco para="/oportunidades" icone="balanca" titulo="Mapa de pesagem" sub="A pesar ou pesando" valor={v(n?.pesar)} pe="Funciona sem internet" />
+          <Bloco para="/negociacoes" icone="acordo" titulo="Negociações" sub="Ainda não finalizadas" valor={v(n?.negociacoes)} />
+          <Bloco para="/gtas" icone="documento" titulo="GTAs" sub="Lançadas" valor={v(n?.gtas)} />
+          <Bloco para="/desembarque" icone="shipping-status" titulo="Desembarque" sub="GTAs a receber" valor={v(n?.receber)} pe="Funciona sem internet" />
+        </div>
+      </div>
+      <div>
+        <h2 className="grupo">Preço e cadastros</h2>
+        <div className="blocos">
+          <Bloco para="/calculadora" icone="calculadora" titulo="Calculadora" sub="Valor máximo por @" />
+          <Bloco para="/cadastros" icone="cadastros" titulo="Cadastros" sub="Parceiros e condições do SAP" />
+          {(MODO_TESTE || u.administrador) && <Bloco para="/usuarios" icone="usuarios" titulo="Usuários" sub="Acessos e perfis" />}
+        </div>
+      </div>
+      <div>
+        <h2 className="grupo">Sistemas</h2>
+        <div className="blocos">
+          {URL_VENDA && podeFazer(u, 'financeiro') && <Bloco site={URL_VENDA} icone="money-bills" titulo="Venda de Gado" sub="Travas, lotes e caixa" />}
+          <Bloco site="https://jotabasso.multbovinos.com/" icone="multbovinos" titulo="Multbovinos" sub="Lotes e animais" />
+          <Bloco site="https://fiori.hec.jotabasso.com.br/sap/bc/ui2/flp#Shell-home" icone="fiori" titulo="SAP Fiori" sub="Portal da Jotabasso" />
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -58,34 +84,30 @@ function SituacaoNuvem() {
     : s.estado === 'erro' ? 'Falha ao enviar' + falta + ' · tentar de novo'
     : s.estado === 'enviando' && s.pendentes ? 'Enviando…'
     : s.pendentes ? `${s.pendentes} para enviar` : s.estado === 'parado' ? 'Conectando…' : 'Tudo salvo na nuvem';
-  return <button type="button" className={'nuvem' + (s.negados || s.estado === 'erro' ? ' alerta' : '')} onClick={() => void sincronizarAgora()}>{texto}</button>;
+  return <button type="button" className={'situacao' + (s.negados || s.estado === 'erro' ? ' ruim' : '')} onClick={() => void sincronizarAgora()}>{texto}</button>;
 }
 
 function Cabecalho() {
   const u = useUsuario();
   const { pendentes } = useSituacaoNuvem();
   return (
-    <header>
-      <div className="topo">
-        <div>
-          <strong>Pecuária Jotabasso</strong>
-          <span>Compra de Gado</span>
+    <div className="topo-fixo">
+      <div className="shell">
+        <img src="/icone-192.png" alt="Jotabasso" />
+        <strong>Compra de Gado</strong>
+        <div className="direita">
+          {MODO_TESTE ? (
+            <select className="perfil" aria-label="Perfil (modo de teste)" value={u.perfis[0]} onChange={(e) => trocarPerfil(e.target.value as Perfil)}>
+              {Object.entries(ROTULO_PERFIL).map(([k, r]) => <option key={k} value={k}>{r}</option>)}
+            </select>
+          ) : <SituacaoNuvem />}
+          {URL_VENDA && podeFazer(u, 'financeiro') && <a href={URL_VENDA}>Venda<span className="nome-app"> de Gado</span> ↗</a>}
+          {!MODO_TESTE && <button type="button" className="situacao" onClick={() => confirm((pendentes ? `Há ${pendentes} lançamentos que ainda não foram para a nuvem. ` : '') + 'Sair deste aparelho? Para entrar de novo precisa de internet.') && void sair()}>Sair</button>}
+          <span className="usuario" title={u.nome} aria-label={u.nome}>{u.nome.slice(0, 1).toUpperCase()}</span>
         </div>
-        {MODO_TESTE ? <label className="perfil">
-          Perfil (modo de teste)
-          <select value={u.perfis[0]} onChange={(e) => trocarPerfil(e.target.value as Perfil)}>
-            {Object.entries(ROTULO_PERFIL).map(([k, r]) => <option key={k} value={k}>{r}</option>)}
-          </select>
-        </label> : (
-          <div className="perfil">
-            {u.nome}
-            <SituacaoNuvem />
-            <button type="button" className="link" onClick={() => confirm((pendentes ? `Há ${pendentes} lançamentos que ainda não foram para a nuvem. ` : '') + 'Sair deste aparelho? Para entrar de novo precisa de internet.') && void sair()}>Sair</button>
-          </div>
-        )}
       </div>
-      <nav>
-        <NavLink to="/" end>Início</NavLink>
+      <nav className="abas-topo">
+        <NavLink to="/" end>Página inicial</NavLink>
         <NavLink to="/oportunidades">Oportunidades</NavLink>
         <NavLink to="/negociacoes">Negociações</NavLink>
         <NavLink to="/gtas">GTAs</NavLink>
@@ -93,9 +115,8 @@ function Cabecalho() {
         <NavLink to="/calculadora">Calculadora</NavLink>
         <NavLink to="/cadastros">Cadastros</NavLink>
         {(MODO_TESTE || u.administrador) && <NavLink to="/usuarios">Usuários</NavLink>}
-        {URL_VENDA && podeFazer(u, 'financeiro') && <a href={URL_VENDA}>Venda ↗</a>}
       </nav>
-    </header>
+    </div>
   );
 }
 

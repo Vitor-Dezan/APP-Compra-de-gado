@@ -33,8 +33,8 @@ export default defineConfig(({ command, mode }) => ({
         lang: 'pt-BR',
         start_url: '/',
         display: 'standalone',
-        background_color: '#FBF4E1',
-        theme_color: '#3B2610',
+        background_color: '#f5f7fa',
+        theme_color: '#567751',
         icons: [
           { src: 'icone-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icone-512.png', sizes: '512x512', type: 'image/png' },

@@ -5,15 +5,7 @@ import { caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, e
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
 import { mesCurto, nomeFazenda, URL_COMPRA, type DadosVenda } from '../dados';
 import { GraficoExposicao, Titulo } from '../ui';
-
-const ICONES = { alert: '\ue053', cart: '\ue043', locked: '\ue153', 'shipping-status': '\ue0b3', 'money-bills': '\ue020', upload: '\ue12e', compra: '\ue0c3', fiori: '\ue11f', multbovinos: '\ue015' };
-
-/** Cartão da página inicial, como no portal Fiori. */
-function Bloco(p: { icone: keyof typeof ICONES; titulo: string; sub: string; valor?: string; un?: string; pe?: string; para?: string; site?: string }) {
-  const dentro = <><b>{p.titulo}</b><small>{p.sub}</small><span className="valor"><i className="icone" aria-hidden="true">{ICONES[p.icone]}</i>{p.valor}{p.un && <sub>{p.un}</sub>}</span><span className="pe-bloco">{p.pe}</span></>;
-  if (p.site) return <a className="bloco baixo" href={p.site} target="_blank" rel="noreferrer">{dentro}</a>;
-  return p.para ? <Link className="bloco" to={p.para}>{dentro}</Link> : <div className="bloco">{dentro}</div>;
-}
+import { Bloco } from '../../../src/ui/Bloco';
 
 const SISTEMAS = (
   <div>
