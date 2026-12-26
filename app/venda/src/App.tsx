@@ -14,7 +14,7 @@ import Importar from './telas/Importar';
 
 function Nuvem() {
   const s = useSituacaoNuvem();
-  if (MODO_TESTE) return <span className="situacao">Modo de teste: só neste computador</span>;
+  if (MODO_TESTE) return <span className="situacao">Modo de teste</span>;
   const texto = s.negados ? `${s.negados} não enviados: seu perfil não permite` : s.estado === 'sem_internet' ? `Sem internet · ${s.pendentes} para enviar`
     : s.estado === 'erro' ? 'Falha ao enviar · tentar de novo' : s.pendentes ? `Enviando ${s.pendentes}…` : s.estado === 'parado' ? 'Conectando…' : 'Tudo salvo na nuvem';
   return <button type="button" className={'situacao' + (s.negados || s.estado === 'erro' ? ' ruim' : '')} onClick={() => void sincronizarAgora()}>{texto}</button>;
@@ -68,26 +68,27 @@ export default function App() {
   return (
     <HashRouter>
       <Topo />
-      <div className="plataforma">
-        <aside>
-          <div className="marca"><strong>Pecuária Jotabasso</strong><span>Venda de Gado</span></div>
-          <nav>
-            <NavLink to="/" end>Painel</NavLink>
-            <NavLink to="/compras">Compras a travar</NavLink>
-            <NavLink to="/travas">Travas</NavLink>
-            <NavLink to="/lotes">Lotes e embarques</NavLink>
-            <NavLink to="/caixa">Caixa</NavLink>
-            <NavLink to="/importar">Importar dados</NavLink>
-          </nav>
-          <div className="pe">
-            <a href={URL_COMPRA + '/'}>Abrir o app de compra</a>
-            <span>{u.nome}</span>
+      <div className="topo-fixo">
+        <div className="shell">
+          <img src="/icone-192.png" alt="Jotabasso" />
+          <strong>Venda de Gado</strong>
+          <div className="direita">
             <Nuvem />
+            <a href={URL_COMPRA + '/'} title="Abrir o app de compra">Compra<span className="nome-app"> de Gado</span> ↗</a>
             {!MODO_TESTE && <button type="button" className="situacao" onClick={() => confirm('Sair deste computador?') && void sair()}>Sair</button>}
+            <span className="usuario" title={u.nome} aria-label={u.nome}>{u.nome.slice(0, 1).toUpperCase()}</span>
           </div>
-        </aside>
-        <main><Conteudo /></main>
+        </div>
+        <nav className="abas-topo">
+          <NavLink to="/" end>Página inicial</NavLink>
+          <NavLink to="/compras">Compras a travar</NavLink>
+          <NavLink to="/travas">Travas</NavLink>
+          <NavLink to="/lotes">Lotes e embarques</NavLink>
+          <NavLink to="/caixa">Caixa</NavLink>
+          <NavLink to="/importar">Importar dados</NavLink>
+        </nav>
       </div>
+      <main><Conteudo /></main>
     </HashRouter>
   );
 }

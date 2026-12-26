@@ -13,10 +13,10 @@ import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR,
 
 export type Ferramenta = 'ndf' | 'termo' | 'acumulador' | 'knockin';
 export const FERRAMENTAS: { id: Ferramenta; nome: string; cor: string }[] = [
-  { id: 'ndf', nome: 'NDF', cor: '#a05a00' },
-  { id: 'termo', nome: 'Termo', cor: '#3f7fd1' },
-  { id: 'acumulador', nome: 'Acumulador', cor: '#d99a1c' },
-  { id: 'knockin', nome: 'Knock-in', cor: '#7a4fa3' },
+  { id: 'ndf', nome: 'NDF', cor: '#168eff' },
+  { id: 'termo', nome: 'Termo', cor: '#c87b00' },
+  { id: 'acumulador', nome: 'Acumulador', cor: '#8b47d7' },
+  { id: 'knockin', nome: 'Knock-in', cor: '#df1278' },
 ];
 export const nomeFerramenta = (f?: Ferramenta) => FERRAMENTAS.find((x) => x.id === f)?.nome ?? '—';
 /** percentual usado nas compras de novembro e dezembro de 2026 */
