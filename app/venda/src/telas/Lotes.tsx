@@ -51,7 +51,7 @@ const FILTROS: Filtro<Linha>[] = [
 
 export function ListaLotes({ d }: { d: DadosVenda }) {
   const ir = useNavigate();
-  const [ver, setVer] = useState<'fazenda' | 'programacao' | 'embarcados'>('fazenda');
+  const [ver, setVer] = useState<'fazenda' | 'programacao' | 'embarcados' | 'semlote'>('fazenda');
   const todas = useMemo(() => d.lotes.filter((l) => !!l.embarcadoEm === (ver === 'embarcados')).map((l) => ({ l, c: contaLote(l, d.travas) }))
     .sort((a, b) => (ver === 'embarcados' ? -1 : 1) * a.c.dataEmbarque.localeCompare(b.c.dataEmbarque)), [d, ver]);
   const { filtradas: linhas, barra } = useFiltros('lotes', todas, FILTROS);
@@ -60,9 +60,9 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
   return (
     <>
       <Titulo titulo="Lotes e embarques" sub={`${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><Link className="btn-sec" to="/importar">Atualizar pelo Multbovinos</Link><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
-      <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados']] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
+      <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados'], ['semlote', `Compras sem lote (${semLote.length})`]] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
       <datalist id="frigorificos">{frigorificos(d).map((x) => <option key={x} value={x} />)}</datalist>
-      {ver === 'fazenda' && semLote.length > 0 && <section className="painel">
+      {ver === 'semlote' ? <section className="painel">
         <h2>Compras sem lote finalidade</h2>
         <p className="sub">O lote nasce com o GMD da recria e da engorda, os dias, o rendimento e os custos usados para calcular a compra.</p>
         <ul className="lista-sem-lote">{semLote.map(({ p, c }) => <li key={p.id}>
@@ -70,7 +70,8 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
           <Duplo a={p.premissas ? `GMD ${p.premissas.diasRecria ? `${num(p.premissas.gmdRecria, 3)} recria · ` : ''}${num(p.premissas.gmdEngorda, 3)} engorda` : 'Sem premissas da calculadora'} b={`venda em ${dataBR(c.dataVenda)}`} />
           <Link className="btn-sec" to={`/lotes/novo?posicao=${encodeURIComponent(p.id)}`}>Criar lote</Link>
         </li>)}</ul>
-      </section>}
+        {!semLote.length && <p className="sub">Todas as compras já têm lote finalidade.</p>}
+      </section> : <>
       {barra}
       <section className="painel">
         {ver !== 'programacao' ? <TabelaPaginada key={ver} titulo="Lotes" linhas={linhas} colunas={COLUNAS} chave={(x) => x.l.id} aoAbrir={(x) => ir(`/lotes/${x.l.id}`)} nomeExportacao="lotes" buscaPlaceholder="Lote, baia ou frigorífico" vazio="Nenhum lote com estes filtros." />
@@ -78,7 +79,7 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
             <section key={m}><h3>{mesCurto(m)} <small>{num(xs.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cab. · {num(xs.reduce((s, x) => s + x.c.arrobas, 0), 0)} @</small></h3>
               <ul>{xs.map(({ l, c }) => <li key={l.id} className={c.dataEmbarque < d.hoje ? 'atrasado' : ''}><Link to={`/lotes/${l.id}`}><time>{c.dataEmbarque.slice(8)}</time><b>{l.nome}</b><span>{num(c.cabecasVenda, 0)} {l.sexo.toLowerCase()} {l.raca}{l.baia ? ` · ${l.baia}` : ''}</span><em>{l.frigorifico ?? 'Definir frigorífico'}</em></Link></li>)}</ul></section>); })}
             {!meses.length && <p className="sub">Nenhum embarque com estes filtros.</p>}</div>}
-      </section>
+      </section></>}
     </>
   );
 }
