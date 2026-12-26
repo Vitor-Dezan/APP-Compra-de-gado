@@ -49,6 +49,14 @@ describe('gravação da venda', () => {
     await criarLote(db, u, { ...lote('b', 'ROO-2'), posicaoId: 'op-z-Macho-NE' });
     expect((await db.posicoes.get('op-z-Macho-NE'))!.lote).toBe('ROO-1 / ROO-2');
   });
+  it('o valor da trava vai para o lote criado, mesmo com outro nome, e não sai do lote que já é dono dela', async () => {
+    const db = novo();
+    await db.travas.bulkAdd([{ ...trava, id: 'x', lote: 'NOME VELHO', valorTravado: 395 }, { ...trava, id: 'y', posicaoId: 'outra', lote: undefined }]);
+    await criarLote(db, u, { ...lote('a', 'ROO-9'), posicaoId: 'p' });
+    expect((await db.travas.get('x'))!.lote).toBe('ROO-9');
+    expect((await db.travas.get('y'))!.lote).toBeUndefined();
+    expect(contaLote((await db.lotes.get('a'))!, await db.travas.toArray())).toMatchObject({ preco: 395, contratosTravados: 9 });
+  });
   it('fornecedor novo: exige nº BP, não troca o de outro e respeita o cargo', async () => {
     const db = novo();
     expect(await criarParceiro(db, u, { numeroBP: ' 1113 ', nome: 'joão  da silva' })).toMatchObject({ numeroBP: '1113', nome: 'JOÃO DA SILVA', origem: 'pendente_sap', tipos: ['fornecedor'] });

@@ -12,7 +12,7 @@ import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { NovoParceiro } from '../../../src/ui/NovoParceiro';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, posicoesSemLote, precoFinalTrava, type Lote } from '../../../src/dominio/venda/plataforma';
+import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, posicoesSemLote, precoFinalTrava, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
 import { conferirMes } from '../../../src/dominio/venda/trava';
 import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMultbovinos, type DadosVenda } from '../dados';
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
@@ -133,7 +133,8 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const m = (x: Partial<Lote>) => { if (!editado) setBase(inicial); setEditado({ ...l, ...x }); setAviso(''); };
   const imposto = (BASE_PADRAO.fazendas as unknown as Record<string, { imposto?: number }>)[l.fazenda]?.imposto ?? 0;
   // lote ainda não salvo: a trava da compra dele já aparece
-  const travas = inicial ? d.travas : d.travas.map((t) => (!t.lote && l.posicaoId && t.posicaoId === l.posicaoId ? { ...t, lote: l.nome || 'NOVO LOTE' } : t));
+  const soltas = inicial ? [] : travasSemLote(l.posicaoId, d.travas, d.lotes);
+  const travas = soltas.length ? d.travas.map((t) => (soltas.includes(t) ? { ...t, lote: l.nome || 'NOVO LOTE' } : t)) : d.travas;
   const c = contaLote({ ...l, nome: l.nome || 'NOVO LOTE' }, travas, imposto);
   const abertas = c.travas.filter((t) => contratosAbertos(t) > 0);
   const nomeAntigo = editado && editado.frigorificoBP && !inicial?.frigorificoBP ? inicial?.frigorifico : undefined;
@@ -143,6 +144,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const achado = noMultbovinos(d, l.nome);
   const origem = d.posicoes.find((p) => p.id === l.posicaoId);
   const premissas = origem?.premissas;
+  const planejado = origem?.nivel ?? origem?.precoPrevisto;
   const rec = l.recria;
 
   async function salvar(x: Lote = l, ok = 'Lote salvo.') {
@@ -211,7 +213,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         {origem && <p className="info">Compra {[origem.pedido, origem.fornecedor, nomeAparte(origem)].filter(Boolean).join(' · ')}.{premissas && <> A calculadora usou GMD de {premissas.diasRecria > 0 && <>{num(premissas.gmdRecria, 3)} na recria ({premissas.diasRecria} dias) e </>}{num(premissas.gmdEngorda, 3)} na engorda ({premissas.diasEngorda} dias).</>}</p>}
         <div className="grade-campos">
           <Texto r="Lote finalidade" v={l.nome} m={(v) => m({ nome: v ?? '' })} lista={nomesParaLote(d)} />
-          {origem === undefined && !inicial && <Escolha r="Compra ou aparte" v={l.posicaoId} vazio="Sem compra ligada" m={(v) => { const p = d.posicoes.find((x) => x.id === v); m(p ? { ...loteDaPosicao(p), nome: l.nome || loteDaPosicao(p).nome } : { posicaoId: undefined }); }} op={d.posicoes.filter((p) => contaPosicao(p, []).dataVenda >= d.hoje).map((p) => ({ id: p.id, nome: [p.pedido, p.fornecedor, nomeAparte(p), `${p.cabecas} cab.`].filter(Boolean).join(' · ') }))} />}
+          {!inicial && <Escolha r="Compra ou aparte" v={l.posicaoId} vazio="Sem compra ligada" m={(v) => { const p = d.posicoes.find((x) => x.id === v); m(p ? { ...(p.premissas && { recria: undefined, engordaData: undefined, engordaPesoKg: undefined }), ...loteDaPosicao(p), nome: l.nome || loteDaPosicao(p).nome } : { posicaoId: undefined }); }} op={d.posicoes.filter((p) => p.id === l.posicaoId || contaPosicao(p, []).dataVenda >= d.hoje).map((p) => ({ id: p.id, nome: [p.pedido, p.fornecedor, nomeAparte(p), `${p.cabecas} cab.`].filter(Boolean).join(' · ') }))} />}
           <Escolha r="Fazenda" v={l.fazenda} m={(v) => m({ fazenda: v })} op={FAZENDAS_VENDA.map((f) => ({ id: f, nome: nomeFazenda(f) }))} />
           <Escolha r="Sexo" v={l.sexo} m={(v) => m({ sexo: v })} op={[...new Set(['Macho', 'Fêmea', l.sexo])].filter(Boolean).map((x) => ({ id: x, nome: x }))} />
           <Texto r="Raça" v={l.raca} m={(v) => m({ raca: v ?? '' })} />
@@ -248,7 +250,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         <div className="projetado"><Numeros itens={[
           ['Embarque projetado', dataBR(c.embarqueProjetado), `${num(l.engordaDias, 0)} dias de engorda`],
           ['Peso projetado no embarque', `${num(c.pesoSaidaKg, 1)} kg`, `${num(c.arrobasPorCabeca)} @ por cabeça`],
-          ['Preço do derivativo', c.precoDerivativo ? `${brl(c.precoDerivativo)}/@` : '—', c.precoDerivativo ? (abertas.length > 1 ? 'média das travas' : 'com base, bônus e opção') : 'sem trava neste lote'],
+          ['Preço do derivativo', c.precoDerivativo ? `${brl(c.precoDerivativo)}/@` : '—', c.precoDerivativo ? (abertas.length > 1 ? 'média das travas' : 'com base, bônus e opção') : planejado ? `sem trava. Planejado na compra: ${brl(planejado)}/@` : 'sem trava neste lote'],
         ]} /></div>
         <div className="grade-campos">
           <label>Frigorífico do abate<SelecaoFrigorifico l={l} lista={d.frigorificos} rotulo="Frigorífico do abate" aoEscolher={(bp) => { if (bp === '+') { setCadastrando(true); return; } const f = d.frigorificos.find((x) => x.numeroBP === bp); m({ frigorifico: f?.nome, frigorificoBP: f?.numeroBP }); }} />

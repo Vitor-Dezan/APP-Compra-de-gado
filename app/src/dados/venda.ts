@@ -7,7 +7,7 @@ import { juntar } from './sincronizacao';
 import type { Usuario } from '../dominio/compra/tipos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
-import { contratosAbertos, contratosDoLote, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { contratosAbertos, contratosDoLote, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, travasSemLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
 
 export type TabelaVenda = 'posicoes' | 'travas' | 'lotes';
 interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote }
@@ -156,8 +156,11 @@ export async function trocarFrigorifico(db: BancoLocal, u: Usuario, nomeAntigo: 
 /** Lote novo: grava e já liga ao aparte ou à compra de onde nasceu. */
 export async function criarLote(db: BancoLocal, u: Usuario, lote: Lote): Promise<void> {
   await db.transaction('rw', db.lotes, db.posicoes, db.travas, async () => {
+    const soltas = travasSemLote(lote.posicaoId, await db.travas.toArray(), await db.lotes.toArray());
     await salvarVenda(db, u, 'lotes', lote);
     if (!lote.posicaoId) return;
+    // o valor travado acompanha o lote, mesmo que ele nasça com outro nome
+    for (const t of soltas) await salvarVenda(db, u, 'travas', { ...t, lote: normalizarLote(lote.nome) });
     const g = await db.posicoes.get(lote.posicaoId);
     const nomes = (g?.lote ?? '').split(/[/;,]/).map((x) => x.trim()).filter(Boolean);
     if (nomes.some((x) => normalizarLote(x) === normalizarLote(lote.nome))) return;
