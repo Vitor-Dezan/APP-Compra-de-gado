@@ -48,7 +48,7 @@ describe('cotação da calculadora', () => {
 
   it('oportunidade nasce com fazenda, B3, distância, comissão e uma linha da cotação', () => {
     const p = oportunidadeDaCotacao(cotacaoSalva(), 'item-1');
-    expect(p).toMatchObject({ fazendaId: 'Verde', precoB3: 400, distanciaKm: 200, comissaoPorArroba: 5, cotacaoId: 'cot-1' });
+    expect(p).toMatchObject({ fazendaId: 'Verde', precoB3: 400, distanciaKm: 200, comissaoTipo: 'arroba', comissaoPorArroba: 5, cotacaoId: 'cot-1' });
     expect(p.itens![0]).toMatchObject({
       categoriaGTA: 'M13-24', raca: 'NE', castrado: false, quantidade: 100, pesoMedioEstimadoKg: 390, valorArrobaReferencia: 400, rc: 0.5,
     });

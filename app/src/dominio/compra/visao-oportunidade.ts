@@ -4,7 +4,7 @@
  * (antes ou depois da pesagem) atualiza linhas, SENAR, cards e margem.
  */
 import { BASE_PADRAO, cabecasPadrao, type BasePremissas } from '../precificacao/motor';
-import { calcularOportunidade, type CalculoLinha, type IndicadoresCompra } from './calculos';
+import { calcularOportunidade, tipoComissao, type CalculoLinha, type IndicadoresCompra } from './calculos';
 import { CATEGORIAS_GTA, RACAS } from './cadastros-padrao';
 import { cotarLinha, type CotacaoLinha } from './ponte-calculadora';
 import type { AnimalPesado, Oportunidade } from './tipos';
@@ -32,7 +32,7 @@ export function visaoOportunidade(
 ): VisaoOportunidade {
   const { linhas, indicadores } = calcularOportunidade(op, animais);
   const comissaoPorArrobaCalculadora =
-    (!op.comissaoTipo || op.comissaoTipo === 'total' ? op.comissaoPorArroba : undefined) ??
+    (tipoComissao(op) === 'arroba' ? op.comissaoPorArroba : undefined) ??
     (indicadores.comissaoTotal && indicadores.totalArrobas ? indicadores.comissaoTotal / indicadores.totalArrobas : 0);
 
   const visoes = op.itens.map((item, idx) => {

@@ -3,7 +3,7 @@
  * oportunidade, comissão e frete. Funções puras: recebem os dados e devolvem
  * o resultado, então qualquer alteração (valor da @, pesos, linhas) recalcula tudo.
  */
-import type { AnimalPesado, ItemOportunidade, Oportunidade } from './tipos';
+import type { AnimalPesado, ItemOportunidade, Oportunidade, TipoComissao } from './tipos';
 
 /** SENAR: 0,20% sobre o valor dos animais, calculado linha a linha (pedido SAP). */
 export const ALIQUOTA_SENAR = 0.002;
@@ -128,6 +128,15 @@ export interface IndicadoresCompra {
 }
 
 /**
+ * Como a comissão foi informada. Oportunidades antigas vindas da calculadora
+ * ficaram gravadas como 'total' só com o R$/@ preenchido: valem como 'arroba'.
+ */
+export function tipoComissao(op: Pick<Oportunidade, 'comissaoTipo' | 'comissaoTotal' | 'comissaoPorArroba'>): TipoComissao {
+  if (op.comissaoTipo && op.comissaoTipo !== 'total') return op.comissaoTipo;
+  return op.comissaoTotal == null && op.comissaoPorArroba != null ? 'arroba' : 'total';
+}
+
+/**
  * Indicadores (cards) da oportunidade. Recebe os totais já somados para que a
  * mesma função sirva para dados calculados a partir do mapa ou informados.
  */
@@ -187,6 +196,7 @@ export function calcularOportunidade(op: Oportunidade, animais: AnimalPesado[]) 
   const totalArrobas = linhas.reduce((s, l) => s + l.arrobas, 0);
   const valorAnimais = arred2(linhas.reduce((s, l) => s + l.valor, 0));
   const senarTotal = arred2(linhas.reduce((s, l) => s + l.senar, 0));
+  const tipo = tipoComissao(op);
   return {
     linhas,
     indicadores: indicadores({
@@ -194,10 +204,11 @@ export function calcularOportunidade(op: Oportunidade, animais: AnimalPesado[]) 
       totalArrobas,
       valorAnimais,
       senarTotal,
-      // só o valor do tipo escolhido (por cabeça e % recalculam com a quantidade e o valor)
-      ...(op.comissaoTipo === 'cabeca' ? { comissaoPorCabeca: op.comissaoPorCabeca ?? 0 }
-        : op.comissaoTipo === 'percentual' ? { comissaoPercentual: op.comissaoPercentual ?? 0 }
-        : { comissaoTotal: op.comissaoTotal, comissaoPorArroba: op.comissaoPorArroba }),
+      // só o valor do tipo escolhido (por cabeça, por @ e % recalculam com a quantidade e o valor)
+      ...(tipo === 'cabeca' ? { comissaoPorCabeca: op.comissaoPorCabeca ?? 0 }
+        : tipo === 'percentual' ? { comissaoPercentual: op.comissaoPercentual ?? 0 }
+        : tipo === 'arroba' ? { comissaoPorArroba: op.comissaoPorArroba ?? 0 }
+        : { comissaoTotal: op.comissaoTotal }),
       freteTotal: op.freteTotal,
       outrosCustos: op.outrosCustos,
     }),

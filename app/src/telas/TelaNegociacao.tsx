@@ -6,6 +6,7 @@ import { aprovarNegociacao, negociacaoDaOportunidade, reabrirNegociacao, salvarN
 import { abrirAnexo, ANEXOS_ACEITOS, anexarArquivo } from '../dados/oportunidades';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { bloqueiosAprovacao, parcelasDaNegociacao, resumoNegociacao, situacaoNegociacao } from '../dominio/compra/negociacao';
+import { tipoComissao } from '../dominio/compra/calculos';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { DadosBancarios, Desembarque, GTA, Negociacao, ParceiroBP } from '../dominio/compra/tipos';
 import { visaoOportunidade } from '../dominio/compra/visao-oportunidade';
@@ -24,7 +25,7 @@ type Aba = (typeof ABAS)[number];
 const NENHUMA_GTA: GTA[] = [];
 const NENHUM_DESEMBARQUE: Desembarque[] = [];
 
-const ROTULO_COMISSAO ={ total: 'valor total', cabeca: 'R$ por cabeça', percentual: '% do valor dos animais' };
+const ROTULO_COMISSAO ={ total: 'valor total', cabeca: 'R$ por cabeça', arroba: 'R$ por @', percentual: '% do valor dos animais' };
 
 export default function TelaNegociacao() {
   const { id = '' } = useParams();
@@ -304,7 +305,7 @@ export default function TelaNegociacao() {
               <div className="grade-campos">
                 <Ver rotulo="Valor total da comissão" valor={brl(r.comissaoTotal)} />
                 <Ver rotulo="Comissão por cabeça" valor={brl(r.comissaoPorCabeca)} />
-                <Ver rotulo="Informada como" valor={ROTULO_COMISSAO[op.comissaoTipo ?? 'total']} />
+                <Ver rotulo="Informada como" valor={ROTULO_COMISSAO[tipoComissao(op)]} />
                 <label>
                   Data de pagamento da comissão
                   <input type="date" value={neg.dataPagamentoComissao ?? ''} disabled={!podeFinanceiro} onChange={(e) => mudar({ dataPagamentoComissao: e.target.value || undefined })} />

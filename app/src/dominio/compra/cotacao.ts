@@ -85,7 +85,7 @@ export function oportunidadeDaCotacao(c: Cotacao, idItem: string): Partial<Oport
     fazendaId: c.fazendaId,
     precoB3: c.precoB3,
     distanciaKm: c.distanciaKm || undefined,
-    comissaoTipo: 'total',
+    comissaoTipo: c.comissaoPorArroba ? 'arroba' : 'total',
     comissaoPorArroba: c.comissaoPorArroba || undefined,
     itens: [itemDaCotacao(c, idItem)],
     cotacaoId: c.id,

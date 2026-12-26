@@ -16,6 +16,7 @@ import { podeFazer, useUsuario } from '../dados/sessao';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 import { previstoXPesado } from '../dominio/compra/pesagem';
 import { acharFornecedor, oportunidadeDaCotacao, previstoXRealizado } from '../dominio/compra/cotacao';
+import { tipoComissao } from '../dominio/compra/calculos';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { AnimalPesado, Cotacao, ItemOportunidade, Oportunidade, QualidadeAnimal, TipoComissao } from '../dominio/compra/tipos';
 import {
@@ -206,6 +207,7 @@ export default function TelaOportunidade() {
   }
 
   const ind = v.indicadores;
+  const tipoCom = tipoComissao(op);
   const travado = !podeEditar || op.compraNegociada === true;
   const aprovacaoOk = aprovacaoGestorValida(op, v);
   const errosLinhas = pesados > 0 ? validarLinhasContraPesagem(op.itens, animais).map((e) => e.mensagem) : [];
@@ -331,23 +333,30 @@ export default function TelaOportunidade() {
           <div className="campo-comissao">
             <label>
               Comissão
-              <select value={op.comissaoTipo ?? 'total'} onChange={(e) => mudar({ comissaoTipo: e.target.value as TipoComissao })}>
+              <select value={tipoCom} onChange={(e) => {
+                const t = e.target.value as TipoComissao;
+                // sem limpar o R$/@, o total vazio voltaria a valer como 'por @'
+                mudar({ comissaoTipo: t, ...(t === 'total' && { comissaoPorArroba: undefined }) });
+              }}>
                 <option value="total">Valor total (R$)</option>
                 <option value="cabeca">Por cabeça (R$)</option>
+                <option value="arroba">Por @ (R$)</option>
                 <option value="percentual">% do valor dos animais</option>
               </select>
             </label>
             <label>
-              {(op.comissaoTipo ?? 'total') === 'total' ? 'R$ total' : op.comissaoTipo === 'cabeca' ? 'R$ por cabeça' : '% do valor'}
-              {op.comissaoTipo === 'cabeca' ? (
+              {{ total: 'R$ total', cabeca: 'R$ por cabeça', arroba: 'R$ por @', percentual: '% do valor' }[tipoCom]}
+              {tipoCom === 'cabeca' ? (
                 <CampoNumero rotulo="Comissão por cabeça" valor={op.comissaoPorCabeca} aoMudar={(n) => mudar({ comissaoPorCabeca: n })} placeholder="0,00" />
-              ) : op.comissaoTipo === 'percentual' ? (
+              ) : tipoCom === 'arroba' ? (
+                <CampoNumero rotulo="Comissão por @" valor={op.comissaoPorArroba} aoMudar={(n) => mudar({ comissaoTipo: 'arroba', comissaoPorArroba: n })} placeholder="0,00" />
+              ) : tipoCom === 'percentual' ? (
                 <CampoNumero rotulo="Comissão em %" valor={op.comissaoPercentual} escala={100} aoMudar={(n) => mudar({ comissaoPercentual: n })} placeholder="0,00" />
               ) : (
                 <CampoNumero rotulo="Comissão total" valor={op.comissaoTotal} aoMudar={(n) => mudar({ comissaoTotal: n })} placeholder="0,00" />
               )}
             </label>
-            {(op.comissaoTipo ?? 'total') !== 'total' && (
+            {tipoCom !== 'total' && (
               <small className="dica">Total calculado: {brl(ind.comissaoTotal)} ({brl(ind.comissaoPorCabeca)}/cab)</small>
             )}
           </div>

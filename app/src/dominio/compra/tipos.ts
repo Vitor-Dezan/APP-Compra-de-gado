@@ -201,7 +201,7 @@ export interface ItemOportunidade {
 }
 
 /** como a comissão é informada: valor total, R$ por cabeça ou % do valor dos animais */
-export type TipoComissao ='total' | 'cabeca' | 'percentual';
+export type TipoComissao ='total' | 'cabeca' | 'arroba' | 'percentual';
 
 export interface Oportunidade extends Carimbo {
   id: Id;
@@ -233,7 +233,7 @@ export interface Oportunidade extends Carimbo {
   comissaoPorCabeca?: number;
   /** comissão em fração do valor dos animais, ex.: 0,02 = 2% (comissaoTipo = 'percentual') */
   comissaoPercentual?: number;
-  /** alternativa: comissão em R$/@ (a calculadora trabalha assim) */
+  /** comissão em R$/@ (comissaoTipo = 'arroba'; é como vem da calculadora) */
   comissaoPorArroba?: number;
   /** frete total (R$) */
   freteTotal?: number;
