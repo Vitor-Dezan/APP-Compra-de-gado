@@ -4,6 +4,7 @@
  */
 import type { BancoLocal } from './banco-local';
 import { novoId, salvarOportunidade } from './oportunidades';
+import { statusPelosFatos } from './compra';
 import { juntar } from './sincronizacao';
 import type { Negociacao, Oportunidade, RegistroAuditoria, Usuario } from '../dominio/compra/tipos';
 
@@ -65,20 +66,20 @@ export async function salvarNegociacao(db: BancoLocal, u: Usuario, editada: Nego
   });
 }
 
-/** Aprova: grava quem e quando, e a oportunidade passa a "Negociação aprovada". */
+/** Finaliza a negociação: grava quem e quando. As GTAs podem já existir ou vir depois. */
 export async function aprovarNegociacao(db: BancoLocal, u: Usuario, neg: Negociacao, op: Oportunidade) {
-  return db.transaction('rw', [db.negociacoes, db.oportunidades, db.auditoria], async () => {
+  return db.transaction('rw', [db.negociacoes, db.oportunidades, db.gtas, db.auditoria], async () => {
     const salva = await salvarNegociacao(db, u, { ...neg, aprovadaEm: agora(), aprovadaPor: u.id });
-    await salvarOportunidade(db, u, { ...op, status: 'negociacao_aprovada' });
+    const gtas = await db.gtas.where('negociacaoId').equals(neg.id).toArray();
+    await salvarOportunidade(db, u, { ...op, status: statusPelosFatos({ op, gtas }) });
     return salva;
   });
 }
 
-/** Gestor reabre uma negociação aprovada (só antes de haver GTA vinculada). */
+/** Gestor reabre uma negociação finalizada. Depois da compra finalizada, reabre antes a compra. */
 export async function reabrirNegociacao(db: BancoLocal, u: Usuario, neg: Negociacao, op: Oportunidade) {
-  return db.transaction('rw', [db.negociacoes, db.oportunidades, db.gtas, db.auditoria], async () => {
-    if (await db.gtas.where('negociacaoId').equals(neg.id).count())
-      throw new Error('Já há GTA vinculada a esta negociação.');
+  return db.transaction('rw', [db.negociacoes, db.oportunidades, db.auditoria], async () => {
+    if (op.status === 'compra_finalizada') throw new Error('A compra já está finalizada. Reabra a compra antes.');
     const salva = await salvarNegociacao(db, u, { ...neg, aprovadaEm: undefined, aprovadaPor: undefined });
     await salvarOportunidade(db, u, { ...op, status: 'compra_negociada' });
     return salva;

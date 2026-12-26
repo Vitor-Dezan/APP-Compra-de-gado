@@ -10,6 +10,7 @@ import { resumoNegociacao } from './negociacao';
 import { rcDaCategoria, resumoPesagem } from './pesagem';
 import { relatorioEhPrevia, ROTULO_STATUS } from './status';
 import type { AnimalPesado, Desembarque, GTA, MapaPesagem, Negociacao, Oportunidade } from './tipos';
+import type { ErroValidacao } from './validacoes';
 import { visaoOportunidade } from './visao-oportunidade';
 
 export interface DadosCompra {
@@ -31,15 +32,22 @@ export interface Nomes {
   forma?: string;
 }
 
-/** O que falta para finalizar. Lista vazia = pode finalizar. */
-export function pendenciasFechamento(c: DadosCompra): string[] {
-  const p: string[] = [];
-  if (!c.neg?.aprovadaEm) p.push('Aprovar a negociação.');
-  if (!c.gtas.length) p.push('Lançar a GTA de compra.');
-  if (!c.op.numeroPedidoSAP) p.push('Informar o nº do pedido SAP.');
-  const pendentes = c.gtas.filter((g) => !c.desembarques.some((d) => d.gtaId === g.id));
-  if (pendentes.length) p.push(`Desembarcar a GTA ${pendentes.map((g) => g.numeroGTA).join(', ')}.`);
+/**
+ * O que falta para finalizar. Lista vazia = pode finalizar. O desembarque não
+ * entra: é a conferência da chegada, feita depois da compra.
+ */
+export function pendenciasFechamento(c: DadosCompra): ErroValidacao[] {
+  const p: ErroValidacao[] = [];
+  const rota = `/oportunidades/${c.op.id}/negociacao`;
+  if (!c.neg?.aprovadaEm) p.push({ mensagem: 'Finalizar a negociação.', rota, aba: 'Resumo' });
+  if (!c.gtas.length) p.push({ mensagem: 'Lançar a GTA de compra.', rota, aba: 'GTAs' });
+  if (!c.op.numeroPedidoSAP) p.push({ mensagem: 'Informar o nº do pedido SAP.', campo: 'numeroPedidoSAP' });
   return p;
+}
+
+/** Quantas GTAs da compra já foram conferidas na chegada. */
+export function chegada(c: Pick<DadosCompra, 'gtas' | 'desembarques'>): { recebidas: number; total: number } {
+  return { recebidas: c.gtas.filter((g) => c.desembarques.some((d) => d.gtaId === g.id)).length, total: c.gtas.length };
 }
 
 export type Formato = 'int' | 'num1' | 'num2' | 'num3' | 'brl' | 'pct';
@@ -85,7 +93,6 @@ export function montarFechamento(d: DadosCompra, nomes: Nomes): Fechamento {
       titulo: 'Compra',
       pares: [
         ['Oportunidade', String(op.numero)],
-        ['Controle', op.controle || '—'],
         ['Status', ROTULO_STATUS[op.status]],
         ['Pedido SAP', op.numeroPedidoSAP ?? '—'],
         ['GTA', lista(gtas.map((g) => `${g.numeroGTA} (série ${g.serie})`))],
@@ -161,7 +168,9 @@ export function montarFechamento(d: DadosCompra, nomes: Nomes): Fechamento {
     },
   ];
 
-  if (gtas.length) {
+  if (gtas.length && !desembarques.length) {
+    secoes.push({ titulo: 'Desembarque', pares: [['Situação', 'Aguardando a chegada na fazenda']] });
+  } else if (gtas.length) {
     const t = totaisDesembarque(gtas, desembarques);
     const soma = (f: (x: (typeof t)[number]) => number) => int(t.reduce((s, x) => s + f(x), 0));
     secoes.push({

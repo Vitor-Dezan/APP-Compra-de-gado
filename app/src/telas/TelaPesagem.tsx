@@ -40,11 +40,13 @@ export default function TelaPesagem() {
   const resumo = useMemo(() => (op ? resumoPesagem(op, animais) : null), [op, animais]);
   const pxp = useMemo(() => previstoXPesado(op ?? { itens: [] }, animais), [op, animais]);
 
-  // só as categorias que estão nas linhas da oportunidade
+  // as categorias das linhas da oportunidade; "Outra era" abre a lista toda (a linha nasce sozinha)
+  const [todasEras, setTodasEras] = useState(false);
   const categorias = useMemo(() => {
     const daOp = new Set(op?.itens.map((i) => i.categoriaGTA));
     return cad.categorias.filter((c) => daOp.has(c.codigo));
   }, [op, cad.categorias]);
+  const outras = useMemo(() => cad.categorias.filter((c) => !categorias.includes(c)), [cad.categorias, categorias]);
 
   const [ultima, setUltima] = useState<Ultima | null>(null);
   const [idUsual, setIdUsual] = useState('');
@@ -58,6 +60,7 @@ export default function TelaPesagem() {
   const [aviso, setAviso] = useState('');
   const [importacao, setImportacao] = useState<{ leituras: LeituraBalanca[]; ignoradas: number; nome: string } | null>(null);
   const campoPeso = useRef<HTMLInputElement>(null);
+  const gravando = useRef(false);
 
   // última categoria/carga/sexo: do aparelho ou, na primeira vez, da 1ª linha da oportunidade
   useEffect(() => {
@@ -65,13 +68,12 @@ export default function TelaPesagem() {
     let salva: Ultima | null = null;
     try { salva = JSON.parse(localStorage.getItem(CHAVE_ULTIMA + '.' + op.id) ?? 'null'); } catch { /* sem dado salvo */ }
     const ultimoAnimal = ativos.at(-1);
-    // categoria guardada que saiu da oportunidade não vale mais
-    if (salva && !op.itens.some((i) => i.categoriaGTA === salva!.categoriaGTA)) salva = null;
+    if (salva && !cad.categorias.some((c) => c.codigo === salva!.categoriaGTA)) salva = null;
     setUltima(salva ?? {
       categoriaGTA: ultimoAnimal?.categoriaGTA ?? op.itens[0]?.categoriaGTA ?? 'M13-24',
       carga: ultimoAnimal?.carga ?? 1,
     });
-  }, [op, ultima, ativos]);
+  }, [op, ultima, ativos, cad.categorias]);
 
   useEffect(() => {
     if (op && ultima) localStorage.setItem(CHAVE_ULTIMA + '.' + op.id, JSON.stringify(ultima));
@@ -90,6 +92,9 @@ export default function TelaPesagem() {
   const sexo: Sexo = ultima.sexo ?? cat?.sexo ?? 'M';
   const descCat = (cod: string) => cad.categorias.find((c) => c.codigo === cod)?.descricao ?? cod;
 
+  /** Sempre dentro do toque: assim o celular mantém o teclado aberto entre um animal e outro. */
+  const focarPeso = () => campoPeso.current?.focus({ preventScroll: true });
+
   function limpar() {
     setPesoTexto('');
     setObs('');
@@ -97,11 +102,12 @@ export default function TelaPesagem() {
     setConfirmar(false);
     setEditando(null);
     setIdEditado(false);
-    setTimeout(() => campoPeso.current?.focus(), 0);
+    focarPeso();
   }
 
   async function gravar() {
-    if (!pode || !op) return;
+    if (!pode || !op || gravando.current) return;
+    focarPeso();
     const novo: NovoAnimal = {
       idUsual,
       categoriaGTA: ultima!.categoriaGTA,
@@ -112,8 +118,6 @@ export default function TelaPesagem() {
     };
     const a = validarAnimal({ ...novo, sexoObservado: sexo }, animais, cad.categorias, editando?.id,
       pesoMedioDaCategoria(op, novo.categoriaGTA));
-    if (!categorias.some((c) => c.codigo === novo.categoriaGTA))
-      a.unshift({ tipo: 'categoria_fora', mensagem: 'Escolha uma categoria da oportunidade.', bloqueia: true });
     setAlertas(a);
     if (a.some((x) => x.bloqueia)) return;
     // alerta (peso fora da faixa/média, sexo diferente): Enter de novo confirma
@@ -121,14 +125,26 @@ export default function TelaPesagem() {
       setConfirmar(true);
       return;
     }
-    if (editando) {
-      await corrigirAnimal(banco, u, editando.id, novo);
-      setAviso(`Animal ${novo.idUsual} corrigido.`);
-    } else {
-      await registrarAnimais(banco, u, op.id, [novo]);
-      setAviso(`Animal ${novo.idUsual} gravado: ${num(novo.pesoVivoKg, Number.isInteger(novo.pesoVivoKg) ? 0 : 1)} kg.`);
-    }
+    // limpa já, sem esperar gravar, para o próximo peso entrar em seguida
+    const corrigido = editando;
+    const texto = { peso: pesoTexto, obs };
+    gravando.current = true;
     limpar();
+    try {
+      if (corrigido) await corrigirAnimal(banco, u, corrigido.id, novo);
+      else await registrarAnimais(banco, u, op.id, [novo]);
+      setAviso(corrigido ? `Animal ${novo.idUsual} corrigido.` : `Animal ${novo.idUsual} gravado: ${num(novo.pesoVivoKg, Number.isInteger(novo.pesoVivoKg) ? 0 : 1)} kg.`);
+    } catch (e) {
+      setPesoTexto(texto.peso);
+      setObs(texto.obs);
+      setEditando(corrigido);
+      setIdUsual(novo.idUsual);
+      setIdEditado(true);
+      setAviso('');
+      setAlertas([{ tipo: 'peso_fora_faixa', mensagem: 'Não gravou: ' + (e as Error).message, bloqueia: true }]);
+    } finally {
+      gravando.current = false;
+    }
   }
 
   function editar(a: AnimalPesado) {
@@ -141,7 +157,9 @@ export default function TelaPesagem() {
     setAlertas([]);
     setConfirmar(false);
     setAviso('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    campoPeso.current?.scrollIntoView({ block: 'center' });
+    focarPeso();
+    setTimeout(() => campoPeso.current?.select(), 0);
   }
 
   async function excluir() {
@@ -171,10 +189,6 @@ export default function TelaPesagem() {
         carga: l.carga ?? ultima!.carga,
         origemPeso: 'balanca_arquivo',
       };
-      if (!categorias.some((c) => c.codigo === novo.categoriaGTA)) {
-        recusados.push(`${id}: categoria ${descCat(novo.categoriaGTA)} não está na oportunidade`);
-        continue;
-      }
       const bloqueio = validarAnimal(novo, base, cad.categorias, undefined, pesoMedioDaCategoria(op, novo.categoriaGTA)).find((x) => x.bloqueia);
       if (bloqueio) {
         recusados.push(`${id}: ${bloqueio.mensagem}`);
@@ -262,16 +276,23 @@ export default function TelaPesagem() {
             </label>
             <label className="cat">
               Categoria
-              <select value={ultima.categoriaGTA} onChange={(e) => setUltima({ ...ultima, categoriaGTA: e.target.value, sexo: undefined })}>
+              <select value={ultima.categoriaGTA} onChange={(e) => {
+                if (e.target.value === 'outra') { setTodasEras(true); return; }
+                setUltima({ ...ultima, categoriaGTA: e.target.value, sexo: undefined });
+                focarPeso();
+              }}>
                 {categorias.map((c) => <option key={c.codigo} value={c.codigo}>{c.descricao}</option>)}
+                {(todasEras ? outras : outras.filter((c) => c.codigo === ultima.categoriaGTA)).map((c) => <option key={c.codigo} value={c.codigo}>{c.descricao}</option>)}
+                {!todasEras && outras.length > 0 && <option value="outra">Outra era…</option>}
               </select>
+              {todasEras && <small className="dica">Todas as eras liberadas. A linha nova entra sozinha na oportunidade.</small>}
             </label>
             <div className="campo-sexo">
               <span>Sexo</span>
               <div className="segmentado" role="radiogroup" aria-label="Sexo">
                 {(['M', 'F'] as const).map((s) => (
                   <button key={s} type="button" role="radio" aria-checked={sexo === s} className={sexo === s ? 'ativo' : ''}
-                    onClick={() => setUltima({ ...ultima, sexo: s === cat?.sexo ? undefined : s })}>
+                    onPointerDown={(e) => e.preventDefault()} onClick={() => { setUltima({ ...ultima, sexo: s === cat?.sexo ? undefined : s }); focarPeso(); }}>
                     {s === 'M' ? 'Macho' : 'Fêmea'}
                   </button>
                 ))}
@@ -292,7 +313,7 @@ export default function TelaPesagem() {
               <input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional" />
             </label>
             <div className="acoes-curral">
-              <button className="btn grande" type="submit">{confirmar ? 'Gravar assim mesmo' : editando ? 'Salvar correção' : 'Gravar (Enter)'}</button>
+              <button className="btn grande" type="submit" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>{confirmar ? 'Gravar assim mesmo' : editando ? 'Salvar correção' : 'Gravar (Enter)'}</button>
               {editando && <button type="button" className="btn-sec" onClick={limpar}>Cancelar</button>}
               {editando && <button type="button" className="btn-sec perigo" onClick={excluir}>Excluir</button>}
             </div>
@@ -380,7 +401,8 @@ function PesoInput(p: { texto: string; aoMudar: (t: string) => void; entrada: Re
       ref={p.entrada}
       className="num peso-grande"
       inputMode="decimal"
-      enterKeyHint="done"
+      enterKeyHint="next"
+      autoComplete="off"
       autoFocus
       aria-label="Peso vivo em kg"
       value={p.texto}

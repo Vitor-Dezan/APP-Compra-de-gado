@@ -84,7 +84,8 @@ describe('mapa de pesagem offline', () => {
     expect(salva.status).toBe('linhas_ajustadas');
     expect(salva.itens.reduce((s, i) => s + i.quantidade, 0)).toBe(3);
     expect(validarLinhasContraPesagem(salva.itens, animais)).toEqual([]);
-    expect(salva.itens.every((i) => i.valorArrobaNegociado === 330)).toBe(true);
+    // era de outro sexo, que não estava na oportunidade: entra sem preço para o comprador informar
+    for (const i of salva.itens) expect(i.valorArrobaNegociado).toBe(i.categoriaGTA === 'F05-12' ? undefined : 330);
     // excluir um animal depois de concluída reajusta as linhas
     await excluirAnimal(db, u, animais[2].id);
     expect((await db.oportunidades.get(op.id))!.itens.reduce((s, i) => s + i.quantidade, 0)).toBe(2);

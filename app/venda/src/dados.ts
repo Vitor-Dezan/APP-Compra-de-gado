@@ -4,7 +4,8 @@ import { banco } from '../../src/dados/banco-local';
 import { comprasFinalizadas } from '../../src/dados/venda';
 import { hojeISO } from '../../src/dominio/compra/datas';
 import { FAZENDAS_CADASTRO } from '../../src/dominio/compra/cadastros-padrao';
-import { comApartes, juntarPosicoes, nomesDeLote, normalizarLote, posicoesDaCompra, type Posicao, type Trava } from '../../src/dominio/venda/plataforma';
+import type { LoteMultbovinos } from '../../src/integracoes/multbovinos-lotes';
+import { comApartes, FAZENDAS_VENDA, juntarPosicoes, nomesDeLote, normalizarLote, posicoesDaCompra, type Posicao, type Trava } from '../../src/dominio/venda/plataforma';
 
 /** endereço do app de compra (em teste, os dois rodam no mesmo servidor) */
 export const URL_COMPRA = (import.meta.env.VITE_URL_COMPRA as string | undefined) ?? '';
@@ -15,11 +16,12 @@ export function useVenda() {
   const gravadas = useLiveQuery(() => banco.posicoes.toArray(), []);
   const travas = useLiveQuery(() => banco.travas.toArray(), []);
   const lotes = useLiveQuery(() => banco.lotes.toArray(), []);
+  const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray(), []);
   return useMemo(() => {
-    if (!compras || !gravadas || !travas || !lotes) return null;
+    if (!compras || !gravadas || !travas || !lotes || !lotesMb) return null;
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));
-    return { compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, hoje: hojeISO() };
-  }, [compras, gravadas, travas, lotes]);
+    return { compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, hoje: hojeISO() };
+  }, [compras, gravadas, travas, lotes, lotesMb]);
 }
 export type DadosVenda = NonNullable<ReturnType<typeof useVenda>>;
 
@@ -30,6 +32,11 @@ export function fazendaDaTrava(d: DadosVenda, t: Trava): string | undefined {
   const nomes = nomesDeLote(t.lote);
   return p?.fazenda ?? d.lotes.find((l) => nomes.includes(normalizarLote(l.nome)))?.fazenda;
 }
+
+/** nomes para escolher o lote finalidade: os daqui e os do último relatório do Multbovinos */
+export const nomesParaLote = (d: DadosVenda) => [...new Set([...d.lotes.filter((l) => !l.embarcadoEm).map((l) => l.nome), ...d.lotesMb.map((m) => m.nome)])].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+export const noMultbovinos = (d: DadosVenda, nome?: string) => (nome ? d.lotesMb.find((m) => m.nome === normalizarLote(nome)) : undefined);
+export const fazendaDoMultbovinos = (m: LoteMultbovinos) => FAZENDAS_VENDA.find((f) => (m.propriedade ?? '').toLowerCase().includes(f === 'JB' ? 'jotabasso' : f.toLowerCase()));
 
 export const nomeFazenda = (id?: string) => {
   const f = FAZENDAS_CADASTRO.find((x) => x.id === id);

@@ -104,7 +104,7 @@ i.sem { background: repeating-linear-gradient(135deg, #c3cad2 0 3px, #eff1f2 3px
 .topo-aparte { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; align-items: flex-end; }
 .topo-aparte label { margin: 0; min-width: 190px; }
 .lista-apartes, .partes { list-style: none; margin: 10px 0 0; padding: 0; }
-.lista-apartes li { display: grid; grid-template-columns: 78px minmax(0, 1fr) 150px 130px; gap: 8px 18px; align-items: center; padding: 12px 10px; border-top: 1px solid var(--linha); }
+.lista-apartes li { display: grid; grid-template-columns: 78px minmax(0, 1fr) 160px 140px 120px; gap: 8px 18px; align-items: center; padding: 12px 10px; border-top: 1px solid var(--linha); }
 .lista-apartes li.atual { background: var(--selecao); border-radius: 8px; border-color: transparent; }
 .lista-apartes .mes { font-size: 17px; font-weight: 700; color: var(--destaque); }
 .lista-apartes li > .btn-sec, .lista-apartes li > .chip { justify-self: end; }
@@ -115,3 +115,13 @@ i.sem { background: repeating-linear-gradient(135deg, #c3cad2 0 3px, #eff1f2 3px
   .lista-apartes li > .btn-sec, .lista-apartes li > .chip { justify-self: start; }
   .partes li { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- valor planejado, dados do Multbovinos e compras sem lote ---- */
+.planejado { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; justify-content: space-between; background: var(--info-f); border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+.planejado > div:first-child { display: grid; gap: 2px; flex: 1 1 280px; }
+.planejado span { font-size: 13px; color: var(--rotulo); }
+.planejado .segmentado { background: #fff; }
+.lista-sem-lote { list-style: none; margin: 8px 0 0; padding: 0; }
+.lista-sem-lote li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 8px 18px; align-items: center; padding: 11px 4px; border-top: 1px solid var(--linha); }
+input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
+@media (max-width: 700px) { .lista-sem-lote li { grid-template-columns: 1fr; } .lista-sem-lote .btn-sec { justify-self: start; } .lista-apartes li > select { grid-column: 2; } }

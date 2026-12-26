@@ -39,7 +39,7 @@ export async function excluirVenda(db: BancoLocal, u: Usuario, tabela: TabelaVen
 
 /**
  * Em quantos apartes vender uma compra que veio do app. Não deixa sumir linha
- * que já tem trava, nem recontar cabeças separadas na mão.
+ * que já tem trava.
  */
 export async function escolherApartes(db: BancoLocal, u: Usuario, compra: CompraDoApp, n: number): Promise<void> {
   exigirPerfil(u);
@@ -47,8 +47,6 @@ export async function escolherApartes(db: BancoLocal, u: Usuario, compra: Compra
   const id = idEscolhaAparte(compra.op.id);
   await db.transaction('rw', db.posicoes, db.travas, async () => {
     const gravadas = await db.posicoes.toArray();
-    const daCompra = (g: PosicaoGravada) => g.origem === 'compra' && g.oportunidadeId === compra.op.id;
-    if (gravadas.some((g) => daCompra(g) && g.cabecas != null)) throw new ErroDeRegra(['As cabeças desta compra já foram mudadas na mão. Volte a quantidade original antes de mudar os apartes.']);
     const linhas = (lista: PosicaoGravada[]) => juntarPosicoes([compra], lista.filter((g) => g.origem === 'compra')).map((p) => p.id);
     const antes = gravadas.find((g) => g.id === id);
     const registro: PosicaoGravada = { ...antes, id, origem: 'compra', oportunidadeId: compra.op.id, apartesEscolhidos: n };
@@ -134,13 +132,36 @@ export async function importarPlanilha(db: BancoLocal, u: Usuario, imp: Importac
   return r;
 }
 
+/** Trava lançada antes do lote: passa a mostrar o lote da compra (lote digitado na própria trava não muda). */
+export async function ligarTravasAoLote(db: BancoLocal, u: Usuario, posicaoId: string, antes: string | undefined, lote: string | undefined): Promise<void> {
+  if (!lote || lote === antes) return;
+  for (const t of await db.travas.filter((x) => x.posicaoId === posicaoId && (!x.lote || x.lote === antes)).toArray())
+    await salvarVenda(db, u, 'travas', { ...t, lote });
+}
+
+/** Lote novo: grava e já liga ao aparte ou à compra de onde nasceu. */
+export async function criarLote(db: BancoLocal, u: Usuario, lote: Lote): Promise<void> {
+  await db.transaction('rw', db.lotes, db.posicoes, db.travas, async () => {
+    await salvarVenda(db, u, 'lotes', lote);
+    if (!lote.posicaoId) return;
+    const g = await db.posicoes.get(lote.posicaoId);
+    const nomes = (g?.lote ?? '').split(/[/;,]/).map((x) => x.trim()).filter(Boolean);
+    if (nomes.some((x) => normalizarLote(x) === normalizarLote(lote.nome))) return;
+    // compra do app sem nada gravado ainda: nasce só o registro do lote
+    await salvarVenda(db, u, 'posicoes', { ...(g ?? { id: lote.posicaoId, origem: 'compra' as const }), lote: [...nomes, lote.nome].join(' / ') });
+    await ligarTravasAoLote(db, u, lote.posicaoId, g?.lote, [...nomes, lote.nome].join(' / '));
+  });
+}
+
 export interface ResultadoMultbovinos { atualizados: string[]; novos: LoteMultbovinos[]; repetidos: string[] }
 
 /** Guarda o retrato nos lotes que já existem; os que faltam são devolvidos para cadastrar. */
 export async function aplicarMultbovinos(db: BancoLocal, u: Usuario, lotes: LoteMultbovinos[]): Promise<ResultadoMultbovinos> {
   exigirPerfil(u);
   const r: ResultadoMultbovinos = { atualizados: [], novos: [], repetidos: [] };
-  await db.transaction('rw', db.lotes, async () => {
+  await db.transaction('rw', db.lotes, db.lotesMultbovinos, async () => {
+    // fica guardado para buscar na hora de escolher ou criar o lote finalidade
+    await db.lotesMultbovinos.bulkPut(lotes.map((m) => ({ ...m, id: m.nome, alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 as const })));
     const todos = await db.lotes.toArray();
     for (const m of lotes) {
       const mesmos = todos.filter((l) => normalizarLote(l.nome) === m.nome);

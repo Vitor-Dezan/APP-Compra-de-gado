@@ -8,6 +8,8 @@ export function useCadastros() {
   const parceiros = useLiveQuery(() => banco.parceiros.orderBy('nome').toArray(), []) ?? [];
   const condicoes = useLiveQuery(() => banco.condicoesPagamento.toArray(), []) ?? [];
   const responsaveis = useLiveQuery(() => banco.responsaveis.orderBy('nome').toArray(), []) ?? [];
+  const locais = useLiveQuery(() => banco.locaisRecepcao.toArray(), []) ?? [];
+  locais.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
   const porTipo = (t: ParceiroBP['tipos'][number]) => parceiros.filter((p) => p.tipos.includes(t));
   const nomeBP = (n?: string) => {
     if (!n) return '—';
@@ -22,6 +24,7 @@ export function useCadastros() {
     condicoes,
     formas: FORMAS_PAGAMENTO,
     responsaveis,
+    locais,
     fazendas: FAZENDAS_CADASTRO,
     racas: RACAS,
     categorias: CATEGORIAS_GTA,

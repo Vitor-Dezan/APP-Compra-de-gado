@@ -5,7 +5,7 @@
 import type { BancoLocal } from './banco-local';
 import { ErroDeRegra } from './compra';
 import { podeFazer } from './sessao';
-import type { CondicaoPagamento, ParceiroBP, Usuario } from '../dominio/compra/tipos';
+import type { CondicaoPagamento, LocalRecepcao, ParceiroBP, Usuario } from '../dominio/compra/tipos';
 
 /**
  * Grava os BPs importados. O SAP manda: o registro importado substitui o do
@@ -41,6 +41,35 @@ export async function criarFornecedor(db: BancoLocal, u: Usuario, f: { numeroBP:
     await db.parceiros.add(novo);
     return novo;
   });
+}
+
+export const podeCadastrarLocal = (u: Usuario) => podeFazer(u, 'recepcao') || podeFazer(u, 'financeiro');
+
+/**
+ * Baias, currais, pastos ou lotes de recepção. Aceita vários nomes de uma vez,
+ * separados por vírgula. O id sai do nome: dois aparelhos cadastrando a mesma
+ * baia não a duplicam, e cadastrar de novo uma fora de uso a traz de volta.
+ */
+export async function criarLocais(db: BancoLocal, u: Usuario, d: Omit<LocalRecepcao, 'id' | 'inativo'>): Promise<LocalRecepcao[]> {
+  const nomes = [...new Set(d.nome.split(/[,;\n]/).map((n) => n.trim().replace(/\s+/g, ' ').toUpperCase()).filter(Boolean))];
+  if (!podeCadastrarLocal(u)) throw new ErroDeRegra(['Seu cargo não permite cadastrar baia ou lote.']);
+  if (!nomes.length) throw new ErroDeRegra([d.uso === 'lote' ? 'Informe o nome do lote.' : 'Informe o nome da baia, curral ou pasto.']);
+  return db.transaction('rw', db.locaisRecepcao, async () => {
+    const novos = nomes.map((nome): LocalRecepcao => ({
+      id: [d.fazendaId, d.uso, nome].join('-').toLowerCase().replace(/\s+/g, '_'), fazendaId: d.fazendaId, uso: d.uso, nome,
+      ...(d.uso === 'destino' && { tipoDestino: d.tipoDestino ?? 'Curral' }), ...(d.capacidade && { capacidade: d.capacidade }),
+    }));
+    const repetidos = (await db.locaisRecepcao.bulkGet(novos.map((n) => n.id))).filter((x) => x && !x.inativo);
+    if (repetidos.length) throw new ErroDeRegra([`Já cadastrado: ${repetidos.map((x) => x!.nome).join(', ')}.`]);
+    await db.locaisRecepcao.bulkPut(novos);
+    return novos;
+  });
+}
+
+/** Tira de uso (ou volta a usar). Não apaga: os desembarques antigos continuam com o nome. */
+export async function usarLocal(db: BancoLocal, u: Usuario, id: string, emUso: boolean) {
+  if (!podeCadastrarLocal(u)) throw new ErroDeRegra(['Seu cargo não permite mudar este cadastro.']);
+  await db.locaisRecepcao.update(id, { inativo: emUso ? undefined : true });
 }
 
 export async function importarCondicoes(db: BancoLocal, cs: CondicaoPagamento[]): Promise<number> {

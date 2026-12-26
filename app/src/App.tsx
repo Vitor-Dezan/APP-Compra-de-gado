@@ -52,14 +52,19 @@ function Inicio() {
           <Bloco para="/oportunidades" icone="cart" titulo="Oportunidades" sub="Ainda sem decisão" valor={v(n?.abertas)} />
           <Bloco para="/negociacoes" icone="acordo" titulo="Negociações" sub="Ainda não finalizadas" valor={v(n?.negociacoes)} />
           <Bloco para="/gtas" icone="documento" titulo="GTAs" sub="Lançadas" valor={v(n?.gtas)} />
-          <Bloco para="/desembarque" icone="shipping-status" titulo="Desembarque" sub="GTAs a receber" valor={v(n?.receber)} pe="Funciona sem internet" />
+        </div>
+      </div>
+      <div>
+        <h2 className="grupo">Chegada na fazenda</h2>
+        <div className="blocos">
+          <Bloco para="/desembarque" icone="shipping-status" titulo="Desembarque" sub="GTAs a receber" valor={v(n?.receber)} pe="Chegou tudo certo? Teve sinistro?" />
         </div>
       </div>
       <div>
         <h2 className="grupo">Preço e cadastros</h2>
         <div className="blocos">
           <Bloco para="/calculadora" icone="calculadora" titulo="Calculadora" sub="Valor máximo por @" />
-          <Bloco para="/cadastros" icone="cadastros" titulo="Cadastros" sub="Parceiros e condições do SAP" />
+          <Bloco para="/cadastros" icone="cadastros" titulo="Cadastros" sub="Parceiros, pagamentos e baias" />
           {(MODO_TESTE || podeGerirUsuarios(u)) && <Bloco para="/usuarios" icone="usuarios" titulo="Usuários" sub="Acessos, cargos e senhas" />}
           {!MODO_TESTE && <Bloco para="/minha-senha" icone="locked" titulo="Minha senha" sub="Trocar a minha senha" />}
         </div>

@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { BancoLocal } from './banco-local';
-import { carregarCompra, finalizarCompra, excluirGTA, reabrirCompra, salvarDesembarque, salvarGTA, salvarIdsNaoRecebidos, salvarPedidoSAP, type DadosDesembarque } from './compra';
-import { abrirNegociacao, aprovarNegociacao } from './negociacoes';
+import { carregarCompra, finalizarCompra, excluirGTA, reabrirCompra, salvarDesembarque, salvarGTA, salvarPedidoSAP, type DadosDesembarque } from './compra';
+import { criarLocais, usarLocal } from './cadastros';
+import { abrirNegociacao, aprovarNegociacao, reabrirNegociacao } from './negociacoes';
 import { oportunidade1044, PARCEIROS_EXEMPLO } from './semente';
 import { montarFechamento, type Celula } from '../dominio/compra/fechamento';
 import { avisosGTA, linhasPendentesGTA } from '../dominio/compra/gta';
@@ -61,28 +62,54 @@ describe('GTA de compra', () => {
   });
 });
 
-describe('desembarque → pedido → finalização', () => {
+describe('pedido → finalização → chegada na fazenda', () => {
   it('percorre o fluxo inteiro com os bloqueios', async () => {
     const { db, op, neg, status } = await preparar('c-2');
+    await expect(finalizarCompra(db, gestor, op.id)).rejects.toThrow('Lançar a GTA');
     await salvarGTA(db, gestor, gta(neg.id));
+    await expect(finalizarCompra(db, gestor, op.id)).rejects.toThrow('pedido SAP');
+    await expect(salvarPedidoSAP(db, gestor, op.id, '123')).rejects.toThrow('10 dígitos');
+    await salvarPedidoSAP(db, gestor, op.id, '4500099983');
+    expect(await status()).toBe('pedido_sap_informado');
+    // finaliza sem desembarque: a chegada é conferida depois
+    await finalizarCompra(db, gestor, op.id);
+    expect(await status()).toBe('compra_finalizada');
     await expect(salvarDesembarque(db, recepcao, chegada({ linhas: [{ categoriaGTA: 'M13-24', vivos: 99, mortos: 0, faltantes: 0 }, { categoriaGTA: 'F05-12', vivos: 50, mortos: 0, faltantes: 0 }] })))
       .rejects.toThrow('vivos + mortos + faltantes = 99');
     await expect(salvarDesembarque(db, recepcao, chegada({ ocorrencias: [{ categoriaGTA: 'M25-36', tipo: 'sinistro', descricao: 'x', quantidade: 1 }] }))).rejects.toThrow('desta GTA');
+    await expect(salvarDesembarque(db, recepcao, chegada({ idsNaoRecebidos: ['1000', '1001', '1002'] }))).rejects.toThrow('são 2 mortos');
+    await expect(salvarDesembarque(db, recepcao, chegada({ idsNaoRecebidos: ['9999'] }))).rejects.toThrow('9999');
+    const antes = await db.oportunidades.get(op.id);
     await salvarDesembarque(db, recepcao, chegada());
-    // sem o nº SAP não finaliza, e o status espera o pedido
-    expect(await status()).toBe('gta_vinculada');
-    await expect(finalizarCompra(db, gestor, op.id)).rejects.toThrow('pedido SAP');
+    expect(await db.oportunidades.get(op.id)).toEqual(antes); // a recepção não mexe na compra finalizada
     await expect(salvarDesembarque(db, recepcao, chegada())).rejects.toThrow('Só o Gestor');
-    await expect(salvarGTA(db, gestor, gta(neg.id, { serie: 'B' }))).rejects.toThrow('já foi desembarcada');
-    await expect(salvarPedidoSAP(db, gestor, op.id, '123')).rejects.toThrow('10 dígitos');
-    await salvarPedidoSAP(db, gestor, op.id, '4500099983');
-    expect(await status()).toBe('desembarque_concluido');
-    await finalizarCompra(db, gestor, op.id);
-    expect(await status()).toBe('compra_finalizada');
     await expect(salvarPedidoSAP(db, gestor, op.id, '4500099984')).rejects.toThrow('finalizada');
     await expect(reabrirCompra(db, recepcao, op.id)).rejects.toThrow('Gestor');
     await reabrirCompra(db, gestor, op.id);
-    expect(await status()).toBe('desembarque_concluido');
+    expect(await status()).toBe('pedido_sap_informado');
+    await expect(salvarGTA(db, gestor, gta(neg.id, { serie: 'B' }))).rejects.toThrow('já foi desembarcada');
+    db.close();
+  });
+  it('GTA entra antes de finalizar a negociação e o status acompanha', async () => {
+    const { db, op, neg, status } = await preparar('c-4');
+    await reabrirNegociacao(db, gestor, neg, (await db.oportunidades.get(op.id))!);
+    await salvarGTA(db, gestor, gta(neg.id));
+    expect(await status()).toBe('compra_negociada');
+    await aprovarNegociacao(db, gestor, (await db.negociacoes.get(neg.id))!, (await db.oportunidades.get(op.id))!);
+    expect(await status()).toBe('gta_vinculada');
+    db.close();
+  });
+  it('cadastro de baias: várias de uma vez, sem repetir, e volta a usar', async () => {
+    const db = new BancoLocal('c-5');
+    const d = { fazendaId: 'Verde' as const, uso: 'destino' as const, tipoDestino: 'Curral' as const };
+    expect((await criarLocais(db, recepcao, { ...d, nome: 'rcp1-12, RCP1-13' })).map((x) => x.nome)).toEqual(['RCP1-12', 'RCP1-13']);
+    await expect(criarLocais(db, recepcao, { ...d, nome: 'rcp1-12' })).rejects.toThrow('Já cadastrado');
+    await expect(criarLocais(db, { ...gestor, perfis: ['balanceiro'] }, { ...d, nome: 'X' })).rejects.toThrow('cargo');
+    const id = (await db.locaisRecepcao.toCollection().first())!.id;
+    await usarLocal(db, recepcao, id, false);
+    expect((await db.locaisRecepcao.get(id))!.inativo).toBe(true);
+    await criarLocais(db, recepcao, { ...d, nome: 'RCP1-12' });
+    expect((await db.locaisRecepcao.get(id))!.inativo).toBeUndefined();
     db.close();
   });
 
@@ -101,7 +128,7 @@ describe('desembarque → pedido → finalização', () => {
 
     // 1 morto + 1 faltante: precisa dizer quais IDs não entraram
     expect(exportarMultbovinos(c, forn).bloqueios.join()).toContain('2 mortos/faltantes');
-    await salvarIdsNaoRecebidos(db, gestor, op.id, ['1003', '1004']);
+    await salvarDesembarque(db, gestor, chegada({ loteRecepcao: 'L-7', idsNaoRecebidos: ['1003', '1004'] }));
     c = (await carregarCompra(db, op.id))!;
     const mb = exportarMultbovinos(c, forn);
     expect(mb.bloqueios).toEqual([]);

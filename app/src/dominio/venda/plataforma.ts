@@ -8,6 +8,7 @@ import { CATEGORIAS_GTA, RACAS } from '../compra/cadastros-padrao';
 import { dataLocal, somarDias } from '../compra/datas';
 import { totaisDesembarque } from '../compra/gta';
 import { APARTE_PADRAO, estimarAparte } from '../compra/aparte';
+import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import type { AnimalPesado, Carimbo, Cotacao, Desembarque, GTA, Negociacao, Oportunidade, ParametrosAparte } from '../compra/tipos';
 import { visaoOportunidade } from '../compra/visao-oportunidade';
 import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba } from './trava';
@@ -25,6 +26,21 @@ export const PERCENTUAL_PADRAO = 0.8;
 export const FAZENDAS_VENDA = ['Verde', 'Serrinha', 'JB', 'Guiratinga', 'Aurora'];
 
 /* ---------------------------------------------------------------- registros */
+
+/** O que a calculadora usou na compra, por cabeça: base do planejamento do lote finalidade. */
+export interface Premissas {
+  /** peso na chegada, já sem a quebra de viagem */
+  pesoChegadaKg: number;
+  /** peso de entrada na engorda */
+  pesoEngordaKg: number;
+  gmdRecria: number;
+  gmdEngorda: number;
+  diasRecria: number;
+  diasEngorda: number;
+  rc: number;
+  custoDiaRecria: number;
+  custoDiaEngorda: number;
+}
 
 /** Uma compra a travar (aba "Compras de Gado"). */
 export interface Posicao extends Partial<Carimbo> {
@@ -66,6 +82,10 @@ export interface Posicao extends Partial<Carimbo> {
   apartes?: number;
   /** liga os apartes de uma compra lançada aqui na mão */
   grupo?: string;
+  /** compra do app: cabeças da pesagem e da negociação, e mortos + faltantes na chegada */
+  compradas?: number;
+  perdas?: number;
+  premissas?: Premissas;
   /** só no registro de escolha: em quantos apartes vender a compra do app */
   apartesEscolhidos?: number;
 }
@@ -135,6 +155,8 @@ export interface RetratoMultbovinos {
 /** Um lote finalidade (aba "Planejamento e execução"). */
 export interface Lote extends Partial<Carimbo> {
   id: string;
+  /** compra ou aparte de onde o lote nasceu */
+  posicaoId?: string;
   nome: string;
   fazenda: string;
   sexo: string;
@@ -197,6 +219,59 @@ export function equilibrioDaCompra(r: ResultadoCalculo, valorArroba: number, B: 
   return (compra + (r.comissao + r.fretePorArroba) * r.arroba + r.custoProducao + juros) / (r.arrobaAbate * (1 - r.impostoPct));
 }
 
+function premissasDe(rs: { r?: ResultadoCalculo | null; q: number }[]): Premissas | undefined {
+  const m = (f: (r: ResultadoCalculo) => number) => media(rs.map(({ r, q }) => ({ x: r ? f(r) : null, q })));
+  const dias = m((r) => r.diasEngorda);
+  if (!dias) return undefined;
+  const recria = Math.round(m((r) => r.diasRecria) ?? 0);
+  const chegadaKg = m((r) => r.pesoChegada)!;
+  const engordaKg = m((r) => r.pesoEngorda)!;
+  return {
+    pesoChegadaKg: chegadaKg, pesoEngordaKg: engordaKg, gmdRecria: m((r) => r.gmdR)!, gmdEngorda: m((r) => r.gmdE)!, diasRecria: recria, diasEngorda: Math.round(dias), rc: m((r) => r.rc)!,
+    custoDiaRecria: recria ? m((r) => r.custoRecria)! / recria : 0,
+    // o que não é da recria (sanidade, manejo, indiretos) entra na engorda, para o equilíbrio do lote contar tudo
+    custoDiaEngorda: m((r) => r.custoProducao - r.custoRecria)! / dias,
+  };
+}
+
+/**
+ * Plano do lote finalidade com o que foi usado para calcular a compra: GMD e
+ * dias de recria e de engorda, rendimento e custos.
+ */
+export function loteDaPosicao(p: Posicao): Partial<Lote> {
+  const x = p.premissas;
+  const base: Partial<Lote> = { nome: nomesDeLote(p.lote)[0] ?? '', posicaoId: p.id, fazenda: p.fazenda, sexo: p.sexo === 'Fêmea' ? 'Fêmea' : 'Macho', raca: p.raca, cabecas: p.cabecas };
+  if (!x) return base;
+  const engorda = { engordaGmd: arred(x.gmdEngorda, 3), engordaDias: x.diasEngorda, rc: arred(x.rc, 4), custoDiaEngorda: arred(x.custoDiaEngorda, 2), ...(p.valorCompra && p.arrobaMedia && { valorCompraCab: arred(p.valorCompra * p.arrobaMedia, 2) }) };
+  return x.diasRecria > 0
+    ? { ...base, ...engorda, recria: { data: p.dataLancada, pesoKg: arred(x.pesoChegadaKg, 1), gmd: arred(x.gmdRecria, 3), dias: x.diasRecria }, custoDiaRecria: arred(x.custoDiaRecria, 2) }
+    : { ...base, ...engorda, engordaData: p.dataLancada, engordaPesoKg: arred(x.pesoChegadaKg, 1) };
+}
+const arred = (n: number, casas: number) => Math.round(n * 10 ** casas) / 10 ** casas;
+
+/**
+ * Põe no plano os números do lote no Multbovinos. O peso de lá já vem com a
+ * quebra de viagem: entra como está, sem descontar de novo. Mudou o peso de
+ * entrada, os dias de recria se ajustam para chegar ao mesmo peso de engorda.
+ */
+export function comMultbovinos(l: Partial<Lote>, m: LoteMultbovinos, fazenda?: string): Partial<Lote> {
+  const t = m.retrato;
+  const saida: Partial<Lote> = {
+    ...l, nome: m.nome, fazenda: fazenda ?? l.fazenda, sexo: m.sexo || l.sexo, raca: m.raca || l.raca, cabecas: t.cabecas, multbovinos: t,
+    dataSisbov: l.dataSisbov ?? (t.semSisbov ? undefined : t.dataSisbov),
+  };
+  if (l.recria) {
+    const { data, pesoKg, gmd, dias, pasto } = l.recria;
+    const peso = t.pesoInicialKg ? arred(t.pesoInicialKg, 1) : pesoKg;
+    saida.recria = { data: t.dataEntrada ?? data, pesoKg: peso, gmd, dias: gmd > 0 && pesoKg > 0 ? Math.max(0, Math.round((pesoKg + gmd * dias - peso) / gmd)) : dias, pasto: t.local ?? pasto };
+  } else {
+    saida.baia = t.local ?? l.baia;
+    saida.engordaData = t.dataUltimoPeso ?? t.dataEntrada ?? l.engordaData;
+    saida.engordaPesoKg = (t.ultimoPesoKg ?? t.pesoInicialKg) ? arred((t.ultimoPesoKg ?? t.pesoInicialKg)!, 1) : l.engordaPesoKg;
+  }
+  return saida;
+}
+
 /** Reparte `total` cabeças na proporção de cada aparte, sem perder nenhuma no arredondamento. */
 export function repartir(partes: number[], total: number): number[] {
   const soma = partes.reduce((s, x) => s + x, 0);
@@ -227,7 +302,8 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
   // sem o preço da B3 na oportunidade ainda dá para estimar dias e @ de abate
   const semB3 = !(op.precoB3 && op.precoB3 > 0);
   const v = visaoOportunidade(semB3 ? { ...op, precoB3: c.cotacao?.precoB3 || 1 } : op, c.animais, B);
-  const chegada = new Map(totaisDesembarque(c.gtas, c.desembarques).map((t) => [t.categoriaGTA, t.vivos + t.excedentes]));
+  // vale a pesagem e a negociação; o desembarque só tira os mortos e faltantes
+  const perdas = new Map(totaisDesembarque(c.gtas, c.desembarques).map((t) => [t.categoriaGTA, t.mortos + t.faltantes]));
   const compradas = new Map<string, number>();
   for (const i of op.itens) compradas.set(i.categoriaGTA, (compradas.get(i.categoriaGTA) ?? 0) + i.quantidade);
 
@@ -254,8 +330,8 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
     const linhas = g.ks.map((k) => {
       const i = op.itens[k];
       const r = v.linhas[k].cotacao.resultado;
-      const naFazenda = chegada.get(i.categoriaGTA);
-      const q = naFazenda != null && compradas.get(i.categoriaGTA) ? (i.quantidade * naFazenda) / compradas.get(i.categoriaGTA)! : i.quantidade;
+      const total = compradas.get(i.categoriaGTA) || 1;
+      const q = i.quantidade * (1 - Math.min(1, (perdas.get(i.categoriaGTA) ?? 0) / total));
       return { i, r, q, arroba: v.linhas[k].arrobaCalculadora };
     });
     const m = (f: (l: (typeof linhas)[number]) => number | null | undefined) => media(linhas.map((l) => ({ x: f(l), q: l.q })));
@@ -270,7 +346,11 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
       precoPrevisto: (semB3 ? c.cotacao?.precoB3 : op.precoB3) || undefined,
       equilibrio: m((l) => (l.r && l.i.valorArrobaNegociado ? equilibrioDaCompra(l.r, l.i.valorArrobaNegociado, B) : null)),
       percentual: PERCENTUAL_PADRAO,
+      compradas: linhas.reduce((s, l) => s + l.i.quantidade, 0),
     };
+    inteira.perdas = inteira.compradas! - inteira.cabecas || undefined;
+    const rs = linhas.map((l) => ({ r: l.r, q: l.q }));
+    inteira.premissas = premissasDe(rs);
     const raca = op.itens[g.ks[0]].raca;
     // do mais pesado ao mais leve: a identificação não muda se a data mudar
     const meus = separada ? lotes.filter((l) => l.raca === raca && (l.sexo === 'Fêmea') === (g.sexo === 'Fêmea')).sort((a, b) => b.pesoMedio - a.pesoMedio) : [];
@@ -281,6 +361,7 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
       // o primeiro guarda a identificação da compra inteira: trava já ligada a ela continua ligada
       id: k ? `${inteira.id}-${k + 1}` : inteira.id,
       aparte: l.numero, apartes: lotes.length,
+      premissas: premissasDe([{ r: l.resultado, q: 1 }]),
       cabecas: cabecas[k], arrobaMedia: l.resultado.arroba, arrobasAbate: l.resultado.arrobaAbate, dias: l.resultado.dias,
       equilibrio: l.custoCompra > 0 && inteira.valorCompra ? (l.custoCompra + l.custoProducao + l.juros) / (l.arrobasAbate * (1 - l.resultado.impostoPct)) : undefined,
     }));
@@ -288,7 +369,10 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
 }
 
 /** números de um aparte: mudou a quantidade de apartes, o que foi digitado antes não vale mais */
-const DO_APARTE = ['cabecas', 'arrobaMedia', 'arrobasAbate', 'dias', 'equilibrio', 'paraExecutar', 'aparte', 'apartes'] as const;
+const DO_APARTE = ['paraExecutar', 'aparte', 'apartes'] as const;
+/** compra que veio do app: o resto é o que foi pesado e negociado, e só muda lá */
+const LIVRES = ['lote', 'ferramenta', 'nivel', 'percentual', 'paraExecutar', 'executadosPlanilha', 'observacao'] as const;
+const soLivres = (g: PosicaoGravada) => Object.fromEntries(LIVRES.flatMap((k) => (g[k] !== undefined ? [[k, g[k]]] : []))) as Partial<Posicao>;
 
 /** Junta as compras do app com o que foi gravado na plataforma. */
 export function juntarPosicoes(compras: CompraDoApp[], gravadas: PosicaoGravada[], B: BasePremissas = BASE_PADRAO): Posicao[] {
@@ -303,7 +387,7 @@ export function juntarPosicoes(compras: CompraDoApp[], gravadas: PosicaoGravada[
     porId.delete(p.id);
     const mudou = { ...g };
     if ((g.apartes ?? 1) !== (p.apartes ?? 1)) for (const k of DO_APARTE) delete mudou[k];
-    return { ...p, ...mudou };
+    return { ...p, ...soLivres(mudou) };
   });
   // compra reaberta no app some daqui até ser finalizada de novo; as demais são completas
   return [...doApp, ...([...porId.values()].filter((g) => g.origem !== 'compra') as Posicao[])];
@@ -314,7 +398,7 @@ export function mudancasDaPosicao(original: Posicao | undefined, editada: Posica
   if (!original || editada.origem !== 'compra') return editada;
   const d: Record<string, unknown> = { id: editada.id, origem: 'compra', oportunidadeId: editada.oportunidadeId };
   if (original.apartes) d.apartes = original.apartes;
-  for (const [k, x] of Object.entries(editada)) if (x !== undefined && x !== (original as unknown as Record<string, unknown>)[k]) d[k] = x;
+  for (const [k, x] of Object.entries(soLivres(editada))) if (x !== (original as unknown as Record<string, unknown>)[k]) d[k] = x;
   return d as unknown as PosicaoGravada;
 }
 

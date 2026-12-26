@@ -5,12 +5,11 @@ import { errosDe } from '../../../src/dados/compra';
 import { useUsuario } from '../../../src/dados/sessao';
 import { aplicarMultbovinos, importarPlanilha, type ResultadoMultbovinos } from '../../../src/dados/venda';
 import { lerPlanilha, type Importacao } from '../../../src/dominio/venda/planilha';
-import type { Lote } from '../../../src/dominio/venda/plataforma';
+import { comMultbovinos } from '../../../src/dominio/venda/plataforma';
 import { lerExcel } from '../../../src/integracoes/ler-excel';
 import { animaisDoRelatorio, CAMPOS_MULTBOVINOS, resumirLotes, type CampoSisbov, type LoteMultbovinos } from '../../../src/integracoes/multbovinos-lotes';
 import { dataBR, num } from '../../../src/ui/formato';
-import { FAZENDAS_VENDA } from '../../../src/dominio/venda/plataforma';
-import type { DadosVenda } from '../dados';
+import { fazendaDoMultbovinos, type DadosVenda } from '../dados';
 import { Erros, Escolha, Titulo } from '../ui';
 
 function Arquivo(p: { texto: string; aoLer: (f: File) => Promise<void> }) {
@@ -52,10 +51,7 @@ export default function Importar({ d }: { d: DadosVenda }) {
     try { setResMb(await aplicarMultbovinos(banco, u, mb!)); setMb(undefined); } catch (x) { setErroM(errosDe(x)); }
   }
   function cadastrar(m: LoteMultbovinos) {
-    const r = m.retrato;
-    const fazenda = FAZENDAS_VENDA.find((f) => (m.propriedade ?? '').toLowerCase().includes(f === 'JB' ? 'jotabasso' : f.toLowerCase())) ?? 'Verde';
-    const lote: Partial<Lote> = { nome: m.nome, fazenda, sexo: m.sexo || 'Macho', raca: m.raca, cabecas: r.cabecas, baia: r.local, engordaData: r.dataUltimoPeso ?? r.dataEntrada, engordaPesoKg: r.ultimoPesoKg ?? r.pesoInicialKg, dataSisbov: r.semSisbov ? undefined : r.dataSisbov, multbovinos: r };
-    ir('/lotes/novo', { state: { lote } });
+    ir('/lotes/novo', { state: { lote: comMultbovinos({ sexo: 'Macho' }, m, fazendaDoMultbovinos(m) ?? 'Verde') } });
   }
 
   return (
@@ -63,7 +59,7 @@ export default function Importar({ d }: { d: DadosVenda }) {
       <Titulo titulo="Importar dados" sub="Os arquivos são lidos no seu computador. Só os dados das tabelas são gravados." />
       <section className="painel">
         <h2>Lotes do Multbovinos</h2>
-        <p className="sub">Atualiza cabeças, local, peso e SISBOV de cada lote finalidade.</p>
+        <p className="sub">Atualiza cabeças, local, peso e SISBOV de cada lote finalidade e guarda a lista para você buscar ao criar um lote.</p>
         <ol className="passos">
           <li>No Multbovinos, abra Estoque de Animais e depois Gerador de Relatórios.</li>
           <li>Marque estes campos: {CAMPOS_MULTBOVINOS.join(', ')}.</li>

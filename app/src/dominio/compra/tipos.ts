@@ -207,8 +207,8 @@ export interface Oportunidade extends Carimbo {
   id: Id;
   /** nº automático, ex.: 1044 */
   numero: number;
-  /** identificação livre da oportunidade (antigo "Contato") */
-  controle: string;
+  /** campo antigo, fora das telas */
+  controle?: string;
   fornecedorBP: string;
   fazendaId: Fazenda['id'];
   corretorBP?: string;
@@ -432,6 +432,23 @@ export interface Desembarque extends Carimbo {
   linhas: LinhaDesembarque[];
   excedentes: { categoriaGTA: string; quantidade: number }[];
   ocorrencias: OcorrenciaDesembarque[];
+  /** IDs usuais dos mortos e faltantes desta GTA, fora da entrada no Multbovinos */
+  idsNaoRecebidos?: string[];
+}
+
+/** Onde o gado é recebido na fazenda: baia, curral ou pasto, e os lotes de recepção. */
+export interface LocalRecepcao {
+  id: Id;
+  fazendaId: Fazenda['id'];
+  uso: 'destino' | 'lote';
+  /** ex.: RCP1-12 */
+  nome: string;
+  /** só para destino */
+  tipoDestino?: Desembarque['tipoDestino'];
+  /** cabeças */
+  capacidade?: number;
+  /** fora de uso: não aparece mais para escolher */
+  inativo?: boolean;
 }
 
 // ---------------------------------------------------------------- auditoria

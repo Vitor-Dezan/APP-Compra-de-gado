@@ -81,3 +81,25 @@ td small { font-family: inherit; font-size: 12px; }
 .lista-calculos b small { font-weight: 400; color: var(--rotulo); }
 label > .link { justify-self: start; text-align: left; margin-top: 4px; }
 @media (max-width: 560px) { .lista-calculos li { grid-template-columns: 1fr auto; } .lista-calculos .duplo { grid-column: 1 / -1; } }
+
+/* ---- erros com "Ir para" e conferência da negociação ---- */
+div.erros { padding: 10px 14px; }
+.erros > ul, .pendencias > ul { list-style: none; margin: 0; padding: 0; }
+.pendencias { background: var(--info-f); border-radius: 8px; padding: 10px 14px; margin: 8px 0; font-size: 14px; }
+.erros > strong, .pendencias > strong { display: block; margin-bottom: 4px; }
+.erros > ul > li:has(> button), .pendencias > ul > li { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; padding: 3px 0; }
+.erros .link, .pendencias .link { margin: 0; font-weight: 700; white-space: nowrap; }
+[data-campo] { scroll-margin: 120px 0; }
+.campo-em-foco { outline: 3px solid var(--destaque); outline-offset: 4px; border-radius: 6px; }
+.ponto-falta { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--ruim); vertical-align: middle; }
+.conferencia-abas { list-style: none; margin: 8px 0 0; padding: 0; }
+.conferencia-abas > li { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 16px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--linha); }
+.conferencia-abas > li > strong::before { content: '✓'; display: inline-block; width: 22px; color: var(--bom); }
+.conferencia-abas > li.falta > strong::before { content: '!'; color: var(--ruim); }
+.conferencia-abas .pendencias { background: none; padding: 0; margin: 0; }
+.cadastro-rapido { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.cadastro-rapido input { flex: 1 1 130px; }
+@media (max-width: 700px) {
+  .conferencia-abas > li { grid-template-columns: 1fr; }
+  form.linha-curral .obs { order: 3; } /* o botão de gravar fica junto do peso, acima do teclado */
+}

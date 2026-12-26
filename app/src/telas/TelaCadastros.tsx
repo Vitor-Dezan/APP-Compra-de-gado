@@ -13,6 +13,7 @@ import type { CondicaoPagamento, ParceiroBP } from '../dominio/compra/tipos';
 import { useCadastros } from '../ui/cadastros';
 import { dataHoraBR } from '../ui/formato';
 import { TabelaPaginada, type Coluna } from '../ui/TabelaPaginada';
+import { LocaisRecepcao } from './LocaisRecepcao';
 
 const ROTULO_TIPO = { fornecedor: 'Fornecedor', corretor: 'Corretor', transportador: 'Transportador' };
 
@@ -80,7 +81,7 @@ export default function TelaCadastros() {
   return (
     <div className="tela-oportunidade">
       <section className="painel">
-        <h2>Cadastros do SAP</h2>
+        <h2>Cadastros</h2>
         <p className="sub">
           BPs (fornecedor, corretor, transportador), dados bancários, testemunhas e condições de pagamento vêm do SAP.
           Enquanto não há integração, exporte a planilha do SAP, salve como CSV (separado por ponto e vírgula) e importe aqui.
@@ -89,6 +90,8 @@ export default function TelaCadastros() {
         {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
         {!!msg.erros?.length && <ul className="erros" role="alert">{msg.erros.map((e) => <li key={e}>{e}</li>)}</ul>}
       </section>
+
+      <LocaisRecepcao />
 
       <section className="painel">
         <div className="titulo-acoes">

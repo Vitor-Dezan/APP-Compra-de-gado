@@ -2,13 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
-import { carregarCompra, errosDe, excluirGTA, salvarGTA } from '../dados/compra';
+import { carregarCompra, excluirGTA, pendenciasDe, salvarGTA } from '../dados/compra';
 import { novoId } from '../dados/oportunidades';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { avisosGTA, cabecasDaGTA, linhasPendentesGTA } from '../dominio/compra/gta';
 import type { GTA, LinhaGTA } from '../dominio/compra/tipos';
 import { CampoNumero } from '../ui/CampoNumero';
 import { useCadastros } from '../ui/cadastros';
+import { ListaErros } from '../ui/ListaErros';
+import type { ErroValidacao } from '../dominio/compra/validacoes';
 
 const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
 
@@ -23,7 +25,7 @@ export default function TelaGTA() {
   const fornecedorBP = compra?.op.fornecedorBP;
   const parceiro = useLiveQuery(async () => (fornecedorBP ? (await banco.parceiros.get(fornecedorBP)) ?? null : undefined), [fornecedorBP]);
   const [g, setG] = useState<GTA | null>(null);
-  const [erros, setErros] = useState<string[]>([]);
+  const [erros, setErros] = useState<ErroValidacao[]>([]);
 
   useEffect(() => { setG(null); setErros([]); }, [id, gtaId]);
   useEffect(() => {
@@ -39,11 +41,11 @@ export default function TelaGTA() {
   }, [compra, parceiro, nova, gtaId, g, cad.categorias]);
 
   if (compra === undefined) return <section className="painel"><p>Carregando…</p></section>;
-  if (!compra?.neg?.aprovadaEm) {
+  if (!compra?.neg) {
     return (
       <section className="painel">
-        <p>A GTA é lançada depois que a negociação é aprovada.</p>
-        <Link className="voltar" to={compra?.neg ? `/oportunidades/${id}/negociacao` : '/negociacoes'}>Voltar para a negociação</Link>
+        <p>Esta oportunidade ainda não tem negociação.</p>
+        <Link className="voltar" to="/negociacoes">Voltar para a negociação</Link>
       </section>
     );
   }
@@ -63,7 +65,7 @@ export default function TelaGTA() {
       await salvarGTA(banco, u, { ...g!, numeroGTA: g!.numeroGTA.trim(), serie: g!.serie.trim().toUpperCase() });
       nav(`/oportunidades/${id}/negociacao`, { state: { aviso: `GTA ${g!.numeroGTA.trim()} salva e vinculada à negociação.`, aba: 'GTAs' } });
     } catch (e) {
-      setErros(errosDe(e));
+      setErros(pendenciasDe(e));
     }
   }
   async function excluir() {
@@ -72,7 +74,7 @@ export default function TelaGTA() {
       await excluirGTA(banco, u, g!.id);
       nav(`/oportunidades/${id}/negociacao`, { state: { aviso: 'GTA excluída.', aba: 'GTAs' } });
     } catch (e) {
-      setErros(errosDe(e));
+      setErros(pendenciasDe(e));
     }
   }
 
@@ -81,7 +83,7 @@ export default function TelaGTA() {
       <section className="painel">
         <div className="titulo-acoes">
           <div>
-            <Link to={`/oportunidades/${id}/negociacao`} className="voltar">Voltar para a negociação nº {op.numero}</Link>
+            <Link to={`/oportunidades/${id}/negociacao`} state={{ aba: 'GTAs' }} className="voltar">Voltar para a negociação nº {op.numero}</Link>
             <h2>{nova ? 'Nova GTA de compra' : `GTA ${g.numeroGTA}`}</h2>
             <p className="sub">Ao salvar, a GTA já fica vinculada à negociação e aparece no desembarque.</p>
           </div>
@@ -90,19 +92,19 @@ export default function TelaGTA() {
             {pode && <button className="btn" onClick={salvar}>Salvar GTA</button>}
           </div>
         </div>
-        {erros.length > 0 && <ul className="erros" role="alert">{erros.map((e) => <li key={e}>{e}</li>)}</ul>}
+        <ListaErros erros={erros} />
         {desembarcada && <p className="info">Esta GTA já foi desembarcada e não pode mais ser alterada.</p>}
         <fieldset className="grade-campos" disabled={!pode}>
           <label>Fazenda<input readOnly tabIndex={-1} value={cad.nomeFazenda(g.fazendaId)} /></label>
           <label>Fornecedor<input readOnly tabIndex={-1} value={cad.nomeBP(g.fornecedorBP)} /></label>
           <label>Endereço<input value={g.endereco ?? ''} onChange={(e) => mudar({ endereco: e.target.value || undefined })} /></label>
-          <label>UF
+          <label data-campo="uf">UF
             <select value={g.uf} onChange={(e) => mudar({ uf: e.target.value })}>
               <option value="">Escolha…</option>{UFS.map((x) => <option key={x}>{x}</option>)}
             </select>
           </label>
-          <label>Número da GTA<input inputMode="numeric" value={g.numeroGTA} onChange={(e) => mudar({ numeroGTA: e.target.value })} /></label>
-          <label>Série<input value={g.serie} onChange={(e) => mudar({ serie: e.target.value })} /></label>
+          <label data-campo="numeroGTA">Número da GTA<input inputMode="numeric" value={g.numeroGTA} onChange={(e) => mudar({ numeroGTA: e.target.value })} /></label>
+          <label data-campo="serie">Série<input value={g.serie} onChange={(e) => mudar({ serie: e.target.value })} /></label>
           <label>Espécie
             <select value={g.especie} onChange={(e) => mudar({ especie: e.target.value as GTA['especie'] })}><option>BOVINO</option><option>BUBALINO</option></select>
           </label>
@@ -116,11 +118,11 @@ export default function TelaGTA() {
               <option>Engorda</option><option>Recria</option><option>Reprodução</option><option>Abate</option>
             </select>
           </label>
-          <label>Data de emissão<input type="date" value={g.dataEmissao} onChange={(e) => mudar({ dataEmissao: e.target.value })} /></label>
-          <label>Data de validade<input type="date" value={g.dataValidade} onChange={(e) => mudar({ dataValidade: e.target.value })} /></label>
+          <label data-campo="dataEmissao">Data de emissão<input type="date" value={g.dataEmissao} onChange={(e) => mudar({ dataEmissao: e.target.value })} /></label>
+          <label data-campo="dataValidade">Data de validade<input type="date" value={g.dataValidade} onChange={(e) => mudar({ dataValidade: e.target.value })} /></label>
         </fieldset>
       </section>
-      <section className="painel">
+      <section className="painel" data-campo="linhas">
         <div className="titulo-acoes">
           <h3>Animais por categoria · {cabecasDaGTA(g)} cab.</h3>
           {pode && livre && <button className="btn-sec" onClick={() => mudar({ linhas: [...g.linhas, { categoriaGTA: livre.codigo, machos: 0, femeas: 0 }] })}>+ Categoria</button>}
@@ -134,15 +136,15 @@ export default function TelaGTA() {
               {g.linhas.map((l, k) => {
                 const sexo = cad.categorias.find((c) => c.codigo === l.categoriaGTA)?.sexo;
                 return (
-                  <tr key={k}>
+                  <tr key={k} data-campo={`linhas.${k}`}>
                     <td>
                       <select aria-label="Categoria" disabled={!pode} value={l.categoriaGTA} onChange={(e) => mudarLinha(k, { categoriaGTA: e.target.value })}>
                         {cad.categorias.map((c) => <option key={c.codigo} value={c.codigo}>{c.descricao}</option>)}
                       </select>
                       {(sexo === 'F' ? l.machos : l.femeas) > 0 && <small className="negativo">Esta categoria só aceita {sexo === 'F' ? 'fêmeas' : 'machos'}.</small>}
                     </td>
-                    <td className="n"><CampoNumero inteiro rotulo="Machos" valor={l.machos || undefined} placeholder="0" somenteLeitura={!pode || (sexo === 'F' && !l.machos)} aoMudar={(n) => mudarLinha(k, { machos: n ?? 0 })} /></td>
-                    <td className="n"><CampoNumero inteiro rotulo="Fêmeas" valor={l.femeas || undefined} placeholder="0" somenteLeitura={!pode || (sexo === 'M' && !l.femeas)} aoMudar={(n) => mudarLinha(k, { femeas: n ?? 0 })} /></td>
+                    <td className="n" data-campo={`linhas.${k}.machos`}><CampoNumero inteiro rotulo="Machos" valor={l.machos || undefined} placeholder="0" somenteLeitura={!pode || (sexo === 'F' && !l.machos)} aoMudar={(n) => mudarLinha(k, { machos: n ?? 0 })} /></td>
+                    <td className="n" data-campo={`linhas.${k}.femeas`}><CampoNumero inteiro rotulo="Fêmeas" valor={l.femeas || undefined} placeholder="0" somenteLeitura={!pode || (sexo === 'M' && !l.femeas)} aoMudar={(n) => mudarLinha(k, { femeas: n ?? 0 })} /></td>
                     <td>{pode && <button className="btn-icone" aria-label="Remover categoria" onClick={() => mudar({ linhas: g.linhas.filter((_, j) => j !== k) })}>×</button>}</td>
                   </tr>
                 );

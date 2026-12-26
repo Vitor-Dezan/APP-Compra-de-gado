@@ -218,7 +218,7 @@ describe('pedido SAP e status', () => {
   });
   const ok: SituacaoCompra = {
     temAnimaisPesados: true, pesagemConcluida: true, linhasConferemComPesagem: true, todasLinhasComValor: true,
-    acimaDoMaximo: false, aprovadoPeloGestor: false, temGTAVinculada: true, numeroPedidoSAP: '4500099983', desembarqueConcluido: true,
+    acimaDoMaximo: false, aprovadoPeloGestor: false, temGTAVinculada: true, numeroPedidoSAP: '4500099983',
   };
   it('não marca Compra Negociada com linhas ≠ pesados', () => {
     expect(bloqueiosPara('linhas_ajustadas', 'compra_negociada', { ...ok, linhasConferemComPesagem: false })).toHaveLength(1);
@@ -227,15 +227,15 @@ describe('pedido SAP e status', () => {
     expect(bloqueiosPara('compra_negociada', 'negociacao_aprovada', { ...ok, acimaDoMaximo: true })).toHaveLength(1);
     expect(bloqueiosPara('compra_negociada', 'negociacao_aprovada', { ...ok, acimaDoMaximo: true, aprovadoPeloGestor: true })).toEqual([]);
   });
-  it('não finaliza sem nº SAP e sem desembarque', () => {
-    expect(bloqueiosPara('desembarque_concluido', 'compra_finalizada', { ...ok, numeroPedidoSAP: undefined, desembarqueConcluido: false })).toHaveLength(2);
-    expect(bloqueiosPara('desembarque_concluido', 'compra_finalizada', ok)).toEqual([]);
+  it('não finaliza sem nº SAP e sem GTA; o desembarque vem depois', () => {
+    expect(bloqueiosPara('pedido_sap_informado', 'compra_finalizada', { ...ok, numeroPedidoSAP: undefined, temGTAVinculada: false })).toHaveLength(2);
+    expect(bloqueiosPara('pedido_sap_informado', 'compra_finalizada', ok)).toEqual([]);
   });
   it('não pula etapas', () => {
     expect(bloqueiosPara('oportunidade_aberta', 'compra_negociada', ok).length).toBeGreaterThan(0);
   });
   it('relatório é prévia até finalizar', () => {
-    expect(relatorioEhPrevia('desembarque_concluido')).toBe(true);
+    expect(relatorioEhPrevia('pedido_sap_informado')).toBe(true);
     expect(relatorioEhPrevia('compra_finalizada')).toBe(false);
   });
 });

@@ -21,9 +21,9 @@ export interface Servidor {
 }
 
 /** tabelas com a marca `sincronizado` */
-const LANCAMENTOS = ['oportunidades', 'mapas', 'animais', 'negociacoes', 'gtas', 'desembarques', 'cotacoes', 'posicoes', 'travas', 'lotes', 'auditoria'] as const;
+const LANCAMENTOS = ['oportunidades', 'mapas', 'animais', 'negociacoes', 'gtas', 'desembarques', 'cotacoes', 'posicoes', 'travas', 'lotes', 'lotesMultbovinos', 'auditoria'] as const;
 /** cadastros: poucos registros, a mudança é achada comparando com a última versão da nuvem */
-const CADASTROS = ['parceiros', 'condicoesPagamento', 'responsaveis'] as const;
+const CADASTROS = ['parceiros', 'condicoesPagamento', 'responsaveis', 'locaisRecepcao'] as const;
 const TODAS = [...LANCAMENTOS, ...CADASTROS] as const;
 const LOTE = 200;
 

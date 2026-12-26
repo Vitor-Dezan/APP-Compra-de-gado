@@ -2,16 +2,17 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
-import { carregarCompra, errosDe, finalizarCompra, reabrirCompra, salvarIdsNaoRecebidos, salvarPedidoSAP } from '../dados/compra';
+import { carregarCompra, finalizarCompra, pendenciasDe, reabrirCompra, salvarPedidoSAP } from '../dados/compra';
 import { podeFazer, useUsuario } from '../dados/sessao';
-import { montarFechamento, pendenciasFechamento, type Secao } from '../dominio/compra/fechamento';
-import { totaisDesembarque } from '../dominio/compra/gta';
+import { chegada, montarFechamento, pendenciasFechamento, type Secao } from '../dominio/compra/fechamento';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import { baixar, baixarCSV } from '../integracoes/arquivo';
 import { COLUNAS_MULTBOVINOS, exportarMultbovinos } from '../integracoes/multbovinos';
 import { csvPedidoSAP, linhasPedidoSAP } from '../integracoes/pedido-sap';
 import { excelFechamento, pdfFechamento, textoCelula } from '../integracoes/relatorio';
 import { useCadastros } from '../ui/cadastros';
+import { ListaErros, useCampoRecebido } from '../ui/ListaErros';
+import type { ErroValidacao } from '../dominio/compra/validacoes';
 import { brl, dataHoraBR, num } from '../ui/formato';
 
 /** Pedido SAP, entrada no Multbovinos, relatório de fechamento e finalização da compra. */
@@ -22,13 +23,11 @@ export default function TelaFechamento() {
   const compra = useLiveQuery(() => carregarCompra(banco, id), [id]);
   const avisoRecebido = (useLocation().state as { aviso?: string } | null)?.aviso ?? '';
   const [aviso, setAviso] = useState(avisoRecebido);
-  const [erros, setErros] = useState<string[]>([]);
+  useCampoRecebido();
+  const [erros, setErros] = useState<ErroValidacao[]>([]);
   const [pedido, setPedido] = useState('');
-  const [ids, setIds] = useState('');
   const pedidoGravado = compra?.op.numeroPedidoSAP ?? '';
-  const idsGravados = compra?.op.idsNaoRecebidos?.join(', ') ?? '';
   useEffect(() => setPedido(pedidoGravado), [pedidoGravado]);
-  useEffect(() => setIds(idsGravados), [idsGravados]);
 
   const nomes = useMemo(() => ({
     bp: cad.nomeBP,
@@ -42,14 +41,14 @@ export default function TelaFechamento() {
   if (compra === undefined) return <section className="painel"><p>Carregando…</p></section>;
   if (!compra?.neg) return <section className="painel"><p>Esta oportunidade ainda não tem negociação.</p><Link className="voltar" to="/negociacoes">Voltar para as negociações</Link></section>;
 
-  const { op, animais, gtas, desembarques } = compra;
+  const { op, animais } = compra;
   const finalizada = op.status === 'compra_finalizada';
   const pode = podeFazer(u, 'financeiro') && !finalizada;
   const pendencias = pendenciasFechamento(compra);
   const linhasSAP = linhasPedidoSAP(op, animais);
   const fornecedor = cad.parceiros.find((p) => p.numeroBP === op.fornecedorBP);
   const mb = exportarMultbovinos(compra, fornecedor);
-  const ausentes = totaisDesembarque(gtas, desembarques).reduce((s, t) => s + t.mortos + t.faltantes, 0);
+  const receb = chegada(compra);
   const f = montarFechamento(compra, nomes);
   const nomeArquivo = `fechamento-${op.numero}${f.previa ? '-previa' : ''}`;
 
@@ -60,7 +59,7 @@ export default function TelaFechamento() {
       await acao();
       setAviso(ok);
     } catch (e) {
-      setErros(errosDe(e));
+      setErros(pendenciasDe(e));
     }
   }
 
@@ -77,19 +76,14 @@ export default function TelaFechamento() {
             </p>
           </div>
           <div className="botoes">
-            {pode && <button className="btn" disabled={pendencias.length > 0} onClick={() => tentar(() => finalizarCompra(banco, u, id), 'Compra finalizada. O relatório agora é definitivo.')}>Finalizar compra</button>}
+            {pode && <button className="btn" onClick={() => tentar(() => finalizarCompra(banco, u, id), 'Compra finalizada. O relatório agora é definitivo.')}>Finalizar compra</button>}
             {finalizada && u.perfis.includes('gestor') && <button className="btn-sec" onClick={() => tentar(() => reabrirCompra(banco, u, id), 'Compra reaberta.')}>Reabrir compra</button>}
           </div>
         </div>
-        {erros.length > 0 && <ul className="erros" role="alert">{erros.map((e) => <li key={e}>{e}</li>)}</ul>}
+        <ListaErros erros={erros} />
         {aviso && <p className="ok" role="status">{aviso}</p>}
-        {!finalizada && pendencias.length > 0 && <p className="info">Para finalizar falta: {pendencias.join(' ')}</p>}
-        <div className="botoes">
-          {pode && <Link className="btn-sec" to={`/oportunidades/${id}/gta/nova`}>+ GTA</Link>}
-          {gtas.filter((g) => !desembarques.some((d) => d.gtaId === g.id)).map((g) => (
-            <Link key={g.id} className="btn-sec" to={'/desembarque/' + g.id}>Desembarcar GTA {g.numeroGTA}</Link>
-          ))}
-        </div>
+        {!finalizada && !erros.length && <ListaErros tom="pendencias" titulo="Para finalizar a compra falta:" erros={pendencias} />}
+        {pode && <div className="botoes"><Link className="btn-sec" to={`/oportunidades/${id}/gta/nova`}>+ GTA</Link></div>}
       </section>
 
       <section className="painel">
@@ -109,7 +103,7 @@ export default function TelaFechamento() {
           </table>
         </div>
         <div className="linha-pedido">
-          <label>Nº do pedido SAP
+          <label data-campo="numeroPedidoSAP">Nº do pedido SAP
             <input inputMode="numeric" maxLength={10} placeholder="45000xxxxx" value={pedido} readOnly={!pode} onChange={(e) => setPedido(e.target.value)} />
           </label>
           {pode && <button className="btn" disabled={pedido.trim() === pedidoGravado} onClick={() => tentar(() => salvarPedidoSAP(banco, u, id, pedido), 'Nº do pedido SAP salvo.')}>Salvar nº</button>}
@@ -122,14 +116,7 @@ export default function TelaFechamento() {
       <section className="painel">
         <h3>Entrada individual no Multbovinos</h3>
         <p className="sub">Um animal por linha, com o peso da pesagem na origem (não a média do lote). O layout das colunas ainda precisa ser confirmado com o modelo de importação.</p>
-        {(ausentes > 0 || idsGravados) && (
-          <div className="linha-pedido">
-            <label className="cresce">IDs que não entraram: {ausentes} mortos/faltantes (separe por vírgula)
-              <input value={ids} readOnly={!pode} onChange={(e) => setIds(e.target.value)} />
-            </label>
-            {pode && <button className="btn-sec" disabled={ids === idsGravados} onClick={() => tentar(() => salvarIdsNaoRecebidos(banco, u, id, ids.split(/[,;\s]+/)), 'IDs não recebidos salvos.')}>Salvar IDs</button>}
-          </div>
-        )}
+        <p className="sub">Chegada na fazenda: {receb.total ? `${receb.recebidas} de ${receb.total} GTAs conferidas no desembarque` : 'nenhuma GTA lançada'}. O arquivo sai depois da chegada, mesmo com a compra já finalizada.</p>
         {mb.bloqueios.length > 0 && <p className="info">Para exportar falta: {mb.bloqueios.join(' ')}</p>}
         {mb.avisos.map((a) => <p className="info" key={a}>{a}</p>)}
         <button className="btn-sec" disabled={mb.bloqueios.length > 0} onClick={() => baixarCSV(`multbovinos-${op.numeroPedidoSAP}.csv`, [COLUNAS_MULTBOVINOS, ...mb.linhas])}>

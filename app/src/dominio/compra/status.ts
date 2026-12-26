@@ -1,9 +1,10 @@
 /**
  * Ciclo de vida da compra e bloqueios.
  * Oportunidade aberta → Em pesagem → Pesagem concluída → Linhas ajustadas →
- * Compra Negociada (Sim) → Negociação aprovada → GTA vinculada →
- * Pedido SAP informado → Desembarque concluído → Compra finalizada.
+ * Compra Negociada (Sim) → Negociação finalizada → GTA vinculada →
+ * Pedido SAP informado → Compra finalizada.
  * Ou Compra Negociada = Não, com motivo.
+ * O desembarque é uma conferência depois da compra: não muda o status.
  */
 import type { StatusCompra } from './tipos';
 
@@ -16,7 +17,6 @@ export const ORDEM_STATUS: StatusCompra[] = [
   'negociacao_aprovada',
   'gta_vinculada',
   'pedido_sap_informado',
-  'desembarque_concluido',
   'compra_finalizada',
 ];
 
@@ -26,7 +26,7 @@ export const ROTULO_STATUS: Record<StatusCompra, string> = {
   pesagem_concluida: 'Pesagem concluída',
   linhas_ajustadas: 'Linhas ajustadas',
   compra_negociada: 'Compra Negociada',
-  negociacao_aprovada: 'Negociação aprovada',
+  negociacao_aprovada: 'Negociação finalizada',
   gta_vinculada: 'GTA vinculada',
   pedido_sap_informado: 'Pedido SAP informado',
   desembarque_concluido: 'Desembarque concluído',
@@ -45,7 +45,6 @@ export interface SituacaoCompra {
   aprovadoPeloGestor: boolean;
   temGTAVinculada: boolean;
   numeroPedidoSAP?: string;
-  desembarqueConcluido: boolean;
 }
 
 export interface Bloqueio {
@@ -92,12 +91,9 @@ export function bloqueiosPara(
     case 'pedido_sap_informado':
       if (!s.numeroPedidoSAP) add('Informe o nº do pedido SAP.');
       break;
-    case 'desembarque_concluido':
-      if (!s.desembarqueConcluido) add('O desembarque ainda não foi sincronizado.');
-      break;
     case 'compra_finalizada':
       if (!s.numeroPedidoSAP) add('Sem nº do pedido SAP.');
-      if (!s.desembarqueConcluido) add('Sem desembarque concluído.');
+      if (!s.temGTAVinculada) add('Sem GTA lançada.');
       break;
   }
   return b;

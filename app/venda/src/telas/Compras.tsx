@@ -5,11 +5,11 @@ import { errosDe } from '../../../src/dados/compra';
 import { novoId } from '../../../src/dados/oportunidades';
 import { diasEntre, somarDias } from '../../../src/dominio/compra/datas';
 import { useUsuario } from '../../../src/dados/sessao';
-import { escolherApartes, excluirVenda, salvarVenda } from '../../../src/dados/venda';
+import { escolherApartes, excluirVenda, ligarTravasAoLote, salvarVenda } from '../../../src/dados/venda';
 import { brl, dataBR, num, pct } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { apartesDaCompra, avaliarNivel, contaPosicao, FAZENDAS_VENDA, FERRAMENTAS, mudancasDaPosicao, nomeAparte, nomeFerramenta, PERCENTUAL_PADRAO, precoFinalTrava, repartir, type Ferramenta, type Posicao } from '../../../src/dominio/venda/plataforma';
-import { mesBR, mesCurto, nomeFazenda, URL_COMPRA, type DadosVenda } from '../dados';
+import { mesBR, mesCurto, nomeFazenda, nomesParaLote, URL_COMPRA, type DadosVenda } from '../dados';
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Tipo, Titulo } from '../ui';
 
@@ -110,8 +110,8 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
       }
       const orig = d.originais.get(p.id);
       await salvarVenda(banco, u, 'posicoes', mudancasDaPosicao(orig, p), base && mudancasDaPosicao(orig, base));
-      setEditada(null);
-      if (inicial) setAviso('Compra salva.');
+      await ligarTravasAoLote(banco, u, p.id, base?.lote, p.lote);
+      if (inicial) { setEditada(null); setAviso('Compra salva.'); }
       else ir(`/compras/${encodeURIComponent(p.id)}`, { replace: true });
     } catch (x) { setErros(errosDe(x)); }
   }
@@ -120,7 +120,7 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
     if (!inicial || !dividir || dividir >= p.cabecas) { setErros(['Informe quantas cabeças vão para a outra linha (menos que o total).']); return; }
     try {
       const orig = d.originais.get(p.id);
-      const { id: _i, oportunidadeId: _o, executadosPlanilha: _e, paraExecutar: _p, lote: _l, aparte: _a, apartes: _b, grupo: _g, ...resto } = inicial;
+      const { id: _i, premissas: _pr, compradas: _c, perdas: _pe, oportunidadeId: _o, executadosPlanilha: _e, paraExecutar: _p, lote: _l, aparte: _a, apartes: _b, grupo: _g, ...resto } = inicial;
       const nova = novoId();
       await salvarVenda(banco, u, 'posicoes', { ...resto, id: nova, origem: 'manual', cabecas: dividir, observacao: `Separada da compra ${inicial.pedido ?? inicial.fornecedor ?? ''}`.trim() });
       await salvarVenda(banco, u, 'posicoes', mudancasDaPosicao(orig, { ...inicial, cabecas: inicial.cabecas - dividir, paraExecutar: undefined }));
@@ -139,7 +139,7 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
     <>
       <Titulo voltar={['/compras', 'Compras a travar']} titulo={inicial ? `Compra ${p.pedido ?? p.fornecedor ?? ''}${p.apartes ? `, ${nomeAparte(p)}` : ''}` : 'Nova compra'}
         sub={doApp ? <>Veio do app de compra. <a href={`${URL_COMPRA}/oportunidades/${p.oportunidadeId}/fechamento`}>Abrir a compra original</a></> : p.origem === 'planilha' ? 'Veio da planilha.' : undefined}
-        acoes={inicial && <Link className="btn" to={`/travas/nova?posicao=${encodeURIComponent(p.id)}`}>Lançar trava</Link>} />
+        acoes={inicial && <>{!p.lote && <Link className="btn-sec" to={`/lotes/novo?posicao=${encodeURIComponent(p.id)}`}>Criar lote finalidade</Link>}<Link className="btn" to={`/travas/nova?posicao=${encodeURIComponent(p.id)}`}>Lançar trava</Link></>} />
       {inicial && <Apartes d={d} p={inicial} />}
       {!partes.length && <section className="painel">
         <Numeros itens={[
@@ -153,7 +153,21 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
       </section>}
       <section className="painel">
         <h2>Compra</h2>
-        <div className="grade-campos">
+        {doApp ? <>
+          <p className="sub">Vem da pesagem e da negociação e não muda aqui. Só o lote finalidade é informado nesta tela.</p>
+          <Numeros itens={[
+            ['Pedido SAP', p.pedido ?? '—'],
+            ['Fornecedor', p.fornecedor ?? '—'],
+            ['Fazenda', nomeFazenda(p.fazenda)],
+            ['Data lançada', dataBR(p.dataLancada), 'embarque + 7 dias'],
+            ['Animal', `${p.sexo} ${p.raca}`],
+            ['Cabeças', num(p.cabecas, 0), p.apartes ? `${nomeAparte(p)}, compra de ${num(p.compradas, 0)}` : p.perdas ? `${num(p.compradas, 0)} compradas, ${num(p.perdas, 0)} mortos ou faltantes` : 'da pesagem e negociação'],
+            ['Peso médio na compra', p.arrobaMedia ? `${num(p.arrobaMedia)} @` : '—'],
+            ['No abate', `${num(p.arrobasAbate)} @`, `${num(p.dias, 0)} dias até a venda`],
+            ['Valor pago', `${brl(p.valorCompra)}/@`],
+          ]} />
+          <div className="grade-campos"><Texto r="Lote finalidade" v={p.lote} m={(v) => m({ lote: v })} lista={nomesParaLote(d)} /></div>
+        </> : <div className="grade-campos">
           <Texto r="Pedido SAP" v={p.pedido} m={(v) => m({ pedido: v })} />
           <Texto r="Fornecedor" v={p.fornecedor} m={(v) => m({ fornecedor: v })} />
           <Escolha r="Fazenda" v={p.fazenda} m={(v) => m({ fazenda: v })} op={FAZENDAS_VENDA.map((f) => ({ id: f, nome: nomeFazenda(f) }))} />
@@ -166,8 +180,8 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
           {!partes.length && <Numero r="@ por cabeça no abate" v={p.arrobasAbate} m={(v) => m({ arrobasAbate: v ?? 0 })} />}
           {!partes.length && <Numero r="Dias até a venda" inteiro v={p.dias} m={(v) => m({ dias: v ?? 0 })} />}
           <Numero r="Valor pago (R$/@)" v={p.valorCompra} m={(v) => m({ valorCompra: v })} />
-          {!partes.length && <Texto r="Lote finalidade" v={p.lote} m={(v) => m({ lote: v })} lista={d.lotes.filter((l) => !l.embarcadoEm).map((l) => l.nome)} />}
-        </div>
+          {!partes.length && <Texto r="Lote finalidade" v={p.lote} m={(v) => m({ lote: v })} lista={nomesParaLote(d)} />}
+        </div>}
         {partes.length > 0 && <>
           <h3>Apartes</h3>
           <p className="sub">Cada aparte vira uma linha para travar no mês da sua venda.</p>
@@ -177,7 +191,7 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
               <Numero r="Cabeças" inteiro v={x.cabecas} m={(v) => mudarParte(k, { cabecas: v ?? 0 })} />
               <Numero r="@ por cabeça no abate" v={x.arrobasAbate} m={(v) => mudarParte(k, { arrobasAbate: v ?? 0 })} />
               <Texto r="Data de venda" tipo="date" v={x.dataVenda} m={(v) => mudarParte(k, { dataVenda: v ?? '' })} />
-              <Texto r="Lote finalidade" v={x.lote} m={(v) => mudarParte(k, { lote: v })} lista={d.lotes.filter((l) => !l.embarcadoEm).map((l) => l.nome)} />
+              <Texto r="Lote finalidade" v={x.lote} m={(v) => mudarParte(k, { lote: v })} lista={nomesParaLote(d)} />
               <span className="duplo forte"><span>{n && n.arrobas > 0 ? mesCurto(n.mesTrava) : '—'}</span><small>{n && n.arrobas > 0 ? `travar ${num(n.paraExecutar, 0)} contratos` : 'preencha para ver'}</small></span>
             </li>;
           })}</ol>
@@ -187,14 +201,14 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
         <h2>Trava planejada</h2>
         <div className="grade-campos">
           <Numero r="Percentual a travar (%)" pct casas={0} v={p.percentual} m={(v) => m({ percentual: v ?? 0, paraExecutar: undefined })} />
-          {!partes.length && <Numero r="Contratos a executar" inteiro v={p.paraExecutar} m={(v) => m({ paraExecutar: v })} dica={`Vazio usa ${num(c.contratosParaExecutar, 0)}, pelo percentual.`} />}
+          {!partes.length && <Numero r="Contratos a executar" inteiro v={c.paraExecutar} m={(v) => m({ paraExecutar: v === c.contratosParaExecutar ? undefined : v })} dica={p.paraExecutar == null || p.paraExecutar === c.contratosParaExecutar ? `Calculado: ${pct(p.percentual, 0)} de ${num(c.contratosCalculados)} contratos.` : `Digitado. Pelo percentual seriam ${num(c.contratosParaExecutar, 0)}.`} />}
           <Escolha r="Ferramenta" v={p.ferramenta} vazio="Escolher" m={(v) => m({ ferramenta: (v || undefined) as Ferramenta | undefined })} op={FERRAMENTAS} />
-          <Numero r="Nível (R$/@)" v={p.nivel} m={(v) => m({ nivel: v })} />
-          <Numero r="Preço previsto de venda (R$/@)" v={p.precoPrevisto} m={(v) => m({ precoPrevisto: v })} />
-          <Numero r="Ponto de equilíbrio (R$/@)" v={p.equilibrio} m={(v) => m({ equilibrio: v })} />
+          <Numero r="Nível (R$/@)" v={p.nivel} m={(v) => m({ nivel: v })} dica={p.precoPrevisto ? `Vazio continua com o planejado na calculadora: ${brl(p.precoPrevisto)}.` : undefined} />
+          {!doApp && <><Numero r="Preço previsto de venda (R$/@)" v={p.precoPrevisto} m={(v) => m({ precoPrevisto: v })} />
+          <Numero r="Ponto de equilíbrio (R$/@)" v={p.equilibrio} m={(v) => m({ equilibrio: v })} /></>}
           <Texto largo r="Observação" v={p.observacao} m={(v) => m({ observacao: v })} />
         </div>
-        {p.nivel ? <Avaliacao p={p} preco={p.nivel} /> : null}
+        {p.nivel || p.precoPrevisto ? <Avaliacao p={p} preco={(p.nivel || p.precoPrevisto)!} /> : null}
         <Erros e={erros} />
         {aviso && <p className="ok" role="status">{aviso}</p>}
         <div className="acoes-rodape">
@@ -207,7 +221,7 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial?: Posicao }) {
         <h2>Travas desta compra</h2>
         {c.travas.length ? <ul className="lista-ligada">{c.travas.map((t) => <li key={t.id}><Link to={`/travas/${t.id}`}>{nomeFerramenta(t.ferramenta)} {t.contraparte}</Link><span>{t.contratos} contratos, {mesBR(t.mesVencimento)}</span><b>{brl(precoFinalTrava(t))}/@</b></li>)}</ul>
           : <p className="sub">{p.executadosPlanilha ? `${p.executadosPlanilha} contratos executados vieram da planilha.` : 'Nenhuma trava lançada.'}</p>}
-        {!editada && <div className="linha-pedido"><Numero r="Vender parte em outro mês: cabeças" inteiro v={dividir} m={setDividir} /><button type="button" className="btn-sec" onClick={() => void separar()}>Separar em outra linha</button></div>}
+        {!editada && !doApp && <div className="linha-pedido"><Numero r="Vender parte em outro mês: cabeças" inteiro v={dividir} m={setDividir} /><button type="button" className="btn-sec" onClick={() => void separar()}>Separar em outra linha</button></div>}
       </section>}
     </>
   );
@@ -223,14 +237,21 @@ function Apartes({ d, p }: { d: DadosVenda; p: Posicao }) {
   const linhas = d.posicoes.filter((x) => x.origem === 'compra' && x.oportunidadeId === p.oportunidadeId);
   const minimo = compra ? new Set(linhas.map((x) => x.sexo + x.raca)).size : 1;
   const atual = irmaos.length || minimo;
+  const cabecas = irmaos.reduce((s, x) => s + x.cabecas, 0);
+  const comprado = irmaos[0]?.compradas && !p.grupo ? [...new Map(linhas.map((x) => [x.sexo + x.raca, x.compradas ?? 0])).values()].reduce((s, x) => s + x, 0) : 0;
   async function mudar(n: number) {
     setErros([]);
     try { await escolherApartes(banco, u, compra!, n); } catch (x) { setErros(errosDe(x)); }
   }
+  async function escolherTrava(x: Posicao, ferramenta?: Ferramenta) {
+    setErros([]);
+    const orig = d.originais.get(x.id);
+    try { await salvarVenda(banco, u, 'posicoes', mudancasDaPosicao(orig, { ...x, ferramenta }), mudancasDaPosicao(orig, x)); } catch (e) { setErros(errosDe(e)); }
+  }
   return (
     <section className="painel">
       <div className="topo-aparte">
-        <div><h2>Apartes desta compra</h2><p className="sub">{irmaos.length ? 'Um aparte por linha, cada um travado no mês em que fica pronto.' : 'Escolha em quantos apartes vender: aparece uma trava para cada, no mês certo.'}</p></div>
+        <div><h2>Apartes desta compra</h2><p className="sub">{irmaos.length ? `${num(cabecas, 0)} cabeças${comprado ? comprado === cabecas ? ', as mesmas da pesagem e da negociação' : ` de ${num(comprado, 0)} compradas` : ''}. Escolha a trava de cada aparte.` : 'Escolha em quantos apartes vender: aparece uma trava para cada, no mês certo.'}</p></div>
         {compra && <Escolha r="Quantidade de apartes" v={String(atual)} m={(v) => void mudar(Number(v))} op={Array.from({ length: Math.max(10, atual) - minimo + 1 }, (_, k) => k + minimo).map((n) => ({ id: String(n), nome: String(n) }))} />}
       </div>
       <Erros e={erros} />
@@ -239,8 +260,9 @@ function Apartes({ d, p }: { d: DadosVenda; p: Posicao }) {
         return <li key={x.id} className={x.id === p.id ? 'atual' : ''}>
           <span className="mes">{mesCurto(c.mesTrava)}</span>
           <Duplo forte a={x.id === p.id ? `Aparte ${x.aparte}` : <Link to={`/compras/${encodeURIComponent(x.id)}`}>Aparte {x.aparte}</Link>} b={`${num(x.cabecas, 0)} cab. · ${x.sexo} ${x.raca}${x.arrobaMedia ? ` · ${num(x.arrobaMedia)} @ na compra` : ''} · venda em ${dataBR(c.dataVenda)}`} />
+          <select aria-label={`Trava do aparte ${x.aparte}`} value={x.ferramenta ?? ''} onChange={(e) => void escolherTrava(x, (e.target.value || undefined) as Ferramenta | undefined)}><option value="">Escolher trava</option>{FERRAMENTAS.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select>
           <Progresso feito={Math.round(c.executados)} total={c.paraExecutar} />
-          {c.pendentes < 0 ? <Link className="btn-sec" to={`/travas/nova?posicao=${encodeURIComponent(x.id)}`}>Travar {num(-c.pendentes, 0)}</Link> : <span className="chip s-liquidada">Completa</span>}
+          {c.pendentes < 0 ? <Link className="btn-sec" to={`/travas/nova?posicao=${encodeURIComponent(x.id)}`}>Lançar {num(-c.pendentes, 0)}</Link> : <span className="chip s-liquidada">Completa</span>}
         </li>;
       })}</ul>}
     </section>

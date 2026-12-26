@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import sql1 from '../../../supabase/migrations/0001_modelo_inicial.sql?raw';
 import sql2 from '../../../supabase/migrations/0002_usuarios_e_seguranca.sql?raw';
 import sql3 from '../../../supabase/migrations/0003_base_unica.sql?raw';
+import sql6 from '../../../supabase/migrations/0006_baias_recepcao.sql?raw';
 import sql5 from '../../../supabase/migrations/0005_gestor_ve_usuarios.sql?raw';
 import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
 import { BancoLocal } from './banco-local';
@@ -14,7 +15,8 @@ import { abrirNegociacao } from './negociacoes';
 import { anexarArquivo, criarOportunidade, novoItem, salvarOportunidade } from './oportunidades';
 import { concluirPesagem, registrarAnimais } from './pesagem';
 import { contarPendentes, igual, juntar, recomecarParceiros, sincronizar, type Servidor } from './sincronizacao';
-import { excluirVenda, liquidarTrava, salvarVenda } from './venda';
+import { aplicarMultbovinos, excluirVenda, liquidarTrava, salvarVenda } from './venda';
+import { criarLocais } from './cadastros';
 import type { GTA, Perfil, Usuario } from '../dominio/compra/tipos';
 import type { Trava } from '../dominio/venda/plataforma';
 
@@ -68,6 +70,7 @@ beforeAll(async () => {
   await pg.exec(sql3);
   await pg.exec(sql4);
   await pg.exec(sql5);
+  await pg.exec(sql6);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -214,6 +217,21 @@ describe('segurança da base única', () => {
       await como(u, "update usuario set perfis = '{gestor}', administrador = true").catch(() => null);
       expect(await como(gestor, 'select id from usuario where administrador')).toHaveLength(0);
     }
+  });
+  it('a recepção cadastra baia e a venda guarda os lotes do Multbovinos; o balanceiro não', async () => {
+    const [a, b, c] = [aparelho(), aparelho(), aparelho()];
+    await criarLocais(a, recepcao, { fazendaId: 'Verde', uso: 'destino', tipoDestino: 'Curral', nome: 'RCP1-12' });
+    expect((await sincronizar(a, servidor(recepcao))).negados).toBe(0);
+    await sincronizar(b, servidor(balanceiro));
+    expect((await b.locaisRecepcao.toArray()).map((x) => x.nome)).toEqual(['RCP1-12']);
+    await b.locaisRecepcao.put({ id: 'x', fazendaId: 'Verde', uso: 'lote', nome: 'INDEVIDO' });
+    expect((await sincronizar(b, servidor(balanceiro))).negados).toBe(1);
+    await aplicarMultbovinos(c, financeiro, [{ nome: 'ROO-7', sexo: 'Macho', raca: 'Nelore', retrato: { em: '2027-01-01', cabecas: 10, semSisbov: 0, fornecedores: [] } }]);
+    expect((await sincronizar(c, servidor(financeiro))).negados).toBe(0);
+    const [g, r] = [aparelho(), aparelho()];
+    await sincronizar(g, servidor(gestor));
+    await sincronizar(r, servidor(recepcao));
+    expect([await g.lotesMultbovinos.count(), await r.lotesMultbovinos.count()]).toEqual([1, 0]);
   });
   it('sem login não lê nem grava; com login ninguém acessa a tabela direto', async () => {
     await expect(como(null, 'select * from baixar_registros(0)')).rejects.toThrow(/permission/);

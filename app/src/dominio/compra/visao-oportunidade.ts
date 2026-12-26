@@ -97,13 +97,17 @@ export function bloqueiosCompraNegociada(
   op: Oportunidade,
   v: VisaoOportunidade,
   animais: AnimalPesado[] = [],
-): string[] {
-  const b: string[] = validarOportunidade({ ...op, compraNegociada: true }).map((e) => e.mensagem);
-  if (op.itens.some((i) => !(i.valorArrobaNegociado != null && i.valorArrobaNegociado > 0)))
-    b.push('Informe o valor da @ negociado em todas as linhas.');
-  if (animais.some((a) => !a.excluido))
-    b.push(...validarLinhasContraPesagem(op.itens, animais).map((e) => e.mensagem));
+): ErroValidacao[] {
+  return [...validarOportunidade({ ...op, compraNegociada: true }), ...pendenciasDosItens(op, v, animais)];
+}
+
+/** O que falta nas linhas (valor, pesagem, aprovação). Vale ao marcar "Sim" e ao finalizar a negociação. */
+export function pendenciasDosItens(op: Oportunidade, v: VisaoOportunidade, animais: AnimalPesado[] = []): ErroValidacao[] {
+  const b: ErroValidacao[] = [];
+  const sem = op.itens.findIndex((i) => !(i.valorArrobaNegociado != null && i.valorArrobaNegociado > 0));
+  if (sem >= 0) b.push({ campo: `itens.${sem}.valorArrobaNegociado`, mensagem: 'Informe o valor da @ negociado em todas as linhas.' });
+  if (animais.some((a) => !a.excluido)) b.push(...validarLinhasContraPesagem(op.itens, animais));
   if (v.acimaDoMaximo && !aprovacaoGestorValida(op, v))
-    b.push('Há linha com R$/@ acima do máximo da calculadora: precisa da aprovação do Gestor.');
+    b.push({ campo: 'aprovacaoGestor', mensagem: 'Há linha com R$/@ acima do máximo da calculadora: precisa da aprovação do Gestor.' });
   return b;
 }

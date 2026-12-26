@@ -34,7 +34,7 @@ describe('negociação no banco local', () => {
     db.close();
   });
 
-  it('reabrir volta os status; com GTA vinculada, não reabre', async () => {
+  it('reabrir volta os status, mesmo com GTA lançada; compra finalizada não reabre', async () => {
     const { db, op } = await preparar('neg-2');
     const n = await aprovarNegociacao(db, u, { ...(await abrirNegociacao(db, u, op)), dataEmbarque: '2027-01-10' }, op);
     const opAprovada = (await db.oportunidades.get(op.id))!;
@@ -47,7 +47,8 @@ describe('negociação no banco local', () => {
       especie: 'BOVINO', meioTransporte: 'Rodoviário', finalidade: 'Engorda', dataEmissao: '2027-01-10', dataValidade: '2027-01-15',
       linhas: [], criadoEm: '', criadoPor: 'u',
     });
-    await expect(reabrirNegociacao(db, u, n, opAprovada)).rejects.toThrow('GTA');
+    expect((await reabrirNegociacao(db, u, n, opAprovada)).aprovadaEm).toBeUndefined();
+    await expect(reabrirNegociacao(db, u, n, { ...opAprovada, status: 'compra_finalizada' })).rejects.toThrow('finalizada');
     db.close();
   });
 

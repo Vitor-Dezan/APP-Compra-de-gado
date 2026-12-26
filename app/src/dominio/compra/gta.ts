@@ -1,7 +1,7 @@
 /** Regras da GTA de compra e do desembarque por categoria. */
 import { quantidadePorCategoria } from './pesagem';
 import type { CategoriaGTA, Desembarque, GTA, ItemOportunidade, LinhaDesembarque, LinhaGTA } from './tipos';
-import { quantidadeNaGTA, validarLinhasGTA } from './validacoes';
+import { quantidadeNaGTA, validarLinhasGTA, type ErroValidacao } from './validacoes';
 
 export function cabecasDaGTA(g: Pick<GTA, 'linhas'>): number {
   return g.linhas.reduce((s, l) => s + quantidadeNaGTA(l), 0);
@@ -17,20 +17,21 @@ export function linhasPendentesGTA(itens: ItemOportunidade[], outras: Pick<GTA, 
   });
 }
 
-export function validarGTA(g: GTA, categorias: CategoriaGTA[], outras: GTA[]): string[] {
-  const e: string[] = [];
-  if (!g.numeroGTA.trim()) e.push('Informe o número da GTA.');
-  if (!g.serie.trim()) e.push('Informe a série da GTA.');
-  if (!g.uf) e.push('Informe a UF.');
+export function validarGTA(g: GTA, categorias: CategoriaGTA[], outras: GTA[]): ErroValidacao[] {
+  const erros: ErroValidacao[] = [];
+  const e = { push: (mensagem: string, campo?: string) => erros.push({ mensagem, campo }) };
+  if (!g.numeroGTA.trim()) e.push('Informe o número da GTA.', 'numeroGTA');
+  if (!g.serie.trim()) e.push('Informe a série da GTA.', 'serie');
+  if (!g.uf) e.push('Informe a UF.', 'uf');
   if (!g.fornecedorBP) e.push('A oportunidade não tem fornecedor.');
-  if (!g.dataEmissao) e.push('Informe a data de emissão.');
-  if (!g.dataValidade) e.push('Informe a data de validade.');
-  if (g.dataEmissao && g.dataValidade && g.dataValidade < g.dataEmissao) e.push('A validade não pode ser antes da emissão.');
+  if (!g.dataEmissao) e.push('Informe a data de emissão.', 'dataEmissao');
+  if (!g.dataValidade) e.push('Informe a data de validade.', 'dataValidade');
+  if (g.dataEmissao && g.dataValidade && g.dataValidade < g.dataEmissao) e.push('A validade não pode ser antes da emissão.', 'dataValidade');
   const chave = (x: GTA) => [x.uf, x.serie, x.numeroGTA].map((s) => s.trim().toUpperCase()).join('|');
-  if (g.numeroGTA.trim() && outras.some((o) => o.id !== g.id && chave(o) === chave(g))) e.push('Já existe uma GTA com esta UF, série e número.');
+  if (g.numeroGTA.trim() && outras.some((o) => o.id !== g.id && chave(o) === chave(g))) e.push('Já existe uma GTA com esta UF, série e número.', 'numeroGTA');
   const cats = g.linhas.map((l) => l.categoriaGTA);
-  if (new Set(cats).size !== cats.length) e.push('Há categoria repetida na GTA: some as quantidades numa linha só.');
-  return [...e, ...validarLinhasGTA(g.linhas, categorias).map((x) => x.mensagem)];
+  if (new Set(cats).size !== cats.length) e.push('Há categoria repetida na GTA: some as quantidades numa linha só.', 'linhas');
+  return [...erros, ...validarLinhasGTA(g.linhas, categorias)];
 }
 
 /** Diferença entre o negociado e a soma das GTAs, só como aviso (não bloqueia). */

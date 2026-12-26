@@ -159,7 +159,11 @@ export function linhasPelaPesagem(
   const grupos = resumoPesagem({ itens }, animais).grupos;
   const usados = new Set<string>();
   return grupos.map((g) => {
-    const modelo = itens.find((i) => i.categoriaGTA === g.categoriaGTA) ?? itens[0];
+    const sexo = g.categoriaGTA.charAt(0);
+    const igual = itens.find((i) => i.categoriaGTA === g.categoriaGTA);
+    // era que não estava na oportunidade: raça, RC e preço da linha do mesmo sexo
+    const parecida = igual ?? itens.find((i) => i.categoriaGTA.startsWith(sexo));
+    const modelo = parecida ?? (itens[0] && { ...itens[0], valorArrobaNegociado: undefined });
     // reaproveita o id da linha que já era desta categoria/carga (mantém auditoria)
     const mesma = itens.find((i) => i.categoriaGTA === g.categoriaGTA && i.carga === g.carga && !usados.has(i.id))
       ?? itens.find((i) => i.categoriaGTA === g.categoriaGTA && i.carga == null && !usados.has(i.id));

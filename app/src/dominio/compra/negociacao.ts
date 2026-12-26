@@ -6,8 +6,10 @@
  * a aprovação.
  */
 import { animaisAtivos, gerarParcelas } from './calculos';
+import { saldoCarretas } from './carretas';
 import type { AnimalPesado, CondicaoPagamento, Negociacao, Oportunidade, Parcela } from './tipos';
-import { aprovacaoGestorValida, type VisaoOportunidade } from './visao-oportunidade';
+import type { ErroValidacao } from './validacoes';
+import { pendenciasDosItens, type VisaoOportunidade } from './visao-oportunidade';
 
 export interface LinhaResumoNegociacao {
   itemId: string;
@@ -105,27 +107,62 @@ export function parcelasDaNegociacao(
   return gerarParcelas(valorTotal, condicao.parcelasDias, dataEmbarque);
 }
 
-/** O que impede aprovar a negociação. Lista vazia = pode aprovar. */
-export function bloqueiosAprovacao(
+export interface EtapaNegociacao {
+  aba: string;
+  faltam: ErroValidacao[];
+}
+
+/**
+ * O que falta em cada aba para finalizar a negociação. As GTAs não entram:
+ * podem ser lançadas depois.
+ */
+export function conferirNegociacao(
   neg: Negociacao,
   op: Oportunidade,
   v: VisaoOportunidade,
   condicao: CondicaoPagamento | undefined,
-): string[] {
-  const b: string[] = [];
-  if (neg.aprovadaEm) b.push('A negociação já está aprovada.');
-  if (op.compraNegociada !== true) b.push('A oportunidade não está com "Compra Negociada = Sim".');
-  if (!(v.indicadores.cabecas > 0)) b.push('A oportunidade não tem animais.');
-  if (op.itens.some((i) => !(i.valorArrobaNegociado != null && i.valorArrobaNegociado > 0)))
-    b.push('Falta o valor da @ negociado em alguma linha da oportunidade.');
-  if (!neg.dataEmbarque) b.push('Informe a data de embarque (aba Geral).');
-  if (!condicao) b.push('A oportunidade não tem condição de pagamento.');
-  if (v.acimaDoMaximo && !aprovacaoGestorValida(op, v))
-    b.push('Há linha com R$/@ acima do máximo da calculadora: precisa da aprovação do Gestor na oportunidade.');
-  return b;
+  animais: AnimalPesado[] = [],
+): EtapaNegociacao[] {
+  const rota = '/oportunidades/' + op.id;
+  /** campo que é preenchido na oportunidade */
+  const naOp = (campo: string, mensagem: string): ErroValidacao => ({ campo, mensagem, rota });
+  const etapa = (aba: string, faltam: (ErroValidacao | false | undefined)[]): EtapaNegociacao => ({
+    aba, faltam: faltam.flatMap((f) => (f ? [f.rota ? f : { ...f, aba }] : [])),
+  });
+  const semCarreta = saldoCarretas(op.itens, neg.carretas ?? []).reduce((s, x) => s + Math.max(0, x.falta), 0);
+  const temB3 = (op.precoB3 ?? 0) > 0 || Object.values(neg.precosB3 ?? {}).some((x) => x > 0);
+  return [
+    etapa('Geral', [
+      op.compraNegociada !== true && naOp('compraNegociada', 'A oportunidade não está com "Compra Negociada = Sim".'),
+      !(v.indicadores.cabecas > 0) && naOp('itens', 'A oportunidade não tem animais.'),
+      ...pendenciasDosItens(op, v, animais).map((e) => ({ ...e, rota })),
+      !neg.dataEmbarque && { campo: 'dataEmbarque', mensagem: 'Informe a data de embarque.' },
+    ]),
+    etapa('Transportadora', [
+      op.freteTotal == null && naOp('freteTotal', 'Informe o valor do frete (0 se não houver).'),
+      !op.transportadorBP && op.freteTotal !== 0 && naOp('transportadorBP', 'Escolha o transportador.'),
+      semCarreta > 0 && { campo: 'carretas', mensagem: `Falta colocar ${semCarreta} animais nas carretas.` },
+    ]),
+    etapa('Dados financeiros', [
+      !condicao && naOp('condicaoPagamento', 'Escolha a condição de pagamento.'),
+      !op.formaPagamento && naOp('formaPagamento', 'Escolha a forma de pagamento.'),
+      !neg.dataPagamento && { campo: 'dataPagamento', mensagem: 'Informe a data de pagamento.' },
+    ]),
+    etapa('Comissionado', op.corretorBP ? [
+      !(v.indicadores.comissaoTotal > 0) && naOp('comissao', 'Informe a comissão do corretor.'),
+      v.indicadores.comissaoTotal > 0 && !neg.dataPagamentoComissao && { campo: 'dataPagamentoComissao', mensagem: 'Informe a data de pagamento da comissão.' },
+    ] : []),
+    etapa('Aparte e venda', [!temB3 && naOp('precoB3', 'Informe o preço da @ na B3.')]),
+  ];
 }
 
-/** Status da negociação, para a lista. */
-export function situacaoNegociacao(neg: Negociacao): 'Em negociação' | 'Aprovada' {
-  return neg.aprovadaEm ? 'Aprovada' : 'Em negociação';
+/** O que impede finalizar a negociação. Lista vazia = pode finalizar. */
+export function bloqueiosAprovacao(...p: Parameters<typeof conferirNegociacao>): ErroValidacao[] {
+  if (p[0].aprovadaEm) return [{ mensagem: 'A negociação já está finalizada.' }];
+  return conferirNegociacao(...p).flatMap((e) => e.faltam);
+}
+
+/** Situação da negociação, para a lista. */
+export function situacaoNegociacao(neg: Negociacao): 'Em negociação' | 'Finalizada' {
+  return neg.aprovadaEm ? 'Finalizada' : 'Em negociação';
 }

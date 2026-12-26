@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { estimarAparte } from '../compra/aparte';
-import { apartesDaCompra, avaliarNivel, caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, idEscolhaAparte, juntarPosicoes, mudancasDaPosicao, posicoesDaCompra, precoFinalTrava, repartir, resultadoTrava, situacaoTrava, type CompraDoApp, type Lote, type Posicao, type Trava } from './plataforma';
+import { diasEntre } from '../compra/datas';
+import { loteDaPosicao, comMultbovinos, apartesDaCompra, avaliarNivel, caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, idEscolhaAparte, juntarPosicoes, mudancasDaPosicao, posicoesDaCompra, precoFinalTrava, repartir, resultadoTrava, situacaoTrava, type CompraDoApp, type Lote, type Posicao, type Trava } from './plataforma';
 import { lerPlanilha } from './planilha';
 import { animaisDoRelatorio, resumirLotes } from '../../integracoes/multbovinos-lotes';
 import type { Oportunidade } from '../compra/tipos';
@@ -110,9 +111,37 @@ describe('uma trava por aparte', () => {
     expect(js).toHaveLength(3);
     expect(js[0].dias).not.toBe(10);
     expect(js[0].percentual).toBe(0.5);
-    const g2 = mudancasDaPosicao(js[1], { ...js[1], dias: 300 });
-    expect(juntarPosicoes([base], [escolha, g2])[1].dias).toBe(300);
+    // do que veio da compra, só trava e lote mudam aqui
+    const g2 = mudancasDaPosicao(js[1], { ...js[1], dias: 300, cabecas: 999, lote: 'ROO-9', ferramenta: 'termo' });
+    expect(juntarPosicoes([base], [escolha, g2])[1]).toMatchObject({ dias: js[1].dias, cabecas: 50, lote: 'ROO-9', ferramenta: 'termo' });
+    // número gravado por uma versão antiga também não vale mais
+    expect(juntarPosicoes([base], [escolha, { ...g2, cabecas: 172 }])[1].cabecas).toBe(50);
     expect(apartesDaCompra(js[2], js).map((x) => x.aparte)).toEqual([1, 2, 3]);
+  });
+  it('as cabeças são as da pesagem; o desembarque só tira mortos e faltantes, nunca soma', () => {
+    const gtas = [{ id: 'g', linhas: [{ categoriaGTA: 'M13-24', machos: 200, femeas: 0 }] }];
+    const des = (mortos: number) => [{ id: 'd', gtaId: 'g', criadoEm: '2026-12-02T12:00:00Z', excedentes: [{ categoriaGTA: 'M13-24', quantidade: 30 }], ocorrencias: [], linhas: [{ categoriaGTA: 'M13-24', vivos: 200 - mortos, mortos, faltantes: 0 }] }];
+    const soma = (mortos: number) => posicoesDaCompra({ ...com(2), gtas, desembarques: des(mortos) } as unknown as CompraDoApp).reduce((s, p) => s + p.cabecas, 0);
+    expect(soma(0)).toBe(150);
+    expect(soma(2)).toBe(148);
+  });
+  it('lote do aparte nasce com o GMD, os dias e o rendimento da compra e fecha as mesmas @', () => {
+    for (const p of posicoesDaCompra(com(2))) {
+      const l = { ...loteDaPosicao(p), id: 'l' } as Lote;
+      const c = contaLote(l);
+      expect(l.recria!.gmd).toBeCloseTo(p.premissas!.gmdRecria, 3);
+      expect(c.arrobasPorCabeca).toBeCloseTo(p.arrobasAbate, 0);
+      expect(Math.abs(diasEntre(contaPosicao(p, []).dataVenda, c.dataEmbarque))).toBeLessThanOrEqual(1);
+    }
+  });
+  it('peso do Multbovinos entra sem descontar a quebra de novo e os dias de recria se ajustam', () => {
+    const l = loteDaPosicao(posicoesDaCompra(com(2))[0]);
+    const alvo = l.recria!.pesoKg + l.recria!.gmd * l.recria!.dias;
+    const n = comMultbovinos(l, { nome: 'ROO-5', sexo: 'Macho', raca: 'Nelore', retrato: { em: '2027-01-01', cabecas: 70, pesoInicialKg: l.recria!.pesoKg - 20, semSisbov: 0, fornecedores: [] } });
+    expect(n).toMatchObject({ nome: 'ROO-5', cabecas: 70 });
+    expect(n.recria!.pesoKg).toBeCloseTo(l.recria!.pesoKg - 20, 1);
+    expect(n.recria!.dias).toBeGreaterThan(l.recria!.dias);
+    expect(Math.abs(n.recria!.pesoKg + n.recria!.gmd * n.recria!.dias - alvo)).toBeLessThan(1);
   });
   it('mortes no desembarque baixam as cabeças sem sobrar nem faltar', () => {
     expect(repartir([50, 50, 50], 148)).toEqual([50, 49, 49]);

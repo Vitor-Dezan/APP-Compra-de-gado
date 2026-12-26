@@ -12,8 +12,13 @@ import type {
 } from './tipos';
 
 export interface ErroValidacao {
+  /** `data-campo` do campo na tela, para o botão "Ir para o campo" */
   campo?: string;
   mensagem: string;
+  /** aba da negociação onde o campo está */
+  aba?: string;
+  /** outra tela onde se resolve */
+  rota?: string;
 }
 
 // ---------------------------------------------------------------- mapa de pesagem

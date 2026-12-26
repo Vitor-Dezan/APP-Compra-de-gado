@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { BancoLocal } from './banco-local';
 import { criarFornecedor } from './cadastros';
-import { aplicarMultbovinos, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda } from './venda';
+import { aplicarMultbovinos, criarLote, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
 import { contratosAbertos, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
 
@@ -25,8 +25,15 @@ describe('gravação da venda', () => {
     await salvarVenda(db, u, 'travas', { ...trava, posicaoId: 'op-z-Macho-NE-3' });
     await expect(escolherApartes(db, u, compra, 2)).rejects.toThrow('trava');
     await escolherApartes(db, u, compra, 4);
-    await salvarVenda(db, u, 'posicoes', { id: 'op-z-Macho-NE', origem: 'compra', oportunidadeId: 'z', cabecas: 20, apartes: 4 });
-    await expect(escolherApartes(db, u, compra, 5)).rejects.toThrow('cabeças');
+  });
+  it('lote criado do aparte fica ligado a ele', async () => {
+    const db = novo();
+    await db.travas.add({ id: 't', data: '2027-01-01', mesVencimento: '2027-07', ferramenta: 'ndf', contraparte: 'X', contratos: 2, valorTravado: 350, liquidacoes: [], posicaoId: 'op-z-Macho-NE' });
+    await criarLote(db, u, { ...lote('a', 'ROO-1'), posicaoId: 'op-z-Macho-NE' });
+    expect((await db.travas.get('t'))!.lote).toBe('ROO-1');
+    expect(await db.posicoes.get('op-z-Macho-NE')).toMatchObject({ origem: 'compra', lote: 'ROO-1' });
+    await criarLote(db, u, { ...lote('b', 'ROO-2'), posicaoId: 'op-z-Macho-NE' });
+    expect((await db.posicoes.get('op-z-Macho-NE'))!.lote).toBe('ROO-1 / ROO-2');
   });
   it('fornecedor novo: exige nº BP, não troca o de outro e respeita o cargo', async () => {
     const db = novo();
@@ -76,6 +83,7 @@ describe('gravação da venda', () => {
     const r = await aplicarMultbovinos(db, u, [m('ROO-1'), m('ROO-9')]);
     expect(r.atualizados).toEqual(['ROO-1*']);
     expect(r.novos.map((x) => x.nome)).toEqual(['ROO-9']);
+    expect((await db.lotesMultbovinos.toArray()).map((x) => x.nome)).toEqual(['ROO-1', 'ROO-9']);
     expect(await db.lotes.get('a')).toMatchObject({ dataSisbov: '2027-01-05', cabecas: 100, multbovinos: { cabecas: 98 } });
   });
 });

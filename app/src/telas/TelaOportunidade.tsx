@@ -13,7 +13,7 @@ import {
 import { abrirNegociacao, negociacaoDaOportunidade } from '../dados/negociacoes';
 import { itensAjustados, podePesar } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
-import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
+import { validarLinhasContraPesagem, type ErroValidacao } from '../dominio/compra/validacoes';
 import { previstoXPesado } from '../dominio/compra/pesagem';
 import { acharFornecedor, oportunidadeDaCotacao, previstoXRealizado } from '../dominio/compra/cotacao';
 import { tipoComissao } from '../dominio/compra/calculos';
@@ -28,6 +28,8 @@ import {
 import { BuscarCalculo, NovoFornecedor } from './BuscarCalculo';
 import { CampoNumero } from '../ui/CampoNumero';
 import { useCadastros } from '../ui/cadastros';
+import { ListaErros, useCampoRecebido } from '../ui/ListaErros';
+import { abrirTecladoNumerico } from '../ui/teclado';
 import { brl, dataBR, dataHoraBR, num, pct, tamanhoArquivo } from '../ui/formato';
 
 const QUALIDADES: QualidadeAnimal[] = ['Excelente', 'Boa', 'Regular', 'Ruim'];
@@ -36,7 +38,6 @@ function rascunho(): Oportunidade {
   return {
     id: '',
     numero: 0,
-    controle: '',
     fornecedorBP: '',
     fazendaId: 'Verde',
     responsavelTecnicoId: '',
@@ -71,8 +72,9 @@ export default function TelaOportunidade() {
   const [op, setOp] = useState<Oportunidade | null>(nova ? rascunho() : null);
   const [alterado, setAlterado] = useState(false);
   const aberta = useRef<Oportunidade | undefined>(undefined);
-  const [erros, setErros] = useState<string[]>([]);
+  const [erros, setErros] = useState<ErroValidacao[]>([]);
   const [aviso, setAviso] = useState('');
+  useCampoRecebido();
 
   // aviso trazido de outra tela (ex.: "Pesagem concluída" ao voltar do mapa)
   const avisoRecebido = (useLocation().state as { aviso?: string } | null)?.aviso ?? '';
@@ -143,7 +145,7 @@ export default function TelaOportunidade() {
       if (ok && alvo.status === 'pesagem_concluida') alvo.status = 'linhas_ajustadas';
       if (!ok && alvo.status === 'linhas_ajustadas') alvo.status = 'pesagem_concluida';
     }
-    const e = validarOportunidade(alvo).map((x) => x.mensagem);
+    const e = validarOportunidade(alvo);
     setErros(e);
     if (e.length) return;
     if (nova) {
@@ -177,12 +179,16 @@ export default function TelaOportunidade() {
       return;
     }
     if (negociacao?.aprovadaEm) {
-      setErros(['A negociação já foi aprovada. Para mudar "Compra Negociada", o Gestor precisa reabrir a negociação.']);
+      setErros([{ mensagem: 'A negociação já foi finalizada. Para mudar "Compra Negociada", o Gestor precisa reabrir a negociação.' }]);
+      return;
+    }
+    if (negociacao && (await banco.gtas.where('negociacaoId').equals(negociacao.id).count())) {
+      setErros([{ mensagem: 'Já há GTA lançada nesta negociação. Exclua a GTA antes de mudar "Compra Negociada".', rota: `/oportunidades/${op!.id}/negociacao`, aba: 'GTAs' }]);
       return;
     }
     if (valor === false) {
       if (!op!.motivoReprovacao?.trim()) {
-        setErros(['Informe o motivo de a compra não ter sido negociada.']);
+        setErros([{ campo: 'motivoReprovacao', mensagem: 'Informe o motivo de a compra não ter sido negociada.' }]);
         return;
       }
       await salvar({ compraNegociada: false, status: 'nao_negociada' });
@@ -209,6 +215,19 @@ export default function TelaOportunidade() {
   const ind = v.indicadores;
   const tipoCom = tipoComissao(op);
   const travado = !podeEditar || op.compraNegociada === true;
+  // a primeira linha é só o começo do cálculo: as eras entram e mudam até a negociação ser finalizada
+  const itensTravados = !podeEditar || !!negociacao?.aprovadaEm || op.compraNegociada === false;
+  function novaEra() {
+    const ultima = op!.itens.at(-1);
+    const usadas = op!.itens.map((i) => i.categoriaGTA);
+    const sexo = ultima?.categoriaGTA.charAt(0) ?? 'M';
+    // a era seguinte à última linha; se já usou todas dali para cima, a primeira livre
+    const daLinha = cad.categorias.findIndex((c) => c.codigo === ultima?.categoriaGTA);
+    const livres = cad.categorias.filter((c) => c.sexo === sexo && !usadas.includes(c.codigo));
+    const cat = livres.find((c) => cad.categorias.indexOf(c) > daLinha) ?? livres[0] ?? cad.categorias.find((c) => !usadas.includes(c.codigo));
+    // mesma raça, RC e preço da linha de cima; falta só a quantidade e o peso
+    mudar({ itens: [...op!.itens, { ...ultima, ...novoItem(ultima?.rc ?? 0.5), raca: ultima?.raca ?? 'NE', categoriaGTA: cat?.codigo ?? 'M13-24', castrado: undefined, carga: undefined, pesoMedioEstimadoKg: undefined }] });
+  }
   const aprovacaoOk = aprovacaoGestorValida(op, v);
   const errosLinhas = pesados > 0 ? validarLinhasContraPesagem(op.itens, animais).map((e) => e.mensagem) : [];
   const somaLinhas = op.itens.reduce((s, i) => s + (i.quantidade || 0), 0);
@@ -232,13 +251,13 @@ export default function TelaOportunidade() {
           </div>
           <div className="botoes">
             {!nova && (pesados > 0 || podePesar(op)) && (
-              <Link className="btn-sec" to={`/oportunidades/${op.id}/pesagem`}>
+              <Link className="btn-sec" to={`/oportunidades/${op.id}/pesagem`} onClick={abrirTecladoNumerico}>
                 Mapa de pesagem{pesados > 0 ? ` (${pesados})` : ''}
               </Link>
             )}
             {negociacao && (
               <Link className="btn-sec" to={`/oportunidades/${op.id}/negociacao`}>
-                Negociação{negociacao.aprovadaEm ? ' (aprovada)' : ''} ›
+                Negociação{negociacao.aprovadaEm ? ' (finalizada)' : ''} ›
               </Link>
             )}
             {podeEditar && (
@@ -248,14 +267,10 @@ export default function TelaOportunidade() {
             )}
           </div>
         </div>
-        {erros.length > 0 && (
-          <ul className="erros" role="alert">
-            {erros.map((e) => <li key={e}>{e}</li>)}
-          </ul>
-        )}
+        <ListaErros erros={erros} />
         {aviso && <p className="ok" role="status">{aviso}</p>}
         {op.compraNegociada === true && (
-          <p className="info">Compra negociada: os itens ficam travados. Para alterar, volte "Compra Negociada" para "Em aberto".</p>
+          <p className="info">{negociacao?.aprovadaEm ? 'Negociação finalizada: os itens ficam travados.' : 'Compra negociada: fornecedor e fazenda ficam travados. As eras e quantidades ainda podem mudar até finalizar a negociação.'}</p>
         )}
 
         {nova && op.cotacaoId && cotacao && (
@@ -263,11 +278,7 @@ export default function TelaOportunidade() {
         )}
 
         <fieldset disabled={!podeEditar} className="grade-campos">
-          <label className="largo">
-            Controle
-            <input value={op.controle} onChange={(e) => mudar({ controle: e.target.value })} placeholder="Identificação da oportunidade" />
-          </label>
-          <label>
+          <label data-campo="fornecedorBP">
             Fornecedor
             <select value={op.fornecedorBP} onChange={(e) => mudar({ fornecedorBP: e.target.value })} disabled={travado}>
               <option value="">Escolha…</option>
@@ -288,7 +299,7 @@ export default function TelaOportunidade() {
               {cad.corretores.map((p) => <option key={p.numeroBP} value={p.numeroBP}>{p.numeroBP} – {p.nome}</option>)}
             </select>
           </label>
-          <label>
+          <label data-campo="transportadorBP">
             Transportador
             <select value={op.transportadorBP ?? ''} onChange={(e) => mudar({ transportadorBP: e.target.value || undefined })}>
               <option value="">—</option>
@@ -302,14 +313,14 @@ export default function TelaOportunidade() {
               {cad.responsaveis.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
             </select>
           </label>
-          <label>
+          <label data-campo="condicaoPagamento">
             Condição de pagamento
             <select value={op.condicaoPagamento ?? ''} onChange={(e) => mudar({ condicaoPagamento: e.target.value || undefined })}>
               <option value="">—</option>
               {cad.condicoes.map((c) => <option key={c.codigo} value={c.codigo}>{c.descricao}</option>)}
             </select>
           </label>
-          <label>
+          <label data-campo="formaPagamento">
             Forma de pagamento
             <select value={op.formaPagamento ?? ''} onChange={(e) => mudar({ formaPagamento: e.target.value || undefined })}>
               <option value="">—</option>
@@ -330,7 +341,7 @@ export default function TelaOportunidade() {
         <h3>Custos e cotação</h3>
         <p className="sub">Comissão, frete e SENAR entram no custo total real. A B3 e a distância alimentam o valor máximo da calculadora.</p>
         <fieldset disabled={!podeEditar} className="grade-campos">
-          <div className="campo-comissao">
+          <div className="campo-comissao" data-campo="comissao">
             <label>
               Comissão
               <select value={tipoCom} onChange={(e) => {
@@ -360,7 +371,7 @@ export default function TelaOportunidade() {
               <small className="dica">Total calculado: {brl(ind.comissaoTotal)} ({brl(ind.comissaoPorCabeca)}/cab)</small>
             )}
           </div>
-          <label>
+          <label data-campo="freteTotal">
             Frete total (R$)
             <CampoNumero valor={op.freteTotal} aoMudar={(n) => mudar({ freteTotal: n })} placeholder="0,00" />
           </label>
@@ -368,7 +379,7 @@ export default function TelaOportunidade() {
             Outros custos (R$)
             <CampoNumero valor={op.outrosCustos} aoMudar={(n) => mudar({ outrosCustos: n })} placeholder="0,00" />
           </label>
-          <label>
+          <label data-campo="precoB3">
             Preço da @ na B3 (R$)
             <CampoNumero valor={op.precoB3} aoMudar={(n) => mudar({ precoB3: n })} placeholder="Vencimento do mês de abate" />
           </label>
@@ -392,14 +403,10 @@ export default function TelaOportunidade() {
 
       {cotacao && <PainelPrevistoRealizado op={op} cotacao={cotacao} animais={animais} nova={nova} />}
 
-      <section className="painel">
+      <section className="painel" data-campo="itens">
         <div className="titulo-acoes">
           <h3>Itens</h3>
-          {podeEditar && !travado && (
-            <button className="btn-sec" onClick={() => mudar({ itens: [...op.itens, novoItem(op.itens.at(-1)?.rc ?? 0.5)] })}>
-              + Linha
-            </button>
-          )}
+          {!itensTravados && <button className="btn-sec" onClick={novaEra}>+ Era</button>}
         </div>
         <p className="sub">
           {pesados
@@ -414,12 +421,12 @@ export default function TelaOportunidade() {
               {errosLinhas.length ? '' : ' · as linhas conferem com a pesagem.'}
             </span>
             {errosLinhas.length > 0 && <ul>{errosLinhas.map((e) => <li key={e}>{e}</li>)}</ul>}
-            {!travado && (
+            {!itensTravados && (
               <button className="btn-sec" onClick={() => mudar({ itens: itensAjustados(op, animais) })}>
                 Ajustar linhas pela pesagem
               </button>
             )}
-            {!travado && errosLinhas.length > 0 && (
+            {!itensTravados && errosLinhas.length > 0 && (
               <small className="dica">Uma linha por categoria e carga, com a quantidade pesada. Raça, RC e R$/@ vêm das linhas atuais.</small>
             )}
           </div>
@@ -441,39 +448,39 @@ export default function TelaOportunidade() {
                 return (
                   <tr key={it.id} className={l.cotacao.acimaDoMaximo ? 'acima' : ''}>
                     <td>
-                      <select value={it.categoriaGTA} disabled={travado} onChange={(e) => mudarItem(k, { categoriaGTA: e.target.value, castrado: undefined })}>
+                      <select value={it.categoriaGTA} disabled={itensTravados} onChange={(e) => mudarItem(k, { categoriaGTA: e.target.value, castrado: undefined })}>
                         {cad.categorias.map((c) => <option key={c.codigo} value={c.codigo}>{c.descricao}</option>)}
                       </select>
                       {cat?.sexo === 'M' && (
                         <label className="check mini">
-                          <input type="checkbox" checked={!!it.castrado} disabled={travado} onChange={(e) => mudarItem(k, { castrado: e.target.checked || undefined })} />
+                          <input type="checkbox" checked={!!it.castrado} disabled={itensTravados} onChange={(e) => mudarItem(k, { castrado: e.target.checked || undefined })} />
                           castrado
                         </label>
                       )}
                     </td>
                     <td>
-                      <select value={it.raca} disabled={travado} onChange={(e) => mudarItem(k, { raca: e.target.value })}>
+                      <select value={it.raca} disabled={itensTravados} onChange={(e) => mudarItem(k, { raca: e.target.value })}>
                         {cad.racas.map((r) => <option key={r.codigo} value={r.codigo}>{r.descricao}</option>)}
                       </select>
                     </td>
                     <td>
-                      <select value={it.qualidade ?? ''} disabled={travado} onChange={(e) => mudarItem(k, { qualidade: (e.target.value || undefined) as QualidadeAnimal | undefined })}>
+                      <select value={it.qualidade ?? ''} disabled={itensTravados} onChange={(e) => mudarItem(k, { qualidade: (e.target.value || undefined) as QualidadeAnimal | undefined })}>
                         <option value="">—</option>
                         {QUALIDADES.map((q) => <option key={q}>{q}</option>)}
                       </select>
                     </td>
-                    <td><CampoNumero rotulo="Quantidade" inteiro valor={it.quantidade} aoMudar={(n) => mudarItem(k, { quantidade: n ?? 0 })} somenteLeitura={travado} className="curto" /></td>
-                    <td><CampoNumero rotulo="Carga" inteiro valor={it.carga} aoMudar={(n) => mudarItem(k, { carga: n })} somenteLeitura={travado} className="curto" /></td>
-                    <td><CampoNumero rotulo="RC" valor={it.rc} escala={100} casas={1} aoMudar={(n) => mudarItem(k, { rc: n ?? 0 })} somenteLeitura={travado} className="curto" /></td>
+                    <td data-campo={`itens.${k}.quantidade`}><CampoNumero rotulo="Quantidade" inteiro valor={it.quantidade} aoMudar={(n) => mudarItem(k, { quantidade: n ?? 0 })} somenteLeitura={itensTravados} className="curto" /></td>
+                    <td><CampoNumero rotulo="Carga" inteiro valor={it.carga} aoMudar={(n) => mudarItem(k, { carga: n })} somenteLeitura={itensTravados} className="curto" /></td>
+                    <td data-campo={`itens.${k}.rc`}><CampoNumero rotulo="RC" valor={it.rc} escala={100} casas={1} aoMudar={(n) => mudarItem(k, { rc: n ?? 0 })} somenteLeitura={itensTravados} className="curto" /></td>
                     <td>
                       {l.calculo.pesado ? (
                         <span className="calc">{num(l.calculo.pesoMedioKg)}</span>
                       ) : (
-                        <CampoNumero rotulo="Peso médio estimado" valor={it.pesoMedioEstimadoKg} aoMudar={(n) => mudarItem(k, { pesoMedioEstimadoKg: n })} somenteLeitura={travado} />
+                        <CampoNumero rotulo="Peso médio estimado" valor={it.pesoMedioEstimadoKg} aoMudar={(n) => mudarItem(k, { pesoMedioEstimadoKg: n })} somenteLeitura={itensTravados} />
                       )}
                     </td>
-                    <td><CampoNumero rotulo="R$/@ B3" valor={it.valorArrobaReferencia} aoMudar={(n) => mudarItem(k, { valorArrobaReferencia: n })} somenteLeitura={travado} /></td>
-                    <td><CampoNumero rotulo="R$/@ negociado" valor={it.valorArrobaNegociado} aoMudar={(n) => mudarItem(k, { valorArrobaNegociado: n })} somenteLeitura={travado} className="forte" /></td>
+                    <td><CampoNumero rotulo="R$/@ B3" valor={it.valorArrobaReferencia} aoMudar={(n) => mudarItem(k, { valorArrobaReferencia: n })} somenteLeitura={itensTravados} /></td>
+                    <td data-campo={`itens.${k}.valorArrobaNegociado`}><CampoNumero rotulo="R$/@ negociado" valor={it.valorArrobaNegociado} aoMudar={(n) => mudarItem(k, { valorArrobaNegociado: n })} somenteLeitura={itensTravados} className="forte" /></td>
                     <td className="n calc">{num(l.calculo.arrobas)}</td>
                     <td className="n calc">{brl(l.calculo.valor)}</td>
                     <td className="n calc">{brl(l.calculo.senar)}</td>
@@ -487,7 +494,7 @@ export default function TelaOportunidade() {
                       {l.cotacao.resultado && <small>meta {pct(l.cotacao.resultado.margem)}</small>}
                     </td>
                     <td>
-                      {!travado && op.itens.length > 1 && (
+                      {!itensTravados && op.itens.length > 1 && (
                         <button className="btn-icone" aria-label={`Remover linha ${k + 1}`} onClick={() => mudar({ itens: op.itens.filter((_, j) => j !== k) })}>×</button>
                       )}
                     </td>
@@ -498,7 +505,7 @@ export default function TelaOportunidade() {
           </table>
         </div>
         {v.acimaDoMaximo && (
-          <div className={'alerta ' + (aprovacaoOk ? 'ok' : '')}>
+          <div className={'alerta ' + (aprovacaoOk ? 'ok' : '')} data-campo="aprovacaoGestor">
             {aprovacaoOk ? (
               <>Valor acima do máximo da calculadora aprovado pelo Gestor em {dataHoraBR(op.aprovacaoGestor?.em)}.</>
             ) : (
@@ -511,7 +518,7 @@ export default function TelaOportunidade() {
         )}
       </section>
 
-      <section className="painel">
+      <section className="painel" data-campo="compraNegociada">
         <h3>Compra Negociada</h3>
         <div className="segmentado" role="radiogroup" aria-label="Compra Negociada">
           {([[null, 'Em aberto'], [true, 'Sim'], [false, 'Não']] as const).map(([val, rot]) => (
@@ -529,7 +536,7 @@ export default function TelaOportunidade() {
         </div>
         {nova && <p className="sub">Crie a oportunidade antes de marcar a negociação.</p>}
         {op.compraNegociada !== true && (
-          <label>
+          <label data-campo="motivoReprovacao">
             Motivo de não ter negociado
             <input value={op.motivoReprovacao ?? ''} disabled={!podeEditar} onChange={(e) => mudar({ motivoReprovacao: e.target.value || undefined })} placeholder="Preencha só se a compra não foi negociada" />
           </label>

@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { aprovarNegociacao, negociacaoDaOportunidade, reabrirNegociacao, salvarNegociacao } from '../dados/negociacoes';
 import { abrirAnexo, ANEXOS_ACEITOS, anexarArquivo } from '../dados/oportunidades';
 import { podeFazer, useUsuario } from '../dados/sessao';
-import { bloqueiosAprovacao, parcelasDaNegociacao, resumoNegociacao, situacaoNegociacao } from '../dominio/compra/negociacao';
+import { conferirNegociacao, parcelasDaNegociacao, resumoNegociacao, situacaoNegociacao } from '../dominio/compra/negociacao';
+import { cabecasDaGTA } from '../dominio/compra/gta';
 import { tipoComissao } from '../dominio/compra/calculos';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { DadosBancarios, Desembarque, GTA, Negociacao, ParceiroBP } from '../dominio/compra/tipos';
@@ -17,6 +18,8 @@ import { dataLocal } from '../dominio/compra/datas';
 import { AbaAparte } from './negociacao/AbaAparte';
 import { AbaCarretas } from './negociacao/AbaCarretas';
 import { useCadastros } from '../ui/cadastros';
+import { ListaErros, useCampoRecebido, type Destino } from '../ui/ListaErros';
+import type { ErroValidacao } from '../dominio/compra/validacoes';
 import { brl, dataBR, dataHoraBR, num, tamanhoArquivo } from '../ui/formato';
 
 const ABAS = ['Geral', 'Transportadora', 'Dados financeiros', 'Comissionado', 'Aparte e venda', 'GTAs', 'Resumo', 'Anexos'] as const;
@@ -29,6 +32,7 @@ const ROTULO_COMISSAO ={ total: 'valor total', cabeca: 'R$ por cabeça', arroba:
 
 export default function TelaNegociacao() {
   const { id = '' } = useParams();
+  const navegar = useNavigate();
   const u = useUsuario();
   const cad = useCadastros();
   const op = useLiveQuery(async () => (await banco.oportunidades.get(id)) ?? null, [id]);
@@ -48,9 +52,10 @@ export default function TelaNegociacao() {
   const [alterado, setAlterado] = useState(false);
   const aberta = useRef<Negociacao | undefined>(undefined);
   // aviso e aba trazidos da tela da GTA
-  const recebido = useLocation().state as { aviso?: string; aba?: Aba } | null;
-  const [aba, setAba] = useState<Aba>(recebido?.aba ?? 'Geral');
-  const [erros, setErros] = useState<string[]>([]);
+  const recebido = useLocation().state as Destino | null;
+  useCampoRecebido();
+  const [aba, setAba] = useState<Aba>((recebido?.aba as Aba) ?? 'Geral');
+  const [erros, setErros] = useState<ErroValidacao[]>([]);
   const [aviso, setAviso] = useState(recebido?.aviso ?? '');
 
   useEffect(() => {
@@ -88,7 +93,8 @@ export default function TelaNegociacao() {
   const ehGestor = u.perfis.includes('gestor');
   const fornecedor = cad.parceiros.find((p) => p.numeroBP === op.fornecedorBP);
   const corretor = cad.parceiros.find((p) => p.numeroBP === op.corretorBP);
-  const bloqueios = bloqueiosAprovacao({ ...neg, parcelas }, op, v, condicao).filter((b) => !b.startsWith('A negociação já'));
+  const etapas = conferirNegociacao({ ...neg, parcelas }, op, v, condicao, animais);
+  const bloqueios = etapas.flatMap((e) => e.faltam);
 
   function mudar(p: Partial<Negociacao>) {
     setNeg({ ...neg!, ...p });
@@ -100,40 +106,45 @@ export default function TelaNegociacao() {
   /** devolve false (e mostra o erro) se as carretas passam do negociado */
   function carretasOk() {
     const e = validarCarretas(op!.itens, neg!.carretas ?? [], descCat);
-    setErros(e);
+    setErros(e.map((mensagem) => ({ mensagem, aba: 'Transportadora', campo: 'carretas' })));
     return !e.length;
   }
 
   async function salvar() {
-    if (!carretasOk()) return;
+    if (!carretasOk()) return false;
     const s = await salvarNegociacao(banco, u, { ...neg!, parcelas }, aberta.current);
     aberta.current = s;
     setNeg(s);
     setAlterado(false);
     setAviso('Salvo.');
+    return true;
   }
+  /** indo resolver em outra tela: guarda antes o que já foi preenchido aqui */
+  const antesDeSair = async () => !alterado || salvar();
 
   async function aprovar() {
     if (bloqueios.length) {
       setErros(bloqueios);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (!carretasOk()) return;
     const s = await aprovarNegociacao(banco, u, { ...neg!, parcelas }, op!);
     setNeg(s);
     setAlterado(false);
-    setAviso('Negociação aprovada. Próximo passo: GTA de compra (aba GTAs).');
+    setAviso('Negociação finalizada. ' + (gtas.length ? 'Próximo passo: pedido SAP e fechamento.' : 'As GTAs podem ser lançadas quando chegarem, na aba GTAs.'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function reabrir() {
-    if (!confirm('Reabrir a negociação? Ela volta para "Em negociação" e a oportunidade para "Compra Negociada".')) return;
+    if (!confirm('Reabrir a negociação? Ela volta para "Em negociação" e as linhas da oportunidade podem mudar de novo.')) return;
     try {
       const s = await reabrirNegociacao(banco, u, neg!, op!);
       setNeg(s);
       setAlterado(false);
       setAviso('Negociação reaberta.');
     } catch (e) {
-      setErros([(e as Error).message]);
+      setErros([{ mensagem: (e as Error).message }]);
     }
   }
 
@@ -158,23 +169,22 @@ export default function TelaNegociacao() {
             <p className="sub">
               <span className={'chip ' + (aprovada ? 'st-negociacao_aprovada' : 'st-em_pesagem')}>{situacaoNegociacao(neg)}</span>
               {' '}· oportunidade nº {op.numero} · {cad.nomeBP(op.fornecedorBP)}
-              {op.controle && <> · {op.controle}</>}
-              {aprovada && <> · aprovada em {dataHoraBR(neg.aprovadaEm)}</>}
+              {aprovada && <> · finalizada em {dataHoraBR(neg.aprovadaEm)}</>}
             </p>
           </div>
           <div className="botoes">
             {(podeNegociar || podeFinanceiro) && (
               <button className="btn-sec" onClick={salvar} disabled={!alterado}>Salvar</button>
             )}
-            {podeNegociar && <button className="btn" onClick={aprovar}>Aprovar negociação</button>}
+            {podeNegociar && aba !== 'Resumo' && <button className="btn" onClick={() => setAba('Resumo')}>Conferir e finalizar</button>}
             {aprovada && <Link className="btn" to={`/oportunidades/${op.id}/fechamento`}>Pedido SAP e fechamento ›</Link>}
-            {aprovada && ehGestor && !gtas.length && <button className="btn-sec" onClick={reabrir}>Reabrir</button>}
+            {aprovada && ehGestor && !finalizada && <button className="btn-sec" onClick={reabrir}>Reabrir</button>}
           </div>
         </div>
-        {erros.length > 0 && <ul className="erros" role="alert">{erros.map((e) => <li key={e}>{e}</li>)}</ul>}
+        <ListaErros erros={erros} aoAba={(a) => setAba(a as Aba)} antesDeSair={antesDeSair} />
         {aviso && <p className="ok" role="status">{aviso}</p>}
-        {!aprovada && bloqueios.length > 0 && !erros.length && (
-          <p className="info">Para aprovar falta: {bloqueios.join(' · ')}</p>
+        {!aprovada && !erros.length && aba !== 'Resumo' && (
+          <ListaErros tom="pendencias" titulo="Para finalizar a negociação falta:" erros={bloqueios} aoAba={(a) => setAba(a as Aba)} antesDeSair={antesDeSair} />
         )}
         <p className="sub">
           Status da compra: <span className={'chip st-' + op.status}>{ROTULO_STATUS[op.status]}</span>
@@ -192,6 +202,7 @@ export default function TelaNegociacao() {
       <nav className="abas" role="tablist" aria-label="Abas da negociação">
         {ABAS.map((a) => (
           <button key={a} role="tab" aria-selected={aba === a} className={aba === a ? 'ativa' : ''} onClick={() => setAba(a)}>
+            {!aprovada && (etapas.find((e) => e.aba === a)?.faltam.length ?? 0) > 0 && <i className="ponto-falta" title="Falta preencher" />}
             {a}{a === 'GTAs' && gtas.length ? ` (${gtas.length})` : ''}{a === 'Anexos' && neg.anexos.length ? ` (${neg.anexos.length})` : ''}
           </button>
         ))}
@@ -204,7 +215,7 @@ export default function TelaNegociacao() {
               <Ver rotulo="Quantidade negociada" valor={num(r.quantidade, 0) + ' cab.'} />
               <Ver rotulo="Valor por animal" valor={brl(r.valorPorAnimal)} />
               <Ver rotulo="Valor total da compra" valor={brl(r.valorTotal)} />
-              <label>
+              <label data-campo="dataEmbarque">
                 Data de embarque
                 <input type="date" value={neg.dataEmbarque ?? ''} onChange={(e) => mudar({ dataEmbarque: e.target.value || undefined })} />
               </label>
@@ -255,11 +266,11 @@ export default function TelaNegociacao() {
               <textarea rows={3} value={neg.observacoesTransportadora ?? ''} onChange={(e) => mudar({ observacoesTransportadora: e.target.value || undefined })} />
             </label>
           </fieldset>
-          <AbaCarretas
+          <div data-campo="carretas"><AbaCarretas
             op={op} carretas={neg.carretas ?? []} podeEditar={podeEmbarque} descCat={descCat}
             cabPorCarreta={r.pesoMedioInicialKg ? cabecasPadrao(BASE_PADRAO, r.pesoMedioInicialKg / BASE_PADRAO.geral.kgArroba) : 0}
             aoMudar={(carretas) => mudar({ carretas })}
-          />
+          /></div>
           </>
         )}
 
@@ -271,7 +282,7 @@ export default function TelaNegociacao() {
             <div className="grade-campos">
               <Ver rotulo="Condição de pagamento" valor={condicao?.descricao ?? '—'} />
               <Ver rotulo="Forma de pagamento" valor={forma ?? '—'} />
-              <label>
+              <label data-campo="dataPagamento">
                 Data de pagamento
                 <input type="date" value={neg.dataPagamento ?? ''} disabled={!podeFinanceiro} onChange={(e) => mudar({ dataPagamento: e.target.value || undefined })} />
               </label>
@@ -306,7 +317,7 @@ export default function TelaNegociacao() {
                 <Ver rotulo="Valor total da comissão" valor={brl(r.comissaoTotal)} />
                 <Ver rotulo="Comissão por cabeça" valor={brl(r.comissaoPorCabeca)} />
                 <Ver rotulo="Informada como" valor={ROTULO_COMISSAO[tipoComissao(op)]} />
-                <label>
+                <label data-campo="dataPagamentoComissao">
                   Data de pagamento da comissão
                   <input type="date" value={neg.dataPagamentoComissao ?? ''} disabled={!podeFinanceiro} onChange={(e) => mudar({ dataPagamentoComissao: e.target.value || undefined })} />
                 </label>
@@ -325,6 +336,13 @@ export default function TelaNegociacao() {
         )}
 
         {aba === 'GTAs' && (<>
+          <div className="titulo-acoes">
+            <div>
+              <h3>GTAs emitidas</h3>
+              <p className="sub">{num(gtas.reduce((s, g) => s + cabecasDaGTA(g), 0), 0)} de {num(r.quantidade, 0)} animais em GTA. Pode lançar agora ou depois de finalizar a negociação.</p>
+            </div>
+            {podeFazer(u, 'financeiro') && !finalizada && <Link className="btn" to={`/oportunidades/${op.id}/gta/nova`} onClick={(e) => { if (alterado) { e.preventDefault(); void salvar().then((ok) => ok && navegar(`/oportunidades/${op.id}/gta/nova`)); } }}>+ Adicionar GTA</Link>}
+          </div>
           <div className="tabela-rolagem">
             <table>
               <thead>
@@ -351,10 +369,7 @@ export default function TelaNegociacao() {
               </tbody>
             </table>
           </div>
-          {aprovada && podeFazer(u, 'financeiro') && !finalizada && (
-            <div className="acoes-rodape"><Link className="btn" to={`/oportunidades/${op.id}/gta/nova`}>+ Nova GTA</Link></div>
-          )}
-          {!aprovada && <p className="info">Aprove a negociação para lançar a GTA.</p>}
+          {!podeFazer(u, 'financeiro') && !finalizada && <p className="info">Quem lança a GTA é o perfil Financeiro/administrativo ou o Gestor.</p>}
           </>
         )}
 
@@ -394,6 +409,18 @@ export default function TelaNegociacao() {
               <li><span>Média Valor Negociado</span><b>{brl(r.precoArroba)}/@</b></li>
               <li className="total"><span>Valor Total da Arroba</span><b>{brl(r.valorTotalArroba)}/@</b></li>
             </ul>
+            <h3>{aprovada ? 'Negociação finalizada' : 'Finalizar a negociação'}</h3>
+            <ul className="conferencia-abas">
+              {etapas.map((e) => (
+                <li key={e.aba} className={e.faltam.length ? 'falta' : 'certo'}>
+                  <strong>{e.aba}</strong>
+                  {e.faltam.length ? <ListaErros tom="pendencias" erros={e.faltam} aoAba={(a) => setAba(a as Aba)} antesDeSair={antesDeSair} /> : <span>{e.aba === 'Comissionado' && !op.corretorBP ? 'Sem corretor' : 'Preenchida'}</span>}
+                </li>
+              ))}
+              <li className="certo"><strong>GTAs</strong><span>{gtas.length ? `${gtas.length} lançada${gtas.length > 1 ? 's' : ''}` : 'Pode lançar depois'}</span></li>
+            </ul>
+            {podeNegociar && <div className="acoes-rodape"><button className="btn grande" onClick={aprovar}>Finalizar negociação</button></div>}
+            {aprovada && <p className="ok">Finalizada em {dataHoraBR(neg.aprovadaEm)}.</p>}
           </>
         )}
 

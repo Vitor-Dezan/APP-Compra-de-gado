@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONDICOES_EXEMPLO, oportunidade1044 } from '../../dados/semente';
 import { lerPlanilhaBP, lerPlanilhaCondicoes } from './importar-cadastros';
 import { bloqueiosAprovacao, parcelasDaNegociacao, resumoNegociacao } from './negociacao';
+import { quantidadePorCategoria } from './pesagem';
 import type { Negociacao } from './tipos';
 import { visaoOportunidade } from './visao-oportunidade';
 
@@ -57,26 +58,41 @@ describe('parcelas pela condição do SAP', () => {
   });
 });
 
-describe('aprovação da negociação', () => {
+describe('finalizar a negociação', () => {
   // a 1044 pagou acima do máximo da calculadora: com a aprovação do Gestor
   const op = {
-    ...oportunidade1044(), compraNegociada: true, status: 'compra_negociada' as const,
+    ...oportunidade1044(), compraNegociada: true, status: 'compra_negociada' as const, formaPagamento: '2', transportadorBP: '900', precoB3: 345.5,
     aprovacaoGestor: { em: '', por: 'g', valores: { 'ex-1': 476.36, 'ex-2': 476.36, 'ex-3': 476.36 } },
   };
   const cond = CONDICOES_EXEMPLO[1];
-  it('pede a data de embarque', () => {
-    const b = bloqueiosAprovacao(neg(), op, visaoOportunidade(op), cond);
-    expect(b).toEqual(['Informe a data de embarque (aba Geral).']);
-    expect(bloqueiosAprovacao(neg({ dataEmbarque: '2027-01-10' }), op, visaoOportunidade(op), cond)).toEqual([]);
+  const completa = {
+    dataEmbarque: '2027-01-10', dataPagamento: '2027-02-10', dataPagamentoComissao: '2027-02-10',
+    carretas: [{ id: 'c', linhas: Object.entries(quantidadePorCategoria(op.itens)).map(([categoriaGTA, quantidade]) => ({ categoriaGTA, quantidade })) }] as unknown as Negociacao['carretas'],
+  };
+  it('todas as abas preenchidas liberam, sem precisar de GTA', () => {
+    expect(bloqueiosAprovacao(neg(completa), op, visaoOportunidade(op), cond)).toEqual([]);
+    expect(bloqueiosAprovacao(neg({ ...completa, dataEmbarque: undefined }), op, visaoOportunidade(op), cond))
+      .toEqual([{ campo: 'dataEmbarque', aba: 'Geral', mensagem: 'Informe a data de embarque.' }]);
+  });
+  it('diz em qual aba ou tela está cada pendência', () => {
+    const op2 = { ...op, transportadorBP: undefined };
+    const b = bloqueiosAprovacao(neg({ dataEmbarque: '2027-01-10' }), op2, visaoOportunidade(op2), cond);
+    expect(b.map((x) => x.campo)).toEqual(['transportadorBP', 'carretas', 'dataPagamento', 'dataPagamentoComissao']);
+    expect(b[0].rota).toBe('/oportunidades/' + op.id);
+    expect(b[1].aba).toBe('Transportadora');
+  });
+  it('as linhas mudaram depois da pesagem: não finaliza até a soma bater', () => {
+    const animais = [{ id: 'a', mapaId: 'm', idUsual: '1', categoriaGTA: 'M13-24', pesoVivoKg: 330, carga: 1, pesadoEm: '', pesadoPor: 'u' }];
+    expect(bloqueiosAprovacao(neg(completa), op, visaoOportunidade(op, animais), cond, animais).some((x) => x.campo === 'itens')).toBe(true);
   });
   it('sem "Compra Negociada = Sim", sem condição ou acima do máximo sem Gestor, bloqueia', () => {
     const op2 = { ...op, compraNegociada: null, itens: op.itens.map((i, k) => (k ? i : { ...i, valorArrobaNegociado: 9999 })) };
-    const b = bloqueiosAprovacao(neg({ dataEmbarque: '2027-01-10' }), op2, visaoOportunidade(op2), undefined);
+    const b = bloqueiosAprovacao(neg(completa), op2, visaoOportunidade(op2), undefined);
     expect(b).toHaveLength(3);
   });
   it('já aprovada não aprova de novo', () => {
-    expect(bloqueiosAprovacao(neg({ dataEmbarque: '2027-01-10', aprovadaEm: 'x' }), op, visaoOportunidade(op), cond)[0])
-      .toBe('A negociação já está aprovada.');
+    expect(bloqueiosAprovacao(neg({ dataEmbarque: '2027-01-10', aprovadaEm: 'x' }), op, visaoOportunidade(op), cond)[0].mensagem)
+      .toBe('A negociação já está finalizada.');
   });
 });
 

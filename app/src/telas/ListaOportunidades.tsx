@@ -49,7 +49,6 @@ export default function ListaOportunidades() {
 
   const colunas: Coluna<Linha>[] = [
     { id: 'numero', titulo: 'Nº', texto: (o) => String(o.numero), numero: true },
-    { id: 'controle', titulo: 'Controle', texto: (o) => o.controle },
     { id: 'fornecedor', titulo: 'Fornecedor', texto: (o) => cad.nomeBP(o.fornecedorBP) },
     { id: 'fazenda', titulo: 'Fazenda', texto: (o) => cad.nomeFazenda(o.fazendaId) },
     { id: 'status', titulo: 'Status', texto: (o) => ROTULO_STATUS[o.status], celula: (o) => <span className={'chip st-' + o.status}>{ROTULO_STATUS[o.status]}</span> },
@@ -75,7 +74,7 @@ export default function ListaOportunidades() {
           colunas={colunas}
           chave={(o) => o.id}
           aoAbrir={(o) => nav('/oportunidades/' + o.id)}
-          buscaPlaceholder="Pesquisa rápida: nº, controle, fornecedor, nº BP"
+          buscaPlaceholder="Pesquisa rápida: nº, fornecedor, nº BP"
           nomeExportacao="oportunidades"
           vazio="Nenhuma oportunidade encontrada."
           filtros={

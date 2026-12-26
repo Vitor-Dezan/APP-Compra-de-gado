@@ -34,7 +34,7 @@ export function exportarMultbovinos(d: DadosCompra, fornecedor: ParceiroBP | und
   if (!op.numeroPedidoSAP) bloqueios.push('Informe o nº do pedido SAP (é o documento da entrada).');
   if (!gtas.length || gtas.some((g) => !desembarques.some((x) => x.gtaId === g.id))) bloqueios.push('Conclua o desembarque de todas as GTAs.');
 
-  const fora = new Set(op.idsNaoRecebidos ?? []);
+  const fora = new Set([...(op.idsNaoRecebidos ?? []), ...desembarques.flatMap((x) => x.idsNaoRecebidos ?? [])]);
   const desconhecidos = [...fora].filter((id) => !pesados.some((a) => a.animal!.idUsual === id));
   if (desconhecidos.length) bloqueios.push(`ID não encontrado na pesagem: ${desconhecidos.join(', ')}.`);
   const totais = totaisDesembarque(gtas, desembarques);
@@ -42,7 +42,7 @@ export function exportarMultbovinos(d: DadosCompra, fornecedor: ParceiroBP | und
     for (const t of totais) {
       const ausentes = t.mortos + t.faltantes;
       const marcados = pesados.filter((a) => a.item.categoriaGTA === t.categoriaGTA && fora.has(a.animal!.idUsual)).length;
-      if (ausentes !== marcados) bloqueios.push(`${desc(t.categoriaGTA)}: ${ausentes} mortos/faltantes no desembarque, ${marcados} IDs marcados como não recebidos.`);
+      if (ausentes !== marcados) bloqueios.push(`${desc(t.categoriaGTA)}: ${ausentes} mortos/faltantes no desembarque, ${marcados} IDs informados. Informe os IDs no desembarque da GTA.`);
       if (t.excedentes) avisos.push(`${desc(t.categoriaGTA)}: ${t.excedentes} excedentes não foram pesados na origem e não estão no arquivo.`);
     }
   }

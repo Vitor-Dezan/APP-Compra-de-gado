@@ -44,7 +44,6 @@ export default function ListaNegociacoes() {
 
   const colunas: Coluna<Linha>[] = [
     { id: 'op', titulo: 'Oportunidade', texto: (l) => String(l.op.numero), numero: true },
-    { id: 'controle', titulo: 'Controle', texto: (l) => l.op.controle },
     { id: 'fornecedor', titulo: 'Fornecedor', texto: (l) => cad.nomeBP(l.op.fornecedorBP) },
     { id: 'fazenda', titulo: 'Fazenda', texto: (l) => cad.nomeFazenda(l.op.fazendaId) },
     { id: 'situacao', titulo: 'Situação', texto: (l) => situacaoNegociacao(l.neg) },
@@ -66,7 +65,7 @@ export default function ListaNegociacoes() {
         chave={(l) => l.neg.id}
         aoAbrir={(l) => nav(`/oportunidades/${l.op.id}/negociacao`)}
         nomeExportacao="negociacoes"
-        buscaPlaceholder="Pesquisa rápida: nº, controle, fornecedor"
+        buscaPlaceholder="Pesquisa rápida: nº, fornecedor"
         vazio="Nenhuma negociação ainda."
       />
     </section>

@@ -5,10 +5,12 @@
  */
 import Dexie, { type Table } from 'dexie';
 import type { Lote, PosicaoGravada, Trava } from '../dominio/venda/plataforma';
+import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type {
   AnimalPesado,
   Desembarque,
   GTA,
+  LocalRecepcao,
   MapaPesagem,
   Negociacao,
   Oportunidade,
@@ -37,6 +39,8 @@ export class BancoLocal extends Dexie {
   /** conteúdo dos anexos (o metadado fica dentro da oportunidade/negociação) */
   arquivos!: Table<{ id: string; blob: Blob }, string>;
   responsaveis!: Table<ResponsavelTecnico, string>;
+  /** baias, currais, pastos e lotes de recepção de cada fazenda */
+  locaisRecepcao!: Table<LocalRecepcao, string>;
   /** sequências locais, ex.: nº da oportunidade */
   contadores!: Table<{ nome: string; valor: number }, string>;
   /** cotações salvas da calculadora (previsto) */
@@ -49,6 +53,8 @@ export class BancoLocal extends Dexie {
   posicoes!: Table<PosicaoGravada & ControleSync, string>;
   travas!: Table<Trava & ControleSync, string>;
   lotes!: Table<Lote & ControleSync, string>;
+  /** último retrato de cada lote finalidade do Multbovinos (id = nome) */
+  lotesMultbovinos!: Table<LoteMultbovinos & { id: string; alteradoEm?: string; alteradoPor?: string } & ControleSync, string>;
 
   constructor(nome = 'compra-gado') {
     super(nome);
@@ -79,6 +85,13 @@ export class BancoLocal extends Dexie {
       posicoes: 'id, sincronizado',
       travas: 'id, sincronizado',
       lotes: 'id, sincronizado',
+    });
+    this.version(6).stores({
+      locaisRecepcao: 'id, fazendaId',
+      lotesMultbovinos: 'id, sincronizado',
+    }).upgrade(async (tx) => {
+      // a versão antiga pulava estas coleções ao baixar: recomeça a leitura da nuvem
+      await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
     });
   }
 }
