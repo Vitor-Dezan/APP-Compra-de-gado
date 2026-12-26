@@ -40,6 +40,10 @@ export class BancoLocal extends Dexie {
   contadores!: Table<{ nome: string; valor: number }, string>;
   /** cotações salvas da calculadora (previsto) */
   cotacoes!: Table<Cotacao & ControleSync, string>;
+  /** última versão conhecida da nuvem de cada registro ("colecao|id") */
+  versoes!: Table<{ chave: string; rev: number; base: Record<string, unknown> }, string>;
+  /** excluídos aqui, a avisar à nuvem */
+  exclusoes!: Table<{ chave: string; colecao: string; id: string }, string>;
 
   constructor(nome = 'compra-gado') {
     super(nome);
@@ -61,6 +65,10 @@ export class BancoLocal extends Dexie {
     });
     this.version(3).stores({
       cotacoes: 'id, oportunidadeId, criadoEm, sincronizado',
+    });
+    this.version(4).stores({
+      versoes: 'chave',
+      exclusoes: 'chave',
     });
   }
 }

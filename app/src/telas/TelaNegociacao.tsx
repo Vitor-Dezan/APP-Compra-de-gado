@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { aprovarNegociacao, negociacaoDaOportunidade, reabrirNegociacao, salvarNegociacao } from '../dados/negociacoes';
@@ -45,6 +45,7 @@ export default function TelaNegociacao() {
 
   const [neg, setNeg] = useState<Negociacao | null>(null);
   const [alterado, setAlterado] = useState(false);
+  const aberta = useRef<Negociacao | undefined>(undefined);
   // aviso e aba trazidos da tela da GTA
   const recebido = useLocation().state as { aviso?: string; aba?: Aba } | null;
   const [aba, setAba] = useState<Aba>(recebido?.aba ?? 'Geral');
@@ -52,7 +53,10 @@ export default function TelaNegociacao() {
   const [aviso, setAviso] = useState(recebido?.aviso ?? '');
 
   useEffect(() => {
-    if (salva && !alterado) setNeg(salva);
+    if (salva && !alterado) {
+      setNeg(salva);
+      aberta.current = salva;
+    }
   }, [salva, alterado]);
 
   const v = useMemo(() => (op && animais ? visaoOportunidade(op, animais) : null), [op, animais]);
@@ -101,7 +105,8 @@ export default function TelaNegociacao() {
 
   async function salvar() {
     if (!carretasOk()) return;
-    const s = await salvarNegociacao(banco, u, { ...neg!, parcelas });
+    const s = await salvarNegociacao(banco, u, { ...neg!, parcelas }, aberta.current);
+    aberta.current = s;
     setNeg(s);
     setAlterado(false);
     setAviso('Salvo.');

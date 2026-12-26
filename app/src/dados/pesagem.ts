@@ -45,7 +45,8 @@ export async function animaisDaOportunidade(db: BancoLocal, opId: string): Promi
 async function garantirMapa(db: BancoLocal, u: Usuario, opId: string): Promise<MapaPesagem> {
   const existente = await mapaDaOportunidade(db, opId);
   if (existente) return existente;
-  const mapa: MapaPesagem = { id: novoId(), oportunidadeId: opId, criadoEm: agora(), criadoPor: u.id };
+  // id fixo por oportunidade: dois celulares sem internet criam o mesmo mapa
+  const mapa: MapaPesagem = { id: 'mapa-' + opId, oportunidadeId: opId, criadoEm: agora(), criadoPor: u.id };
   await db.mapas.add({ ...mapa, sincronizado: 0 });
   return mapa;
 }

@@ -1,0 +1,253 @@
+/** Dois aparelhos trocando dados pelo SQL de verdade (Postgres embutido + migrações do projeto). */
+import 'fake-indexeddb/auto';
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+import sql1 from '../../../supabase/migrations/0001_modelo_inicial.sql?raw';
+import sql2 from '../../../supabase/migrations/0002_usuarios_e_seguranca.sql?raw';
+import sql3 from '../../../supabase/migrations/0003_base_unica.sql?raw';
+import { BancoLocal } from './banco-local';
+import { excluirGTA } from './compra';
+import { abrirNegociacao } from './negociacoes';
+import { anexarArquivo, criarOportunidade, novoItem, salvarOportunidade } from './oportunidades';
+import { concluirPesagem, registrarAnimais } from './pesagem';
+import { contarPendentes, igual, juntar, recomecarParceiros, sincronizar, type Servidor } from './sincronizacao';
+import type { GTA, Perfil, Usuario } from '../dominio/compra/tipos';
+
+const pg = new PGlite({ extensions: { pgcrypto } });
+const uid = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
+const usuario = (n: number, ...perfis: Perfil[]): Usuario => ({ id: uid(n), nome: 'U' + n, email: '', perfis, ativo: true });
+const gestor = usuario(1, 'gestor');
+const originador = usuario(2, 'originador');
+const balanceiro = usuario(3, 'balanceiro');
+const recepcao = usuario(4, 'recepcao');
+const financeiro = usuario(5, 'financeiro');
+
+let fila: Promise<unknown> = Promise.resolve();
+/** roda como o usuário, com as permissões de "authenticated" */
+function como<T>(u: Usuario | null, sql: string, p: unknown[] = []): Promise<T[]> {
+  const r = fila.then(async () => {
+    await pg.exec(`set role ${u ? 'authenticated' : 'anon'}; set app.uid = '${u?.id ?? ''}'`);
+    try {
+      return (await pg.query<T>(sql, p)).rows;
+    } finally {
+      await pg.exec('reset role');
+    }
+  });
+  fila = r.catch(() => {});
+  return r;
+}
+const arquivos = new Map<string, Blob>();
+const servidor = (u: Usuario): Servidor => ({
+  enviar: async (itens) => (await como<{ r: never }>(u, 'select enviar_registros($1::jsonb) r', [JSON.stringify(itens)]))[0].r,
+  baixar: async (d, l) => (await como<{ rev: unknown }>(u, 'select * from baixar_registros($1, $2)', [d, l])).map((x) => ({ ...x, rev: Number(x.rev) })) as never,
+  enviarArquivo: async (id, b) => { arquivos.set(id, b); },
+});
+let seq = 0;
+const aparelho = () => new BancoLocal('sync-' + seq++);
+const dados = (controle: string, quantidade = 100) => ({
+  controle, fornecedorBP: '114', fazendaId: 'Verde' as const, responsavelTecnicoId: 'rt', tipoCompra: 'normal' as const,
+  itens: [{ ...novoItem(0.5), quantidade, valorArrobaNegociado: 330 }],
+});
+
+beforeAll(async () => {
+  await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create table auth.users(id uuid primary key, email text);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('app.uid', true), '')::uuid $$;
+    create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint);
+    create table storage.objects(id uuid, bucket_id text); alter table storage.objects enable row level security;
+    grant usage on schema auth, public to anon, authenticated, service_role;
+    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
+  await pg.exec(sql1);
+  await pg.exec(sql2);
+  await pg.exec("insert into parceiro_bp (numero_bp, nome, tipos, uf) values ('114', 'FORNECEDOR', '{fornecedor}', 'MT')");
+  await pg.exec(sql3);
+  for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
+    await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
+}, 60000);
+
+describe('juntar', () => {
+  it('cada lado muda um campo: ficam os dois; no mesmo campo vale o meu', () => {
+    expect(juntar({ a: 1, b: 1, c: 1 }, { a: 2, b: 1, c: 5 }, { a: 1, b: 3, c: 4 })).toEqual({ a: 2, b: 3, c: 5 });
+    expect(juntar<{ a?: number; b: number }>({ a: 1, b: 1 }, { b: 1 }, { a: 1, b: 2 })).toEqual({ b: 2 });
+  });
+  it('compara sem depender da ordem dos campos', () => {
+    expect(igual({ a: 1, b: [{ c: 1, d: 2 }] }, { b: [{ d: 2, c: 1 }], a: 1 })).toBe(true);
+    expect(igual({ a: 1 }, { a: 1, b: undefined })).toBe(true);
+    expect(igual([1, 2], [2, 1])).toBe(false);
+  });
+});
+
+describe('base única entre aparelhos', () => {
+  it('a compra criada em um aparelho aparece no outro, com os cadastros', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    const op = await criarOportunidade(a, originador, dados('Compra A'));
+    expect(await contarPendentes(a)).toBe(1);
+    await sincronizar(a, servidor(originador));
+    expect(await contarPendentes(a)).toBe(0);
+    await sincronizar(b, servidor(balanceiro));
+    expect((await b.oportunidades.get(op.id))?.controle).toBe('Compra A');
+    expect((await b.parceiros.get('114'))?.nome).toBe('FORNECEDOR');
+  });
+
+  it('200 animais pesados sem internet chegam todos, e as linhas se ajustam', async () => {
+    const [a, campo, c] = [aparelho(), aparelho(), aparelho()];
+    const op = await criarOportunidade(a, originador, dados('Pesagem', 200));
+    await sincronizar(a, servidor(originador));
+    await sincronizar(campo, servidor(balanceiro));
+    await registrarAnimais(campo, balanceiro, op.id, Array.from({ length: 200 }, (_, i) => ({ idUsual: String(i + 1), categoriaGTA: 'M13-24', pesoVivoKg: 330, carga: 1 })));
+    await concluirPesagem(campo, balanceiro, op.id);
+    expect((await sincronizar(campo, servidor(balanceiro))).negados).toBe(0);
+    await sincronizar(c, servidor(financeiro));
+    expect(await c.animais.count()).toBe(200);
+    expect((await c.oportunidades.get(op.id))?.status).toBe('linhas_ajustadas');
+  });
+
+  it('dois celulares pesam a mesma compra sem internet: somam no mesmo mapa', async () => {
+    const [a, c1, c2] = [aparelho(), aparelho(), aparelho()];
+    const op = await criarOportunidade(a, originador, dados('Dois currais'));
+    await sincronizar(a, servidor(originador));
+    for (const c of [c1, c2]) await sincronizar(c, servidor(balanceiro));
+    await registrarAnimais(c1, balanceiro, op.id, [{ idUsual: 'A1', categoriaGTA: 'M13-24', pesoVivoKg: 300, carga: 1 }]);
+    await registrarAnimais(c2, balanceiro, op.id, [{ idUsual: 'B1', categoriaGTA: 'M13-24', pesoVivoKg: 340, carga: 1 }]);
+    for (const c of [c1, c2, c1]) await sincronizar(c, servidor(balanceiro));
+    for (const c of [c1, c2]) {
+      expect(await c.mapas.where('oportunidadeId').equals(op.id).count()).toBe(1);
+      expect((await c.animais.where('mapaId').equals('mapa-' + op.id).toArray()).map((x) => x.idUsual).sort()).toEqual(['A1', 'B1']);
+      expect(await contarPendentes(c)).toBe(0);
+    }
+  });
+
+  it('dois editam a mesma compra: os campos diferentes ficam os dois e o anterior vai para o histórico', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    const op = await criarOportunidade(a, originador, dados('Editada'));
+    await sincronizar(a, servidor(originador));
+    await sincronizar(b, servidor(gestor));
+    await salvarOportunidade(a, originador, { ...(await a.oportunidades.get(op.id))!, freteTotal: 5000 });
+    await salvarOportunidade(b, gestor, { ...(await b.oportunidades.get(op.id))!, comissaoTotal: 31600 });
+    await sincronizar(a, servidor(originador));
+    await sincronizar(b, servidor(gestor));
+    await sincronizar(a, servidor(originador));
+    for (const x of [a, b]) expect(await x.oportunidades.get(op.id)).toMatchObject({ freteTotal: 5000, comissaoTotal: 31600 });
+    const h = await como<{ n: number }>(gestor, 'select count(*)::int n from registro_historico where id = $1', [op.id]);
+    expect(h[0].n).toBe(2);
+  });
+
+  it('tela aberta com versão antiga não apaga o que chegou no meio tempo', async () => {
+    const a = aparelho();
+    const op = await criarOportunidade(a, originador, dados('Tela aberta'));
+    const aberta = (await a.oportunidades.get(op.id))!;
+    await salvarOportunidade(a, originador, { ...aberta, freteTotal: 900 });
+    const s = await salvarOportunidade(a, originador, { ...aberta, controle: 'Novo nome' }, aberta);
+    expect(s).toMatchObject({ freteTotal: 900, controle: 'Novo nome' });
+  });
+
+  it('mesmo número criado sem internet em dois aparelhos: o segundo recebe o próximo, e a negociação acompanha', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    const o1 = await criarOportunidade(a, originador, dados('Um'));
+    const o2 = await criarOportunidade(b, originador, dados('Dois'));
+    await abrirNegociacao(b, originador, o2);
+    expect(o1.numero).toBe(o2.numero);
+    await sincronizar(a, servidor(originador));
+    await sincronizar(b, servidor(originador));
+    await sincronizar(a, servidor(originador));
+    const nums = (await a.oportunidades.toArray()).map((o) => o.numero);
+    expect(new Set(nums).size).toBe(nums.length);
+    const n2 = (await b.oportunidades.get(o2.id))!.numero;
+    expect(n2).not.toBe((await a.oportunidades.get(o1.id))!.numero);
+    expect((await b.negociacoes.get('neg-' + o2.id))?.numeroOportunidade).toBe(n2);
+    expect(await contarPendentes(b)).toBe(0);
+  });
+
+  it('GTA excluída some do outro aparelho', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    const op = await criarOportunidade(a, originador, dados('Com GTA'));
+    const neg = await abrirNegociacao(a, originador, op);
+    await a.gtas.add({ id: 'g-1', negociacaoId: neg.id, fazendaId: 'Verde', numeroGTA: '1', serie: 'A', linhas: [], criadoEm: '', criadoPor: '', sincronizado: 0 } as unknown as GTA);
+    await sincronizar(a, servidor(gestor));
+    await sincronizar(b, servidor(financeiro));
+    expect(await b.gtas.count()).toBe(1);
+    await excluirGTA(b, financeiro, 'g-1');
+    expect(await contarPendentes(b)).toBe(1);
+    await sincronizar(b, servidor(financeiro));
+    await sincronizar(a, servidor(gestor));
+    expect(await a.gtas.count()).toBe(0);
+    expect(await contarPendentes(b)).toBe(0);
+  });
+
+  it('se a internet cai no meio, nada se perde nem duplica', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    const op = await criarOportunidade(a, originador, dados('Queda'));
+    const s = servidor(originador);
+    // a nuvem gravou, mas a resposta não chegou
+    await expect(sincronizar(a, { ...s, enviar: async (i) => { await s.enviar(i); throw new Error('rede'); } })).rejects.toThrow('rede');
+    expect(await contarPendentes(a)).toBe(1);
+    await sincronizar(a, s);
+    expect(await contarPendentes(a)).toBe(0);
+    await sincronizar(b, s);
+    expect((await b.oportunidades.toArray()).filter((o) => o.id === op.id)).toHaveLength(1);
+  });
+
+  it('anexo é enviado uma vez só', async () => {
+    const a = aparelho();
+    const x = await anexarArquivo(a, originador, new File(['abc'], 'nota.xlsx'));
+    let n = 0;
+    const s = { ...servidor(originador), enviarArquivo: async (id: string, b: Blob) => { n++; arquivos.set(id, b); } };
+    await sincronizar(a, s);
+    await sincronizar(a, s);
+    expect(n).toBe(1);
+    expect(arquivos.has(x.id)).toBe(true);
+  });
+});
+
+describe('segurança da base única', () => {
+  it('sem login não lê nem grava; com login ninguém acessa a tabela direto', async () => {
+    await expect(como(null, 'select * from baixar_registros(0)')).rejects.toThrow(/permission/);
+    await expect(como(null, "select enviar_registros('[]')")).rejects.toThrow(/permission/);
+    await expect(como(gestor, 'select * from registro')).rejects.toThrow(/permission/);
+    await expect(como(gestor, "update registro set dados = '{}'")).rejects.toThrow(/permission/);
+    expect(await como(balanceiro, 'select * from registro_historico')).toHaveLength(0);
+  });
+  it('usuário bloqueado não baixa nada', async () => {
+    await pg.exec(`update usuario set ativo = false where id = '${recepcao.id}'`);
+    await expect(como(recepcao, 'select * from baixar_registros(0)')).rejects.toThrow('Acesso não liberado');
+    await pg.exec(`update usuario set ativo = true where id = '${recepcao.id}'`);
+  });
+  it('o balanceiro não muda valor nem cria compra, e o app avisa', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    const op = await criarOportunidade(a, originador, dados('Protegida'));
+    await sincronizar(a, servidor(originador));
+    await sincronizar(b, servidor(balanceiro));
+    await salvarOportunidade(b, balanceiro, { ...(await b.oportunidades.get(op.id))!, comissaoTotal: 1 });
+    await criarOportunidade(b, balanceiro, dados('Indevida'));
+    expect((await sincronizar(b, servidor(balanceiro))).negados).toBe(2);
+    await sincronizar(a, servidor(originador));
+    expect((await a.oportunidades.get(op.id))?.comissaoTotal).toBeUndefined();
+  });
+  it('só o Gestor aprova valor acima do máximo', async () => {
+    const a = aparelho();
+    const op = await criarOportunidade(a, originador, dados('Acima'));
+    await sincronizar(a, servidor(originador));
+    const v = (await a.oportunidades.get(op.id))!;
+    await salvarOportunidade(a, originador, { ...v, aprovacaoGestor: { em: '2027-01-01', por: originador.id, valores: {} } });
+    expect((await sincronizar(a, servidor(originador))).negados).toBe(1);
+    expect((await sincronizar(a, servidor(gestor))).negados).toBe(0);
+  });
+  it('dados bancários só chegam para quem negocia ou paga, e mudam com o perfil', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    await sincronizar(a, servidor(financeiro));
+    const p = (await a.parceiros.get('114'))!;
+    await a.parceiros.put({ ...p, cpfCnpj: '000', banco: { banco: 'X', agencia: '1', conta: '2', titular: 'T', cpfCnpjTitular: '0' } });
+    await sincronizar(a, servidor(financeiro));
+    await sincronizar(b, servidor(balanceiro));
+    expect((await b.parceiros.get('114'))?.nome).toBe('FORNECEDOR');
+    expect((await b.parceiros.get('114'))?.banco).toBeUndefined();
+    expect((await b.parceiros.get('114'))?.cpfCnpj).toBeUndefined();
+    await recomecarParceiros(b);
+    await sincronizar(b, servidor(originador));
+    expect((await b.parceiros.get('114'))?.banco?.conta).toBe('2');
+    await recomecarParceiros(b);
+    await sincronizar(b, servidor(balanceiro));
+    expect((await b.parceiros.get('114'))?.banco).toBeUndefined();
+  });
+});

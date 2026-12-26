@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { banco } from './dados/banco-local';
 import { baixarDadosDaEmpresa, premissasProntas } from './dados/empresa';
+import { iniciarSincronizacao, sincronizarAgora, useSituacaoNuvem } from './dados/nuvem-sync';
 import { semear } from './dados/semente';
 import { conferirAcesso, MODO_TESTE, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
 import type { Perfil } from './dominio/compra/tipos';
@@ -45,8 +46,21 @@ function Inicio() {
   );
 }
 
+/** Situação dos dados na nuvem. Tocar envia e recebe na hora. */
+function SituacaoNuvem() {
+  const s = useSituacaoNuvem();
+  const falta = s.pendentes ? ` · ${s.pendentes} para enviar` : '';
+  const texto = s.negados ? `${s.negados} não enviados: seu perfil não permite`
+    : s.estado === 'sem_internet' ? 'Sem internet' + falta
+    : s.estado === 'erro' ? 'Falha ao enviar' + falta + ' · tentar de novo'
+    : s.estado === 'enviando' && s.pendentes ? 'Enviando…'
+    : s.pendentes ? `${s.pendentes} para enviar` : s.estado === 'parado' ? 'Conectando…' : 'Tudo salvo na nuvem';
+  return <button type="button" className={'nuvem' + (s.negados || s.estado === 'erro' ? ' alerta' : '')} onClick={() => void sincronizarAgora()}>{texto}</button>;
+}
+
 function Cabecalho() {
   const u = useUsuario();
+  const { pendentes } = useSituacaoNuvem();
   return (
     <header>
       <div className="topo">
@@ -62,7 +76,8 @@ function Cabecalho() {
         </label> : (
           <div className="perfil">
             {u.nome}
-            <button type="button" className="link" onClick={() => confirm('Sair deste aparelho? Para entrar de novo precisa de internet.') && void sair()}>Sair</button>
+            <SituacaoNuvem />
+            <button type="button" className="link" onClick={() => confirm((pendentes ? `Há ${pendentes} lançamentos que ainda não foram para a nuvem. ` : '') + 'Sair deste aparelho? Para entrar de novo precisa de internet.') && void sair()}>Sair</button>
           </div>
         )}
       </div>
@@ -94,11 +109,15 @@ export default function App() {
   const [falhaDados, setFalhaDados] = useState('');
   const buscarDados = () => {
     setFalhaDados('');
-    baixarDadosDaEmpresa(banco).then(() => setVersao((v) => v + 1), (e: Error) => setFalhaDados(e.message));
+    baixarDadosDaEmpresa().then(() => setVersao((v) => v + 1), (e: Error) => setFalhaDados(e.message));
   };
   // depois de entrar, busca premissas e cadastros
   const liberado = !!u.id && !u.trocarSenha;
-  useEffect(() => { if (liberado) buscarDados(); }, [liberado]);
+  useEffect(() => {
+    if (!liberado) return;
+    buscarDados();
+    return iniciarSincronizacao();
+  }, [liberado]);
   useEffect(() => {
     void semear(banco);
     // confere o acesso ao abrir e quando a internet volta

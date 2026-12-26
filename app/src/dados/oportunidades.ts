@@ -3,6 +3,7 @@
  * funções; quando o Supabase entrar, troca-se a implementação aqui.
  */
 import type { BancoLocal } from './banco-local';
+import { juntar } from './sincronizacao';
 import type {
   Anexo,
   ItemOportunidade,
@@ -99,9 +100,11 @@ export function diferencas(u: Usuario, antes: Oportunidade, depois: Oportunidade
   return regs;
 }
 
-export async function salvarOportunidade(db: BancoLocal, u: Usuario, op: Oportunidade): Promise<Oportunidade> {
+/** `base` = versão que a tela abriu: preserva o que outra pessoa gravou no meio tempo. */
+export async function salvarOportunidade(db: BancoLocal, u: Usuario, editada: Oportunidade, base?: Oportunidade): Promise<Oportunidade> {
   return db.transaction('rw', db.oportunidades, db.auditoria, async () => {
-    const antes = await db.oportunidades.get(op.id);
+    const antes = await db.oportunidades.get(editada.id);
+    const op = base && antes ? juntar(base, editada, antes) : editada;
     const depois: Oportunidade = { ...op, alteradoEm: new Date().toISOString(), alteradoPor: u.id };
     await db.oportunidades.put({ ...depois, sincronizado: 0 });
     if (antes) {
@@ -132,9 +135,13 @@ export async function anexarArquivo(db: BancoLocal, u: Usuario, arquivo: File): 
 }
 
 export async function abrirAnexo(db: BancoLocal, anexo: Anexo) {
-  const a = await db.arquivos.get(anexo.id);
-  if (!a) return;
-  const url = URL.createObjectURL(a.blob);
+  // enviado por outro aparelho: busca na nuvem
+  const blob = (await db.arquivos.get(anexo.id))?.blob ?? (await (await import('./nuvem-sync')).baixarArquivo(anexo.id));
+  if (!blob) {
+    alert('O arquivo ainda não chegou da nuvem. Confira a internet e tente de novo.');
+    return;
+  }
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = anexo.nome;

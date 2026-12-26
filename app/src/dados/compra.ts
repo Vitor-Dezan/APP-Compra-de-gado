@@ -52,7 +52,7 @@ export async function carregarCompra(db: BancoLocal, opId: string): Promise<Comp
   };
 }
 
-const tabelas = (db: BancoLocal) => [db.oportunidades, db.negociacoes, db.mapas, db.animais, db.gtas, db.desembarques, db.auditoria];
+const tabelas = (db: BancoLocal) => [db.exclusoes, db.oportunidades, db.negociacoes, db.mapas, db.animais, db.gtas, db.desembarques, db.auditoria];
 
 const DEPOIS_DA_APROVACAO: StatusCompra[] = ['negociacao_aprovada', 'gta_vinculada', 'pedido_sap_informado', 'desembarque_concluido'];
 
@@ -107,6 +107,7 @@ export async function excluirGTA(db: BancoLocal, u: Usuario, id: string) {
     const c = await compraDaNegociacao(db, g.negociacaoId);
     if (await db.desembarques.where('gtaId').equals(id).count()) exigir(['Esta GTA já foi desembarcada e não pode ser excluída.']);
     await db.gtas.delete(id);
+    await db.exclusoes.put({ chave: 'gtas|' + id, colecao: 'gtas', id });
     await db.auditoria.add(auditoria(u, 'gta', id, 'excluir', undefined, g));
     await atualizarStatus(db, u, c.op.id);
   });
@@ -136,7 +137,7 @@ export async function salvarDesembarque(db: BancoLocal, u: Usuario, d: DadosDese
     const base = { ...d, destino: d.destino.trim(), loteRecepcao: d.loteRecepcao?.trim() || undefined, fazendaId: g.fazendaId };
     const novo: Desembarque = antes
       ? { ...base, id: antes.id, criadoEm: antes.criadoEm, criadoPor: antes.criadoPor, alteradoEm: agora(), alteradoPor: u.id }
-      : { ...base, id: novoId(), criadoEm: agora(), criadoPor: u.id };
+      : { ...base, id: 'des-' + g.id, criadoEm: agora(), criadoPor: u.id };
     await db.desembarques.put({ ...novo, sincronizado: 0 });
     await db.auditoria.add(auditoria(u, 'desembarque', novo.id, antes ? 'alterar' : 'criar', 'linhas', antes?.linhas, novo.linhas));
     await atualizarStatus(db, u, c.op.id);

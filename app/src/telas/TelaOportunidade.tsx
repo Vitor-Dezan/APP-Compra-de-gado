@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import {
@@ -68,6 +68,7 @@ export default function TelaOportunidade() {
 
   const [op, setOp] = useState<Oportunidade | null>(nova ? rascunho() : null);
   const [alterado, setAlterado] = useState(false);
+  const aberta = useRef<Oportunidade | undefined>(undefined);
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
 
@@ -91,7 +92,10 @@ export default function TelaOportunidade() {
 
   // versão gravada mudou (outro usuário/sincronização): atualiza se não há edição em curso
   useEffect(() => {
-    if (!nova && salva && !alterado) setOp(salva);
+    if (!nova && salva && !alterado) {
+      setOp(salva);
+      aberta.current = salva;
+    }
   }, [salva, nova, alterado]);
 
   const v = useMemo(() => (op ? visaoOportunidade(op, animais) : null), [op, animais]);
@@ -127,7 +131,8 @@ export default function TelaOportunidade() {
       setAlterado(false);
       nav('/oportunidades/' + criada.id, { replace: true });
     } else {
-      const s = await salvarOportunidade(banco, u, alvo);
+      const s = await salvarOportunidade(banco, u, alvo, aberta.current);
+      aberta.current = s;
       setOp(s);
       setAlterado(false);
       setAviso('Salvo.');

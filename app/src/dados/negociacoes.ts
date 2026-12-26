@@ -4,6 +4,7 @@
  */
 import type { BancoLocal } from './banco-local';
 import { novoId, salvarOportunidade } from './oportunidades';
+import { juntar } from './sincronizacao';
 import type { Negociacao, Oportunidade, RegistroAuditoria, Usuario } from '../dominio/compra/tipos';
 
 const agora = () => new Date().toISOString();
@@ -28,7 +29,7 @@ export async function abrirNegociacao(db: BancoLocal, u: Usuario, op: Oportunida
     const existente = await negociacaoDaOportunidade(db, op.id);
     if (existente) return existente;
     const neg: Negociacao = {
-      id: novoId(),
+      id: 'neg-' + op.id, // uma por oportunidade, igual em qualquer aparelho
       oportunidadeId: op.id,
       numeroOportunidade: op.numero,
       parcelas: [],
@@ -47,9 +48,11 @@ const CAMPOS_AUDITADOS = [
   'observacoesFinanceiro', 'parcelas', 'dataPagamentoComissao', 'aprovadaEm', 'carretas', 'aparte', 'precosB3',
 ] as const;
 
-export async function salvarNegociacao(db: BancoLocal, u: Usuario, neg: Negociacao): Promise<Negociacao> {
+/** `base` = versão que a tela abriu: preserva o que outra pessoa gravou no meio tempo. */
+export async function salvarNegociacao(db: BancoLocal, u: Usuario, editada: Negociacao, base?: Negociacao): Promise<Negociacao> {
   return db.transaction('rw', db.negociacoes, db.auditoria, async () => {
-    const antes = await db.negociacoes.get(neg.id);
+    const antes = await db.negociacoes.get(editada.id);
+    const neg = base && antes ? juntar(base, editada, antes) : editada;
     const depois: Negociacao = { ...neg, alteradoEm: agora(), alteradoPor: u.id };
     await db.negociacoes.put({ ...depois, sincronizado: 0 });
     if (antes) {

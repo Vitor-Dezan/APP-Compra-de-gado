@@ -5,7 +5,6 @@
  * descem depois do login. Uma cópia fica no aparelho para usar sem internet.
  */
 import { usarPremissas, type BasePremissas } from '../dominio/precificacao/motor';
-import type { BancoLocal } from './banco-local';
 import { nuvem } from './nuvem';
 
 const CHAVE = 'compra-gado.premissas';
@@ -29,8 +28,8 @@ function doAparelho(): boolean {
 let prontas = !nuvem || doAparelho();
 export const premissasProntas = () => prontas;
 
-/** Busca as premissas mais novas e, no primeiro uso do aparelho, os cadastros. */
-export async function baixarDadosDaEmpresa(db: BancoLocal): Promise<void> {
+/** Busca as premissas mais novas (cadastros e compras vêm pela sincronização). */
+export async function baixarDadosDaEmpresa(): Promise<void> {
   if (!nuvem) return;
   const { data, error } = await nuvem.from('premissas_versao').select('base').order('id', { ascending: false }).limit(1).maybeSingle();
   if (error || !aplicar(data?.base)) {
@@ -39,20 +38,4 @@ export async function baixarDadosDaEmpresa(db: BancoLocal): Promise<void> {
   }
   localStorage.setItem(CHAVE, JSON.stringify(data!.base));
   prontas = true;
-
-  if ((await db.parceiros.count()) === 0) {
-    const { data: ps } = await nuvem.from('parceiro_bp').select('*');
-    if (ps?.length)
-      await db.parceiros.bulkPut(ps.map((p) => ({
-        numeroBP: p.numero_bp, nome: p.nome, tipos: p.tipos, uf: p.uf ?? undefined, origem: p.origem, atualizadoEm: p.atualizado_em,
-      })));
-  }
-  if ((await db.condicoesPagamento.count()) === 0) {
-    const { data: cs } = await nuvem.from('condicao_pagamento').select('*');
-    if (cs?.length) await db.condicoesPagamento.bulkPut(cs.map((c) => ({ codigo: c.codigo, descricao: c.descricao, parcelasDias: c.parcelas_dias, origem: c.origem })));
-  }
-  if ((await db.responsaveis.count()) === 0) {
-    const { data: rs } = await nuvem.from('responsavel_tecnico').select('*');
-    if (rs?.length) await db.responsaveis.bulkPut(rs.map((r) => ({ id: r.id, nome: r.nome })));
-  }
 }
