@@ -225,8 +225,8 @@ export default function TelaOportunidade() {
     const daLinha = cad.categorias.findIndex((c) => c.codigo === ultima?.categoriaGTA);
     const livres = cad.categorias.filter((c) => c.sexo === sexo && !usadas.includes(c.codigo));
     const cat = livres.find((c) => cad.categorias.indexOf(c) > daLinha) ?? livres[0] ?? cad.categorias.find((c) => !usadas.includes(c.codigo));
-    // mesma raça, RC e preço da linha de cima; falta só a quantidade e o peso
-    mudar({ itens: [...op!.itens, { ...ultima, ...novoItem(ultima?.rc ?? 0.5), raca: ultima?.raca ?? 'NE', categoriaGTA: cat?.codigo ?? 'M13-24', castrado: undefined, carga: undefined, pesoMedioEstimadoKg: undefined }] });
+    // mesma raça, RC, preço e peso da linha de cima (sem peso, a média de @ cairia); falta a quantidade
+    mudar({ itens: [...op!.itens, { ...ultima, ...novoItem(ultima?.rc ?? 0.5), raca: ultima?.raca ?? 'NE', categoriaGTA: cat?.codigo ?? 'M13-24', castrado: undefined, carga: undefined, pesoMedioEstimadoKg: ultima?.pesoMedioEstimadoKg }] });
   }
   const aprovacaoOk = aprovacaoGestorValida(op, v);
   const errosLinhas = pesados > 0 ? validarLinhasContraPesagem(op.itens, animais).map((e) => e.mensagem) : [];
