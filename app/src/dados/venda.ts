@@ -1,0 +1,154 @@
+/** Gravação da plataforma de venda. Grava no aparelho e a sincronização leva para a nuvem. */
+import type { BancoLocal } from './banco-local';
+import { ErroDeRegra } from './compra';
+import { novoId } from './oportunidades';
+import { podeFazer } from './sessao';
+import { juntar } from './sincronizacao';
+import type { Usuario } from '../dominio/compra/tipos';
+import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
+import type { Importacao } from '../dominio/venda/planilha';
+import { contratosAbertos, normalizarLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+
+export type TabelaVenda = 'posicoes' | 'travas' | 'lotes';
+interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote }
+const agora = () => new Date().toISOString();
+
+function exigirPerfil(u: Usuario) {
+  if (!podeFazer(u, 'financeiro')) throw new ErroDeRegra(['A plataforma de venda é só para Gestor e Financeiro.']);
+}
+
+/** `base` = versão que a tela abriu: preserva o que a outra pessoa gravou no meio tempo. */
+export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela: K, reg: Registros[K], base?: Registros[K]): Promise<void> {
+  exigirPerfil(u);
+  const t = db.table(tabela);
+  await db.transaction('rw', t, async () => {
+    const antes = (await t.get(reg.id)) as Registros[K] | undefined;
+    const junto = base && antes ? juntar(base, reg, antes) : reg;
+    const carimbo = antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id };
+    await t.put({ ...junto, ...carimbo, sincronizado: 0 });
+  });
+}
+
+export async function excluirVenda(db: BancoLocal, u: Usuario, tabela: TabelaVenda, id: string): Promise<void> {
+  exigirPerfil(u);
+  await db.transaction('rw', db.table(tabela), db.exclusoes, async () => {
+    await db.table(tabela).delete(id);
+    await db.exclusoes.put({ chave: `${tabela}|${id}`, colecao: tabela, id });
+  });
+}
+
+function validarLiquidacao(t: Trava, l: Omit<Liquidacao, 'id'>) {
+  const erros: string[] = [];
+  if (!l.data) erros.push('Informe a data.');
+  if (!(l.contratos > 0)) erros.push('Informe quantos contratos.');
+  else if (l.contratos > contratosAbertos(t)) erros.push(`A trava tem só ${contratosAbertos(t)} contratos em aberto.`);
+  if (l.tipo !== 'caducou' && t.ferramenta !== 'termo' && !(l.preco && l.preco > 0)) erros.push('Informe o preço de liquidação.');
+  if (erros.length) throw new ErroDeRegra(erros);
+}
+
+export async function liquidarTrava(db: BancoLocal, u: Usuario, id: string, l: Omit<Liquidacao, 'id'>): Promise<void> {
+  exigirPerfil(u);
+  await db.transaction('rw', db.travas, async () => {
+    const t = await db.travas.get(id);
+    if (!t) throw new ErroDeRegra(['Trava não encontrada.']);
+    validarLiquidacao(t, l);
+    await db.travas.put({ ...t, liquidacoes: [...t.liquidacoes, { ...l, id: novoId() }], alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
+  });
+}
+
+export async function desfazerLiquidacao(db: BancoLocal, u: Usuario, id: string, liquidacaoId: string): Promise<void> {
+  exigirPerfil(u);
+  await db.transaction('rw', db.travas, async () => {
+    const t = await db.travas.get(id);
+    if (!t) return;
+    const l = t.liquidacoes.find((x) => x.id === liquidacaoId);
+    if (l?.tipo === 'rolagem' && (await db.travas.filter((x) => x.rolagemDe === id).count())) throw new ErroDeRegra(['Exclua antes a trava nova que nasceu desta rolagem.']);
+    await db.travas.put({ ...t, liquidacoes: t.liquidacoes.filter((x) => x.id !== liquidacaoId), alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
+  });
+}
+
+/** Rolagem: encerra os contratos na trava atual e abre outra no novo mês, com os mesmos vínculos. */
+export async function rolarTrava(
+  db: BancoLocal, u: Usuario, id: string,
+  p: { data: string; contratos: number; precoSaida?: number; nova: Pick<Trava, 'mesVencimento' | 'valorTravado' | 'ferramenta' | 'contraparte'> },
+): Promise<string> {
+  exigirPerfil(u);
+  return db.transaction('rw', db.travas, async () => {
+    const t = await db.travas.get(id);
+    if (!t) throw new ErroDeRegra(['Trava não encontrada.']);
+    validarLiquidacao(t, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem' });
+    if (!p.nova.mesVencimento || p.nova.mesVencimento <= t.mesVencimento) throw new ErroDeRegra(['O novo vencimento precisa ser depois do atual.']);
+    if (!(p.nova.valorTravado > 0) || !p.nova.contraparte.trim()) throw new ErroDeRegra(['Informe o valor travado e a contraparte da nova trava.']);
+    await liquidarTrava(db, u, id, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem' });
+    const novo = novoId();
+    await db.travas.add({
+      ...p.nova, id: novo, data: p.data, contratos: p.contratos, liquidacoes: [], rolagemDe: id,
+      posicaoId: t.posicaoId, pedido: t.pedido, lote: t.lote, fazenda: t.fazenda, sexoRaca: t.sexoRaca, cabecas: t.cabecas,
+      criadoEm: agora(), criadoPor: u.id, sincronizado: 0,
+    });
+    return novo;
+  });
+}
+
+export interface ResultadoImportar { novos: number; atualizados: number; mantidos: number }
+
+/** Importa a planilha. O que já foi alterado na plataforma não é sobrescrito. */
+export async function importarPlanilha(db: BancoLocal, u: Usuario, imp: Importacao): Promise<ResultadoImportar> {
+  exigirPerfil(u);
+  const r = { novos: 0, atualizados: 0, mantidos: 0 };
+  await db.transaction('rw', db.posicoes, db.travas, db.lotes, async () => {
+    for (const tabela of ['posicoes', 'travas', 'lotes'] as const) {
+      const t = db.table(tabela);
+      const antigos = (await t.bulkGet(imp[tabela].map((x) => x.id))) as (Partial<Lote> | undefined)[];
+      const gravar = imp[tabela].flatMap((x, k) => {
+        const a = antigos[k];
+        if (a?.alteradoEm) { r.mantidos++; return []; }
+        if (a) r.atualizados++; else r.novos++;
+        return [{ ...x, criadoEm: a?.criadoEm ?? agora(), criadoPor: a?.criadoPor ?? u.id, sincronizado: 0 as const }];
+      });
+      await t.bulkPut(gravar);
+    }
+  });
+  return r;
+}
+
+export interface ResultadoMultbovinos { atualizados: string[]; novos: LoteMultbovinos[]; repetidos: string[] }
+
+/** Guarda o retrato nos lotes que já existem; os que faltam são devolvidos para cadastrar. */
+export async function aplicarMultbovinos(db: BancoLocal, u: Usuario, lotes: LoteMultbovinos[]): Promise<ResultadoMultbovinos> {
+  exigirPerfil(u);
+  const r: ResultadoMultbovinos = { atualizados: [], novos: [], repetidos: [] };
+  await db.transaction('rw', db.lotes, async () => {
+    const todos = await db.lotes.toArray();
+    for (const m of lotes) {
+      const mesmos = todos.filter((l) => normalizarLote(l.nome) === m.nome);
+      const ativos = mesmos.filter((l) => !l.embarcadoEm);
+      if (!mesmos.length) r.novos.push(m);
+      else if (ativos.length > 1) r.repetidos.push(m.nome);
+      else if (ativos.length) {
+        const l = ativos[0];
+        const dataSisbov = l.dataSisbov ?? (m.retrato.semSisbov ? undefined : m.retrato.dataSisbov);
+        await db.lotes.put({ ...l, multbovinos: m.retrato, dataSisbov, alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
+        r.atualizados.push(l.nome);
+      }
+    }
+  });
+  return r;
+}
+
+/** Compras finalizadas no app de compra, com tudo o que a venda precisa. */
+export async function comprasFinalizadas(db: BancoLocal): Promise<CompraDoApp[]> {
+  const ops = await db.oportunidades.where('status').equals('compra_finalizada').toArray();
+  const [negs, mapas, cotacoes, parceiros] = await Promise.all([db.negociacoes.toArray(), db.mapas.toArray(), db.cotacoes.toArray(), db.parceiros.toArray()]);
+  return Promise.all(ops.map(async (op) => {
+    const neg = negs.find((n) => n.oportunidadeId === op.id);
+    const gtas = neg ? await db.gtas.where('negociacaoId').equals(neg.id).toArray() : [];
+    return {
+      op, neg, gtas,
+      desembarques: await db.desembarques.where('gtaId').anyOf(gtas.map((g) => g.id)).toArray(),
+      animais: await db.animais.where('mapaId').anyOf(mapas.filter((m) => m.oportunidadeId === op.id).map((m) => m.id)).toArray(),
+      cotacao: cotacoes.find((c) => c.id === op.cotacaoId || c.oportunidadeId === op.id),
+      fornecedor: parceiros.find((p) => p.numeroBP === op.fornecedorBP)?.nome ?? op.fornecedorBP,
+    };
+  }));
+}

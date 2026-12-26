@@ -1,0 +1,175 @@
+import { useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { banco } from '../../../src/dados/banco-local';
+import { errosDe } from '../../../src/dados/compra';
+import { novoId } from '../../../src/dados/oportunidades';
+import { useUsuario } from '../../../src/dados/sessao';
+import { excluirVenda, salvarVenda } from '../../../src/dados/venda';
+import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
+import { brl, dataBR, num } from '../../../src/ui/formato';
+import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
+import { contaLote, FAZENDAS_VENDA, nomeFerramenta, precoFinalTrava, type Lote } from '../../../src/dominio/venda/plataforma';
+import { conferirMes } from '../../../src/dominio/venda/trava';
+import { mesBR, mesCurto, nomeFazenda, type DadosVenda } from '../dados';
+import { Erros, Escolha, Numero, Numeros, Texto, Titulo } from '../ui';
+
+type Linha = { l: Lote; c: ReturnType<typeof contaLote> };
+const COLUNAS: Coluna<Linha>[] = [
+  { id: 'nome', titulo: 'Lote', texto: ({ l }) => l.nome },
+  { id: 'fazenda', titulo: 'Fazenda', texto: ({ l }) => nomeFazenda(l.fazenda), visivel: false },
+  { id: 'animal', titulo: 'Animal', texto: ({ l }) => `${l.sexo} ${l.raca}` },
+  { id: 'baia', titulo: 'Baia', texto: ({ l }) => l.baia ?? '—' },
+  { id: 'cab', titulo: 'Cab.', numero: true, texto: ({ c }) => num(c.cabecasVenda, 0) },
+  { id: 'peso', titulo: 'Peso saída kg', numero: true, texto: ({ c }) => num(c.pesoSaidaKg, 1), visivel: false },
+  { id: 'arr', titulo: '@', numero: true, texto: ({ c }) => num(c.arrobas, 0) },
+  { id: 'embarque', titulo: 'Embarque', texto: ({ c }) => c.dataEmbarque, celula: ({ c }) => dataBR(c.dataEmbarque) },
+  { id: 'frigorifico', titulo: 'Frigorífico', texto: ({ l }) => l.frigorifico ?? '—' },
+  { id: 'noventena', titulo: 'Noventena', texto: ({ c }) => (c.noventena ? (c.noventena.atende ? 'Liberado' : 'Não atende') : 'Sem data'), celula: ({ c }) => (c.noventena ? <span className={c.noventena.atende ? 'positivo' : 'negativo'}>{c.noventena.atende ? 'Liberado' : dataBR(c.noventena.liberadoEm)}</span> : 'Sem data') },
+  { id: 'trava', titulo: 'Travados / contratos', numero: true, texto: ({ c, l }) => (l.balcao && !c.contratosTravados ? 'Balcão' : `${num(c.contratosTravados, 1)} / ${num(c.contratos, 1)}`) },
+  { id: 'preco', titulo: 'R$/@', numero: true, texto: ({ c }) => brl(c.preco) },
+];
+
+export function ListaLotes({ d }: { d: DadosVenda }) {
+  const ir = useNavigate();
+  const [ver, setVer] = useState<'fazenda' | 'programacao' | 'embarcados'>('fazenda');
+  const linhas = useMemo(() => d.lotes.filter((l) => !!l.embarcadoEm === (ver === 'embarcados')).map((l) => ({ l, c: contaLote(l, d.travas) }))
+    .sort((a, b) => (ver === 'embarcados' ? -1 : 1) * a.c.dataEmbarque.localeCompare(b.c.dataEmbarque)), [d, ver]);
+  const meses = [...new Set(linhas.map((x) => x.c.dataEmbarque.slice(0, 7)))];
+  return (
+    <>
+      <Titulo titulo="Lotes e embarques" sub={`${linhas.length} lotes, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><Link className="btn-sec" to="/importar">Atualizar pelo Multbovinos</Link><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
+      <section className="painel">
+        <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados']] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
+        {ver !== 'programacao' ? <TabelaPaginada key={ver} linhas={linhas} colunas={COLUNAS} chave={(x) => x.l.id} aoAbrir={(x) => ir(`/lotes/${x.l.id}`)} nomeExportacao="lotes" buscaPlaceholder="Lote, baia ou frigorífico" vazio="Nenhum lote nesta lista." />
+          : <div className="programacao">{meses.map((m) => { const xs = linhas.filter((x) => x.c.dataEmbarque.startsWith(m)); return (
+            <section key={m}><h3>{mesCurto(m)} <small>{num(xs.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cab. · {num(xs.reduce((s, x) => s + x.c.arrobas, 0), 0)} @</small></h3>
+              <ul>{xs.map(({ l, c }) => <li key={l.id} className={c.dataEmbarque < d.hoje ? 'atrasado' : ''}><Link to={`/lotes/${l.id}`}><time>{c.dataEmbarque.slice(8)}</time><b>{l.nome}</b><span>{num(c.cabecasVenda, 0)} {l.sexo.toLowerCase()} {l.raca}{l.baia ? ` · ${l.baia}` : ''}</span><em>{l.frigorifico ?? 'Definir frigorífico'}</em></Link></li>)}</ul></section>); })}
+            {!meses.length && <p className="sub">Nenhum embarque programado.</p>}</div>}
+      </section>
+    </>
+  );
+}
+
+export function TelaLote({ d }: { d: DadosVenda }) {
+  const { id = '' } = useParams();
+  const sugestao = (useLocation().state as { lote?: Partial<Lote> } | null)?.lote;
+  const existente = d.lotes.find((l) => l.id === id);
+  if (id !== 'novo' && !existente) return <section className="painel"><p>Lote não encontrado.</p><Link className="voltar" to="/lotes">Lotes e embarques</Link></section>;
+  return <Formulario key={id} d={d} inicial={existente} sugestao={sugestao} />;
+}
+
+function Formulario({ d, inicial, sugestao }: { d: DadosVenda; inicial?: Lote; sugestao?: Partial<Lote> }) {
+  const u = useUsuario();
+  const ir = useNavigate();
+  const [editado, setEditado] = useState<Lote | null>(() => (inicial ? null : { nome: '', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 0, engordaGmd: 0, engordaDias: 0, rc: 0, ...sugestao, id: novoId() }));
+  const [base, setBase] = useState(inicial);
+  const [erros, setErros] = useState<string[]>([]);
+  const [aviso, setAviso] = useState('');
+  const l = editado ?? inicial!;
+  const m = (x: Partial<Lote>) => { if (!editado) setBase(inicial); setEditado({ ...l, ...x }); setAviso(''); };
+  const imposto = (BASE_PADRAO.fazendas as unknown as Record<string, { imposto?: number }>)[l.fazenda]?.imposto ?? 0;
+  const c = contaLote(l, d.travas, imposto);
+  const mb = l.multbovinos;
+  const rec = l.recria;
+
+  async function salvar(x: Lote = l, ok = 'Lote salvo.') {
+    const e: string[] = [];
+    if (!x.nome.trim()) e.push('Informe o nome do lote finalidade.');
+    if (!(x.cabecas > 0)) e.push('Informe a quantidade de cabeças.');
+    if (!x.recria && !(x.engordaData && x.engordaPesoKg)) e.push('Informe a data e o peso de entrada na engorda, ou planeje a recria.');
+    if (x.recria && !(x.recria.data && x.recria.pesoKg > 0)) e.push('Informe a data e o peso de entrada na recria.');
+    if (!(x.engordaDias > 0) || !(x.engordaGmd > 0)) e.push('Informe os dias e o GMD da engorda.');
+    if (!(x.rc > 0 && x.rc <= 1)) e.push('Informe o rendimento de carcaça (RC).');
+    if (!!x.engordaData !== !!x.engordaPesoKg) e.push('Data e peso de entrada na engorda são informados juntos.');
+    setErros(e);
+    if (e.length) return;
+    try {
+      await salvarVenda(banco, u, 'lotes', x, editado ? base : inicial);
+      setEditado(null);
+      setAviso(ok);
+      if (!inicial) ir(`/lotes/${x.id}`, { replace: true });
+    } catch (y) { setErros(errosDe(y)); }
+  }
+
+  return (
+    <>
+      <Titulo voltar={['/lotes', 'Lotes e embarques']} titulo={inicial ? `Lote ${l.nome}` : 'Novo lote finalidade'} sub={inicial && `${nomeFazenda(l.fazenda)} · ${l.sexo} ${l.raca}`} acoes={inicial && !l.embarcadoEm && <Link className="btn" to={`/travas/nova?lote=${l.id}`}>Lançar trava</Link>} />
+      <section className="painel">
+        <ol className="linha-tempo">
+          {rec && <li className={rec.data <= d.hoje ? 'feito' : ''}><b>Recria</b><span>{dataBR(rec.data)}</span><small>{num(rec.pesoKg, 1)} kg</small></li>}
+          <li className={c.dataEntradaEngorda <= d.hoje ? 'feito' : ''}><b>Engorda</b><span>{dataBR(c.dataEntradaEngorda)}</span><small>{num(c.pesoEntradaEngordaKg, 1)} kg{l.engordaData ? '' : ' previsto'}</small></li>
+          <li className={l.embarcadoEm ? 'feito' : ''}><b>Embarque</b><span>{dataBR(c.dataEmbarque)}</span><small>{num(c.pesoSaidaKg, 1)} kg</small></li>
+          <li className={l.recebido ? 'feito' : ''}><b>Recebimento</b><span>{dataBR(c.dataRecebimento)}</span><small>{brl(l.acerto ?? c.faturamento)}</small></li>
+        </ol>
+        <Numeros itens={[
+          ['Cabeças para venda', num(c.cabecasVenda, 0), l.mortes || l.enfermos ? `${l.mortes ?? 0} mortes, ${l.enfermos ?? 0} enfermos` : undefined],
+          ['Arrobas', num(c.arrobas, 0), `${num(c.arrobasPorCabeca)} por cabeça`],
+          ['Contratos', num(c.contratos), `${num(c.contratosTravados, 1)} travados`],
+          ['Preço', c.preco ? `${brl(c.preco)}/@` : '—', c.precoEhTrava ? 'média das travas' : undefined],
+          ['Ponto de equilíbrio', c.equilibrio ? `${brl(c.equilibrio)}/@` : '—', c.equilibrio ? 'sem juros e frete' : 'faltam custos do lote'],
+          ['Noventena', c.noventena ? (c.noventena.atende ? 'Liberado' : 'Não atende') : '—', c.noventena ? `libera em ${dataBR(c.noventena.liberadoEm)}` : 'sem data do SISBOV'],
+        ]} />
+        {c.travas.map((t) => { const s = conferirMes(t.mesVencimento, c.dataEmbarque); return <p key={t.id} className={'avaliacao ' + (s === 'casada' ? 'bom' : s === 'rolar' ? 'ruim' : 'atencao')}><b>{s === 'casada' ? '✓' : s === 'rolar' ? '▲' : '●'} <Link to={`/travas/${t.id}`}>{nomeFerramenta(t.ferramenta)} {t.contraparte}</Link></b> {t.contratos} contratos a {brl(precoFinalTrava(t))}/@, vence em {mesBR(t.mesVencimento)}. {s === 'casada' ? 'Mesmo mês do embarque.' : s === 'rolar' ? 'Vence antes do embarque: rolar.' : 'Vence depois do embarque.'}</p>; })}
+      </section>
+      {mb && <section className="painel">
+        <h2>No Multbovinos</h2>
+        <p className="sub">Relatório de {dataBR(mb.em)}</p>
+        <Numeros itens={[['Cabeças', num(mb.cabecas, 0), mb.cabecas === c.cabecasVenda ? 'igual ao plano' : `plano tem ${num(c.cabecasVenda, 0)}`], ['Local', mb.local ?? '—'], ['Último peso', mb.ultimoPesoKg ? `${num(mb.ultimoPesoKg, 1)} kg` : '—', dataBR(mb.dataUltimoPeso)], ['Peso inicial', mb.pesoInicialKg ? `${num(mb.pesoInicialKg, 1)} kg` : '—', dataBR(mb.dataEntrada)], ['SISBOV', dataBR(mb.dataSisbov), mb.semSisbov ? `${mb.semSisbov} animais sem data` : 'todos com data']]} />
+        {mb.fornecedores.length > 0 && <p className="sub">Origem: {mb.fornecedores.join(', ')}</p>}
+        {!l.embarcadoEm && !editado && mb.cabecas !== c.cabecasVenda && <button type="button" className="btn-sec" onClick={() => void salvar({ ...l, cabecas: mb.cabecas, mortes: undefined, enfermos: undefined }, 'Quantidade atualizada.')}>Usar {num(mb.cabecas, 0)} cabeças no plano</button>}
+      </section>}
+      <section className="painel">
+        <h2>Planejamento</h2>
+        <div className="grade-campos">
+          <Texto r="Lote finalidade" v={l.nome} m={(v) => m({ nome: v ?? '' })} />
+          <Escolha r="Fazenda" v={l.fazenda} m={(v) => m({ fazenda: v })} op={FAZENDAS_VENDA.map((f) => ({ id: f, nome: nomeFazenda(f) }))} />
+          <Escolha r="Sexo" v={l.sexo} m={(v) => m({ sexo: v })} op={[...new Set(['Macho', 'Fêmea', l.sexo])].filter(Boolean).map((x) => ({ id: x, nome: x }))} />
+          <Texto r="Raça" v={l.raca} m={(v) => m({ raca: v ?? '' })} />
+          <Numero r="Cabeças" inteiro v={l.cabecas} m={(v) => m({ cabecas: v ?? 0 })} />
+          <Numero r="Mortes" inteiro v={l.mortes} m={(v) => m({ mortes: v })} />
+          <Numero r="Enfermos" inteiro v={l.enfermos} m={(v) => m({ enfermos: v })} />
+          <Texto r="Entrada no SISBOV" tipo="date" v={l.dataSisbov} m={(v) => m({ dataSisbov: v })} />
+        </div>
+        <label className="check"><input type="checkbox" checked={!!rec} onChange={(e) => m({ recria: e.target.checked ? { data: d.hoje, pesoKg: 0, gmd: 0, dias: 0 } : undefined })} />O lote passa pela recria</label>
+        {rec && <div className="grade-campos fase">
+          <Texto r="Pasto" v={rec.pasto} m={(v) => m({ recria: { ...rec, pasto: v } })} />
+          <Texto r="Entrada na recria" tipo="date" v={rec.data} m={(v) => m({ recria: { ...rec, data: v ?? '' } })} />
+          <Numero r="Peso de entrada na recria (kg)" v={rec.pesoKg} m={(v) => m({ recria: { ...rec, pesoKg: v ?? 0 } })} />
+          <Numero r="GMD da recria (kg/dia)" v={rec.gmd} m={(v) => m({ recria: { ...rec, gmd: v ?? 0 } })} />
+          <Numero r="Dias de recria" inteiro v={rec.dias} m={(v) => m({ recria: { ...rec, dias: v ?? 0 } })} />
+          <Numero r="Custo da recria (R$/dia)" v={l.custoDiaRecria} m={(v) => m({ custoDiaRecria: v })} />
+        </div>}
+        <h3>Engorda</h3>
+        <div className="grade-campos">
+          <Texto r="Baia" v={l.baia} m={(v) => m({ baia: v })} />
+          <Texto r={rec ? 'Entrada real na engorda' : 'Entrada na engorda'} tipo="date" v={l.engordaData} m={(v) => m({ engordaData: v })} />
+          <Numero r={rec ? 'Peso real de entrada (kg)' : 'Peso de entrada (kg)'} v={l.engordaPesoKg} m={(v) => m({ engordaPesoKg: v })} dica={rec ? 'Preencha na entrada: o embarque se ajusta sozinho.' : undefined} />
+          <Numero r="GMD da engorda (kg/dia)" v={l.engordaGmd} m={(v) => m({ engordaGmd: v ?? 0 })} />
+          <Numero r="Dias de engorda" inteiro v={l.engordaDias} m={(v) => m({ engordaDias: v ?? 0 })} />
+          <Numero r="RC (%)" pct v={l.rc} m={(v) => m({ rc: v ?? 0 })} />
+          <Numero r="Custo da engorda (R$/dia)" v={l.custoDiaEngorda} m={(v) => m({ custoDiaEngorda: v })} />
+          <Numero r="Valor de compra (R$/cab)" v={l.valorCompraCab} m={(v) => m({ valorCompraCab: v })} />
+        </div>
+        <h3>Venda e recebimento</h3>
+        <div className="grade-campos">
+          <Texto r="Frigorífico" v={l.frigorifico} m={(v) => m({ frigorifico: v })} lista={[...new Set(d.lotes.flatMap((x) => x.frigorifico ?? []))].sort()} />
+          <Numero r="Preço de venda (R$/@)" v={l.precoVenda} m={(v) => m({ precoVenda: v })} dica="Vazio usa a média das travas." />
+          <Texto r="Embarcado em" tipo="date" v={l.embarcadoEm} m={(v) => m({ embarcadoEm: v })} />
+          <Texto r="OV" v={l.ov} m={(v) => m({ ov: v })} />
+          <Texto r="Recebimento previsto" tipo="date" v={l.recebimentoEm} m={(v) => m({ recebimentoEm: v })} />
+          <Numero r="Acerto do frigorífico (R$)" v={l.acerto} m={(v) => m({ acerto: v })} dica={l.acerto != null && c.faturamento ? `Diferença do previsto: ${brl(l.acerto - c.faturamento)}` : undefined} />
+          <label className="check"><input type="checkbox" checked={!!l.balcao} onChange={(e) => m({ balcao: e.target.checked || undefined })} />Venda no balcão (preço do dia)</label>
+          <label className="check"><input type="checkbox" checked={!!l.recebido} onChange={(e) => m({ recebido: e.target.checked || undefined })} />Pagamento recebido</label>
+          <Texto largo r="Observação" v={l.observacao} m={(v) => m({ observacao: v })} />
+        </div>
+        <Erros e={erros} />
+        {aviso && <p className="ok" role="status">{aviso}</p>}
+        <div className="acoes-rodape">
+          <button type="button" className="btn" disabled={!editado} onClick={() => void salvar()}>Salvar lote</button>
+          {editado && inicial && <button type="button" className="btn-sec" onClick={() => { setEditado(null); setErros([]); }}>Desfazer</button>}
+          {inicial && !editado && <button type="button" className="btn-sec perigo" onClick={() => { if (confirm(`Excluir o lote ${l.nome}?`)) void excluirVenda(banco, u, 'lotes', l.id).then(() => ir('/lotes')); }}>Excluir lote</button>}
+        </div>
+      </section>
+    </>
+  );
+}

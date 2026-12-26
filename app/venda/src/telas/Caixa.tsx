@@ -1,0 +1,36 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { brl, dataBR, num } from '../../../src/ui/formato';
+import { caixaPorMes, contaLote } from '../../../src/dominio/venda/plataforma';
+import { mesCurto, type DadosVenda } from '../dados';
+import { Titulo } from '../ui';
+
+/** Quanto entra por mês: vendas (31 dias após o embarque) e ajustes das travas. */
+export default function Caixa({ d }: { d: DadosVenda }) {
+  const atual = d.hoje.slice(0, 7);
+  const [aberto, setAberto] = useState<string>();
+  const meses = caixaPorMes(d.lotes, d.travas, atual);
+  const teto = Math.max(1, ...meses.map((m) => m.vendas));
+  const lotes = aberto ? d.lotes.map((l) => ({ l, c: contaLote(l, d.travas) })).filter(({ c }) => c.dataRecebimento.startsWith(aberto)).sort((a, b) => a.c.dataRecebimento.localeCompare(b.c.dataRecebimento)) : [];
+  return (
+    <>
+      <Titulo titulo="Caixa" sub={`${brl(meses.reduce((s, m) => s + m.vendas, 0))} previstos a partir de ${mesCurto(atual)}`} />
+      <section className="painel">
+        <h2>Recebimento por mês</h2>
+        <p className="sub">Usa o acerto do frigorífico; sem ele, o preço do lote ou a média das travas. Lote sem preço não entra na soma.</p>
+        {meses.length ? <div className="tabela-rolagem"><table className="tabela-caixa">
+          <thead><tr><th>Mês</th><th aria-hidden="true" /><th className="n">Vendas</th><th className="n">Ajuste das travas</th><th className="n">Lotes sem preço</th></tr></thead>
+          <tbody>{meses.map((m) => <tr key={m.mes}>
+            <td><button type="button" className="link" aria-expanded={aberto === m.mes} onClick={() => setAberto(aberto === m.mes ? undefined : m.mes)}>{mesCurto(m.mes)}</button></td>
+            <td className="barra" aria-hidden="true"><i style={{ width: `${(m.vendas / teto) * 100}%` }} /></td>
+            <td className="n">{brl(m.vendas)}</td><td className={'n' + (m.ajustes < 0 ? ' ruim' : '')}>{m.ajustes ? brl(m.ajustes) : '—'}</td><td className="n">{m.lotesSemPreco || '—'}</td>
+          </tr>)}</tbody>
+        </table></div> : <p>Nenhum recebimento previsto.</p>}
+        {aberto && <div className="detalhe-mes"><h3>Lotes que pagam em {mesCurto(aberto)}</h3><div className="tabela-rolagem"><table>
+          <thead><tr><th>Lote</th><th>Frigorífico</th><th>OV</th><th>Recebimento</th><th className="n">@</th><th className="n">R$/@</th><th className="n">Valor</th></tr></thead>
+          <tbody>{lotes.map(({ l, c }) => <tr key={l.id}><td><Link to={`/lotes/${l.id}`}>{l.nome}</Link></td><td>{l.frigorifico ?? '—'}</td><td>{l.ov ?? '—'}</td><td>{dataBR(c.dataRecebimento)}</td><td className="n">{num(c.arrobas, 0)}</td><td className="n">{brl(c.preco)}</td><td className="n">{brl(l.acerto ?? c.faturamento)}</td></tr>)}</tbody>
+        </table></div></div>}
+      </section>
+    </>
+  );
+}

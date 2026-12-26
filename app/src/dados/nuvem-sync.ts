@@ -68,7 +68,7 @@ export async function sincronizarAgora(): Promise<void> {
 }
 
 /** Começa depois do login. Devolve como parar. */
-export function iniciarSincronizacao(): () => void {
+export function iniciarSincronizacao(intervalo = 30_000): () => void {
   if (!nuvem) return () => {};
   const agora = () => { if (document.visibilityState === 'visible') void sincronizarAgora(); };
   let espera: ReturnType<typeof setTimeout> | undefined;
@@ -79,7 +79,7 @@ export function iniciarSincronizacao(): () => void {
     if (n > antes) { clearTimeout(espera); espera = setTimeout(agora, 1500); }
     antes = n;
   });
-  const relogio = setInterval(agora, 30_000);
+  const relogio = setInterval(agora, intervalo);
   window.addEventListener('online', agora);
   document.addEventListener('visibilitychange', agora);
   agora();

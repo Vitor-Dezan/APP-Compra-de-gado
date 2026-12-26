@@ -4,6 +4,7 @@
  * Cada registro guarda `sincronizado` para a fila de envio ao Supabase.
  */
 import Dexie, { type Table } from 'dexie';
+import type { Lote, PosicaoGravada, Trava } from '../dominio/venda/plataforma';
 import type {
   AnimalPesado,
   Desembarque,
@@ -44,6 +45,10 @@ export class BancoLocal extends Dexie {
   versoes!: Table<{ chave: string; rev: number; base: Record<string, unknown> }, string>;
   /** excluídos aqui, a avisar à nuvem */
   exclusoes!: Table<{ chave: string; colecao: string; id: string }, string>;
+  /** plataforma de venda */
+  posicoes!: Table<PosicaoGravada & ControleSync, string>;
+  travas!: Table<Trava & ControleSync, string>;
+  lotes!: Table<Lote & ControleSync, string>;
 
   constructor(nome = 'compra-gado') {
     super(nome);
@@ -69,6 +74,11 @@ export class BancoLocal extends Dexie {
     this.version(4).stores({
       versoes: 'chave',
       exclusoes: 'chave',
+    });
+    this.version(5).stores({
+      posicoes: 'id, sincronizado',
+      travas: 'id, sincronizado',
+      lotes: 'id, sincronizado',
     });
   }
 }

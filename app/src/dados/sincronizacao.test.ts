@@ -6,13 +6,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import sql1 from '../../../supabase/migrations/0001_modelo_inicial.sql?raw';
 import sql2 from '../../../supabase/migrations/0002_usuarios_e_seguranca.sql?raw';
 import sql3 from '../../../supabase/migrations/0003_base_unica.sql?raw';
+import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
 import { BancoLocal } from './banco-local';
 import { excluirGTA } from './compra';
 import { abrirNegociacao } from './negociacoes';
 import { anexarArquivo, criarOportunidade, novoItem, salvarOportunidade } from './oportunidades';
 import { concluirPesagem, registrarAnimais } from './pesagem';
 import { contarPendentes, igual, juntar, recomecarParceiros, sincronizar, type Servidor } from './sincronizacao';
+import { excluirVenda, liquidarTrava, salvarVenda } from './venda';
 import type { GTA, Perfil, Usuario } from '../dominio/compra/tipos';
+import type { Trava } from '../dominio/venda/plataforma';
 
 const pg = new PGlite({ extensions: { pgcrypto } });
 const uid = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
@@ -62,6 +65,7 @@ beforeAll(async () => {
   await pg.exec(sql2);
   await pg.exec("insert into parceiro_bp (numero_bp, nome, tipos, uf) values ('114', 'FORNECEDOR', '{fornecedor}', 'MT')");
   await pg.exec(sql3);
+  await pg.exec(sql4);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -249,5 +253,57 @@ describe('segurança da base única', () => {
     await recomecarParceiros(b);
     await sincronizar(b, servidor(balanceiro));
     expect((await b.parceiros.get('114'))?.banco).toBeUndefined();
+  });
+});
+
+describe('plataforma de venda', () => {
+  const trava = (id: string): Trava => ({ id, data: '2026-12-08', mesVencimento: '2027-07', ferramenta: 'ndf', contraparte: 'X', contratos: 9, valorTravado: 402, liquidacoes: [] });
+
+  it('Gestor e Financeiro trocam travas; os outros perfis não recebem nem gravam', async () => {
+    const [a, b, c] = [aparelho(), aparelho(), aparelho()];
+    await salvarVenda(a, financeiro, 'travas', trava('t1'));
+    expect((await sincronizar(a, servidor(financeiro))).negados).toBe(0);
+    await sincronizar(b, servidor(gestor));
+    expect((await b.travas.get('t1'))?.valorTravado).toBe(402);
+    await sincronizar(c, servidor(originador));
+    expect(await c.travas.count()).toBe(0);
+    await c.travas.put({ ...trava('t2'), sincronizado: 0 });
+    expect((await sincronizar(c, servidor(originador))).negados).toBe(1);
+    await expect(salvarVenda(c, originador, 'travas', trava('t3'))).rejects.toThrow();
+  });
+  it('as duas pessoas mexem na mesma trava ao mesmo tempo: fica tudo', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    await salvarVenda(a, gestor, 'travas', trava('t4'));
+    await sincronizar(a, servidor(gestor));
+    await sincronizar(b, servidor(financeiro));
+    const aberta = (await b.travas.get('t4'))!;
+    await liquidarTrava(a, gestor, 't4', { data: '2027-07-20', contratos: 4, preco: 400, tipo: 'liquidacao' });
+    await salvarVenda(b, financeiro, 'travas', { ...aberta, numeroContrato: '123' }, aberta);
+    await sincronizar(a, servidor(gestor));
+    await sincronizar(b, servidor(financeiro));
+    await sincronizar(a, servidor(gestor));
+    for (const x of [a, b]) {
+      const t = (await x.travas.get('t4'))!;
+      expect(t.numeroContrato).toBe('123');
+      expect(t.liquidacoes).toHaveLength(1);
+    }
+  });
+  it('a exclusão chega ao outro aparelho', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    await salvarVenda(a, financeiro, 'travas', trava('t5'));
+    await sincronizar(a, servidor(financeiro));
+    await sincronizar(b, servidor(gestor));
+    await excluirVenda(a, financeiro, 'travas', 't5');
+    await sincronizar(a, servidor(financeiro));
+    await sincronizar(b, servidor(gestor));
+    expect(await b.travas.get('t5')).toBeUndefined();
+  });
+  it('quem ganha o perfil Financeiro depois passa a receber as travas antigas', async () => {
+    const a = aparelho();
+    await sincronizar(a, servidor(balanceiro));
+    expect(await a.travas.count()).toBe(0);
+    await recomecarParceiros(a);
+    await sincronizar(a, servidor(financeiro));
+    expect(await a.travas.count()).toBeGreaterThan(0);
   });
 });

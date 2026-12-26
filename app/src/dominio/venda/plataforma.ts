@@ -1,0 +1,479 @@
+/**
+ * Plataforma de venda: compras a travar, travas, lotes finalidade e caixa.
+ * As compras finalizadas no app de compra entram sozinhas: são calculadas na
+ * hora a partir dos registros de lá, e aqui fica gravado só o que foi alterado.
+ */
+import { BASE_PADRAO, type BasePremissas, type ResultadoCalculo } from '../precificacao/motor';
+import { CATEGORIAS_GTA, RACAS } from '../compra/cadastros-padrao';
+import { dataLocal, somarDias } from '../compra/datas';
+import { totaisDesembarque } from '../compra/gta';
+import type { AnimalPesado, Carimbo, Cotacao, Desembarque, GTA, Negociacao, Oportunidade } from '../compra/tipos';
+import { visaoOportunidade } from '../compra/visao-oportunidade';
+import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba } from './trava';
+
+export type Ferramenta = 'ndf' | 'termo' | 'acumulador' | 'knockin';
+export const FERRAMENTAS: { id: Ferramenta; nome: string; cor: string }[] = [
+  { id: 'ndf', nome: 'NDF', cor: '#a05a00' },
+  { id: 'termo', nome: 'Termo', cor: '#3f7fd1' },
+  { id: 'acumulador', nome: 'Acumulador', cor: '#d99a1c' },
+  { id: 'knockin', nome: 'Knock-in', cor: '#7a4fa3' },
+];
+export const nomeFerramenta = (f?: Ferramenta) => FERRAMENTAS.find((x) => x.id === f)?.nome ?? '—';
+/** percentual usado nas compras de novembro e dezembro de 2026 */
+export const PERCENTUAL_PADRAO = 0.8;
+export const FAZENDAS_VENDA = ['Verde', 'Serrinha', 'JB', 'Guiratinga', 'Aurora'];
+
+/* ---------------------------------------------------------------- registros */
+
+/** Uma compra a travar (aba "Compras de Gado"). */
+export interface Posicao extends Partial<Carimbo> {
+  id: string;
+  origem: 'compra' | 'manual' | 'planilha';
+  oportunidadeId?: string;
+  pedido?: string;
+  fornecedor?: string;
+  fazenda: string;
+  /** data lançada: 7 dias após a compra */
+  dataLancada: string;
+  sexo: string;
+  raca: string;
+  cabecas: number;
+  arrobaMedia?: number;
+  /** @ por cabeça no abate */
+  arrobasAbate: number;
+  /** dias até a venda, contados da data lançada */
+  dias: number;
+  /** R$/@ pago na compra */
+  valorCompra?: number;
+  /** R$/@ de venda usado no cálculo da compra */
+  precoPrevisto?: number;
+  /** menor R$/@ de venda sem prejuízo, com juros, frete e imposto */
+  equilibrio?: number;
+  percentual: number;
+  /** contratos a executar digitados (vazio = percentual × calculados) */
+  paraExecutar?: number;
+  /** contratos já executados que vieram da planilha, sem trava ligada */
+  executadosPlanilha?: number;
+  /** lote(s) finalidade, ex.: "ROO-277 / ROO-278" */
+  lote?: string;
+  ferramenta?: Ferramenta;
+  /** nível planejado, R$/@ */
+  nivel?: number;
+  observacao?: string;
+}
+
+/** O que fica gravado: tudo, ou só as mudanças quando a compra veio do app. */
+export type PosicaoGravada = Partial<Posicao> & Pick<Posicao, 'id' | 'origem'>;
+
+export interface Liquidacao {
+  id: string;
+  data: string;
+  contratos: number;
+  /** preço de liquidação, R$/@ */
+  preco?: number;
+  tipo: 'liquidacao' | 'rolagem' | 'caducou';
+}
+
+/** Uma trava negociada (aba "BOI FIXADO"). */
+export interface Trava extends Partial<Carimbo> {
+  id: string;
+  data: string;
+  /** aaaa-mm */
+  mesVencimento: string;
+  ferramenta: Ferramenta;
+  contraparte: string;
+  contratos: number;
+  valorTravado: number;
+  /** frações do valor travado */
+  base?: number;
+  angus?: number;
+  /** soma das bonificações em R$/@ (EU, Hilton, couro e outras) */
+  bonificacoes?: number;
+  custoOpcao?: number;
+  descricao?: string;
+  /** knock-in: o mercado tocou a barreira */
+  tocouBarreira?: boolean;
+  posicaoId?: string;
+  pedido?: string;
+  lote?: string;
+  fazenda?: string;
+  sexoRaca?: string;
+  numeroContrato?: string;
+  assinado?: boolean;
+  cabecas?: number;
+  arrobasEntregues?: number;
+  cabecasEntregues?: number;
+  liquidacoes: Liquidacao[];
+  /** trava que foi rolada para esta */
+  rolagemDe?: string;
+  observacao?: string;
+}
+
+/** Retrato do lote no Multbovinos, trazido pelo Gerador de Relatórios. */
+export interface RetratoMultbovinos {
+  em: string;
+  cabecas: number;
+  local?: string;
+  dataEntrada?: string;
+  pesoInicialKg?: number;
+  ultimoPesoKg?: number;
+  dataUltimoPeso?: string;
+  /** entrada no SISBOV do último animal: é ele que segura a noventena */
+  dataSisbov?: string;
+  semSisbov: number;
+  fornecedores: string[];
+}
+
+/** Um lote finalidade (aba "Planejamento e execução"). */
+export interface Lote extends Partial<Carimbo> {
+  id: string;
+  nome: string;
+  fazenda: string;
+  sexo: string;
+  raca: string;
+  cabecas: number;
+  mortes?: number;
+  enfermos?: number;
+  recria?: { pasto?: string; data: string; pesoKg: number; gmd: number; dias: number };
+  baia?: string;
+  /** realizado (ou previsto, sem recria) da entrada na engorda */
+  engordaData?: string;
+  engordaPesoKg?: number;
+  engordaGmd: number;
+  engordaDias: number;
+  rc: number;
+  frigorifico?: string;
+  /** venda no balcão: preço do dia, sem trava antecipada */
+  balcao?: boolean;
+  precoVenda?: number;
+  dataSisbov?: string;
+  custoDiaRecria?: number;
+  custoDiaEngorda?: number;
+  valorCompraCab?: number;
+  /** embarque realizado */
+  embarcadoEm?: string;
+  ov?: string;
+  recebimentoEm?: string;
+  /** acerto do frigorífico, R$ */
+  acerto?: number;
+  recebido?: boolean;
+  multbovinos?: RetratoMultbovinos;
+  observacao?: string;
+}
+
+/* ---------------------------------------------------------------- compras do app */
+
+export interface CompraDoApp {
+  op: Oportunidade;
+  neg?: Negociacao;
+  animais: AnimalPesado[];
+  gtas: GTA[];
+  desembarques: Desembarque[];
+  cotacao?: Cotacao;
+  fornecedor: string;
+}
+
+const media = (v: { x?: number | null; q: number }[]) => {
+  const c = v.filter((i) => i.x != null && Number.isFinite(i.x) && i.q > 0);
+  const q = c.reduce((s, i) => s + i.q, 0);
+  return q ? c.reduce((s, i) => s + i.x! * i.q, 0) / q : undefined;
+};
+
+/** Arroba de venda que zera o lucro, com o que foi pago de verdade. */
+export function equilibrioDaCompra(r: ResultadoCalculo, valorArroba: number, B: BasePremissas = BASE_PADRAO): number | undefined {
+  if (!(valorArroba > 0) || !(r.arrobaAbate > 0)) return undefined;
+  const compra = valorArroba * r.arroba;
+  const juros = compra * ((1 + r.jurosMes) ** (r.dias / (B.geral.diasMes || 30.4)) - 1);
+  return (compra + (r.comissao + r.fretePorArroba) * r.arroba + r.custoProducao + juros) / (r.arrobaAbate * (1 - r.impostoPct));
+}
+
+/** Compra finalizada → uma posição a travar por sexo e raça. */
+export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO): Posicao[] {
+  const { op } = c;
+  // sem o preço da B3 na oportunidade ainda dá para estimar dias e @ de abate
+  const semB3 = !(op.precoB3 && op.precoB3 > 0);
+  const v = visaoOportunidade(semB3 ? { ...op, precoB3: c.cotacao?.precoB3 || 1 } : op, c.animais, B);
+  const chegada = new Map(totaisDesembarque(c.gtas, c.desembarques).map((t) => [t.categoriaGTA, t.vivos + t.excedentes]));
+  const compradas = new Map<string, number>();
+  for (const i of op.itens) compradas.set(i.categoriaGTA, (compradas.get(i.categoriaGTA) ?? 0) + i.quantidade);
+
+  const entrada = c.neg?.dataEmbarque
+    ? somarDias(c.neg.dataEmbarque, DIAS_ATE_LANCAR)
+    : c.desembarques.length ? dataLocal(c.desembarques.map((d) => d.criadoEm).sort()[0]) : somarDias(dataLocal(op.finalizadaEm ?? op.criadoEm), DIAS_ATE_LANCAR);
+
+  const grupos = new Map<string, { sexo: string; raca: string; ks: number[] }>();
+  op.itens.forEach((i, k) => {
+    const sexo = CATEGORIAS_GTA.find((x) => x.codigo === i.categoriaGTA)?.sexo === 'F' ? 'Fêmea' : 'Macho';
+    const raca = RACAS.find((x) => x.codigo === i.raca)?.descricao ?? i.raca;
+    const chave = `${sexo}-${i.raca}`;
+    const g = grupos.get(chave) ?? { sexo, raca, ks: [] };
+    g.ks.push(k);
+    grupos.set(chave, g);
+  });
+  return [...grupos].map(([chave, g]) => {
+    const linhas = g.ks.map((k) => {
+      const i = op.itens[k];
+      const r = v.linhas[k].cotacao.resultado;
+      const naFazenda = chegada.get(i.categoriaGTA);
+      const q = naFazenda != null && compradas.get(i.categoriaGTA) ? (i.quantidade * naFazenda) / compradas.get(i.categoriaGTA)! : i.quantidade;
+      return { i, r, q, arroba: v.linhas[k].arrobaCalculadora };
+    });
+    const m = (f: (l: (typeof linhas)[number]) => number | null | undefined) => media(linhas.map((l) => ({ x: f(l), q: l.q })));
+    return {
+      id: `op-${op.id}-${chave}`, origem: 'compra' as const, oportunidadeId: op.id,
+      pedido: op.numeroPedidoSAP, fornecedor: c.fornecedor, fazenda: op.fazendaId, dataLancada: entrada,
+      sexo: g.sexo, raca: g.raca, cabecas: Math.round(linhas.reduce((s, l) => s + l.q, 0)),
+      arrobaMedia: m((l) => l.arroba || null),
+      arrobasAbate: m((l) => l.r?.arrobaAbate) ?? c.cotacao?.arrobaAbate ?? 0,
+      dias: Math.round(m((l) => l.r?.dias) ?? c.cotacao?.dias ?? 0),
+      valorCompra: m((l) => l.i.valorArrobaNegociado),
+      precoPrevisto: (semB3 ? c.cotacao?.precoB3 : op.precoB3) || undefined,
+      equilibrio: m((l) => (l.r && l.i.valorArrobaNegociado ? equilibrioDaCompra(l.r, l.i.valorArrobaNegociado, B) : null)),
+      percentual: PERCENTUAL_PADRAO,
+    };
+  });
+}
+
+/** Junta as compras do app com o que foi gravado na plataforma. */
+export function juntarPosicoes(compras: CompraDoApp[], gravadas: PosicaoGravada[], B: BasePremissas = BASE_PADRAO): Posicao[] {
+  const porId = new Map(gravadas.map((g) => [g.id, g]));
+  // pedido que já veio da planilha não conta duas vezes
+  const daPlanilha = new Set(gravadas.flatMap((g) => (g.origem === 'planilha' && g.pedido ? [g.pedido] : [])));
+  const doApp = compras.filter((c) => !c.op.numeroPedidoSAP || !daPlanilha.has(c.op.numeroPedidoSAP)).flatMap((c) => posicoesDaCompra(c, B)).map((p) => {
+    const g = porId.get(p.id);
+    porId.delete(p.id);
+    return g ? { ...p, ...g } : p;
+  });
+  // compra reaberta no app some daqui até ser finalizada de novo; as demais são completas
+  return [...doApp, ...([...porId.values()].filter((g) => g.origem !== 'compra') as Posicao[])];
+}
+
+/** Só o que difere da compra original (para o app de compra continuar mandando no resto). */
+export function mudancasDaPosicao(original: Posicao | undefined, editada: Posicao): PosicaoGravada {
+  if (!original || editada.origem !== 'compra') return editada;
+  const d: Record<string, unknown> = { id: editada.id, origem: 'compra', oportunidadeId: editada.oportunidadeId };
+  for (const [k, x] of Object.entries(editada)) if (x !== undefined && x !== (original as unknown as Record<string, unknown>)[k]) d[k] = x;
+  return d as unknown as PosicaoGravada;
+}
+
+/* ---------------------------------------------------------------- travas */
+
+export const contratosLiquidados = (t: Trava) => t.liquidacoes.reduce((s, l) => s + l.contratos, 0);
+export const contratosAbertos = (t: Trava) => Math.max(0, t.contratos - contratosLiquidados(t));
+/** contratos que protegem ou protegeram (os rolados contam na trava nova; os que caducaram, não) */
+const contratosDaTrava = (t: Trava) => t.contratos - t.liquidacoes.filter((l) => l.tipo !== 'liquidacao').reduce((s, l) => s + l.contratos, 0);
+
+export function precoFinalTrava(t: Trava): number {
+  return valorFinalArroba({ valorTravado: t.valorTravado, base: (t.base ?? 0) + (t.angus ?? 0), bonificacoes: t.bonificacoes, custoOpcao: t.custoOpcao });
+}
+
+/** Resultado financeiro das liquidações. Termo é entrega física: não tem ajuste. */
+export function resultadoTrava(t: Trava): number {
+  if (t.ferramenta === 'termo') return 0;
+  return t.liquidacoes.reduce((s, l) => {
+    if (l.preco == null || l.tipo === 'caducou') return s;
+    const r = resultadoNDF(t.valorTravado, l.preco, l.contratos);
+    // knock-in sem tocar a barreira: garante o piso e não paga na alta
+    return s + (t.ferramenta === 'knockin' && !t.tocouBarreira ? Math.max(0, r) : r);
+  }, 0);
+}
+
+export type SituacaoTrava = 'Aberta' | 'Parcial' | 'Liquidada' | 'Rolada' | 'Caducou';
+export function situacaoTrava(t: Trava): SituacaoTrava {
+  if (!t.liquidacoes.length) return 'Aberta';
+  if (contratosAbertos(t) > 0) return 'Parcial';
+  if (t.liquidacoes.every((l) => l.tipo === 'caducou')) return 'Caducou';
+  return t.liquidacoes.every((l) => l.tipo === 'rolagem') ? 'Rolada' : 'Liquidada';
+}
+
+/** Nomes de lote citados em um texto como "ROO-277 / ROO-278". */
+export function nomesDeLote(texto?: string): string[] {
+  return (texto ?? '').split(/[/;,]| e /).map(normalizarLote).filter(Boolean);
+}
+export const normalizarLote = (s: string) => s.toUpperCase().replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+
+export const travasDoLote = (lote: Pick<Lote, 'nome'>, travas: Trava[]) => travas.filter((t) => nomesDeLote(t.lote).includes(normalizarLote(lote.nome)));
+
+/* ---------------------------------------------------------------- contas de cada linha */
+
+export function contaPosicao(p: Posicao, travas: Trava[]) {
+  const n = necessidadeTrava({ dataLancada: p.dataLancada, dias: p.dias, cabecas: p.cabecas, arrobasPorCabeca: p.arrobasAbate, percentual: p.percentual });
+  const ligadas = travas.filter((t) => t.posicaoId === p.id);
+  const paraExecutar = p.paraExecutar ?? n.contratosParaExecutar;
+  const executados = ligadas.reduce((s, t) => s + contratosDaTrava(t), 0) + (p.executadosPlanilha ?? 0);
+  return { ...n, paraExecutar, executados, // a planilha traz contratos quebrados: diferença menor que meio contrato não é pendência
+    pendentes: Math.round(contratosPendentes(paraExecutar, executados)) || 0, travas: ligadas };
+}
+
+/** O nível oferecido cobre o preço usado na compra e o ponto de equilíbrio? */
+export function avaliarNivel(p: Pick<Posicao, 'precoPrevisto' | 'equilibrio'>, precoFinal: number): { tipo: 'bom' | 'atencao' | 'ruim' | 'sem_base'; texto: string } {
+  if (p.equilibrio != null && precoFinal < p.equilibrio) return { tipo: 'ruim', texto: 'Abaixo do ponto de equilíbrio: fecha prejuízo.' };
+  if (p.precoPrevisto != null && precoFinal < p.precoPrevisto) return { tipo: 'atencao', texto: 'Abaixo do preço previsto na compra: a margem fica menor.' };
+  if (p.precoPrevisto != null) return { tipo: 'bom', texto: 'Cobre o preço previsto na compra.' };
+  if (p.equilibrio != null) return { tipo: 'bom', texto: 'Acima do ponto de equilíbrio.' };
+  return { tipo: 'sem_base', texto: 'Sem preço previsto nem ponto de equilíbrio para comparar.' };
+}
+
+export const cabecasDoLote = (l: Pick<Lote, 'cabecas' | 'mortes' | 'enfermos'>) => Math.max(0, l.cabecas - (l.mortes ?? 0) - (l.enfermos ?? 0));
+
+export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
+  const real = l.engordaData && l.engordaPesoKg;
+  const p = projetarLote({
+    dataEntradaRecria: l.recria?.data ?? l.engordaData ?? dataLocal(new Date()),
+    pesoEntradaKg: l.recria?.pesoKg ?? l.engordaPesoKg ?? 0,
+    recria: { dias: l.recria?.dias ?? 0, gmd: l.recria?.gmd ?? 0 },
+    engorda: { dias: l.engordaDias, gmd: l.engordaGmd },
+    rc: l.rc, cabecas: cabecasDoLote(l),
+    engordaReal: real ? { data: l.engordaData, pesoKg: l.engordaPesoKg } : undefined,
+  });
+  const embarque = l.embarcadoEm ?? p.dataEmbarque;
+  const recebimento = l.recebimentoEm ?? somarDias(embarque, 31);
+  const ligadas = travasDoLote(l, travas);
+  // trava dividida entre vários lotes: parte igual para cada um
+  const contratosTravados = ligadas.reduce((s, t) => s + contratosDaTrava(t) / Math.max(1, nomesDeLote(t.lote).length), 0);
+  const precoDasTravas = media(ligadas.map((t) => ({ x: precoFinalTrava(t), q: t.contratos })));
+  const preco = l.precoVenda ?? precoDasTravas;
+  const custoRecria = l.recria ? (l.custoDiaRecria ? l.custoDiaRecria * l.recria.dias : undefined) : 0;
+  const producao = l.custoDiaEngorda && custoRecria != null ? l.custoDiaEngorda * l.engordaDias + custoRecria : undefined;
+  return {
+    ...p, dataEmbarque: embarque, dataRecebimento: recebimento, cabecasVenda: cabecasDoLote(l), travas: ligadas, contratosTravados,
+    preco, precoEhTrava: l.precoVenda == null && preco != null,
+    faturamento: preco != null ? preco * p.arrobas : undefined,
+    noventena: l.dataSisbov ? noventena(l.dataSisbov, embarque) : null,
+    /** null quando falta custo: um valor baixo demais não pode servir para decidir */
+    equilibrio: l.valorCompraCab && producao && p.arrobasPorCabeca > 0 ? (l.valorCompraCab + producao) / (p.arrobasPorCabeca * (1 - impostoPct)) : null,
+  };
+}
+export type ContaLote = ReturnType<typeof contaLote>;
+
+/* ---------------------------------------------------------------- exposição por mês */
+
+export interface MesExposicao {
+  /** aaaa-mm */
+  mes: string;
+  producao: number;
+  travado: Record<Ferramenta, number>;
+  totalTravado: number;
+  semTrava: number;
+  /** travado acima da produção prevista do mês */
+  excedente: number;
+  cabecas: number;
+}
+
+/** Compras cujos animais ainda não estão em um lote finalidade cadastrado. */
+export function posicoesSemLote(posicoes: Posicao[], lotes: Lote[]): Posicao[] {
+  const nomes = new Set(lotes.map((l) => normalizarLote(l.nome)));
+  return posicoes.filter((p) => !nomesDeLote(p.lote).some((n) => nomes.has(n)));
+}
+
+/** Arrobas a vender × travadas, por mês. Atrasados entram no mês atual. */
+export function exposicao(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string): MesExposicao[] {
+  const atual = hoje.slice(0, 7);
+  const m = new Map<string, MesExposicao>();
+  const doMes = (mes: string) => {
+    const k = mes < atual ? atual : mes;
+    let x = m.get(k);
+    if (!x) m.set(k, (x = { mes: k, producao: 0, travado: { ndf: 0, termo: 0, acumulador: 0, knockin: 0 }, totalTravado: 0, semTrava: 0, excedente: 0, cabecas: 0 }));
+    return x;
+  };
+  for (const l of lotes) {
+    if (l.embarcadoEm) continue;
+    const c = contaLote(l);
+    const x = doMes(c.dataEmbarque.slice(0, 7));
+    x.producao += c.arrobas;
+    x.cabecas += c.cabecasVenda;
+  }
+  for (const p of posicoesSemLote(posicoes, lotes)) {
+    const venda = somarDias(p.dataLancada, p.dias);
+    // compra antiga sem lote ligado: já foi vendida
+    if (venda.slice(0, 7) < atual) continue;
+    const x = doMes(venda.slice(0, 7));
+    x.producao += p.cabecas * p.arrobasAbate;
+    x.cabecas += p.cabecas;
+  }
+  for (const t of travas) {
+    const a = contratosAbertos(t) * ARROBAS_POR_CONTRATO;
+    if (!a) continue;
+    const x = doMes(t.mesVencimento);
+    x.travado[t.ferramenta] += a;
+    x.totalTravado += a;
+  }
+  for (const x of m.values()) {
+    x.semTrava = Math.max(0, x.producao - x.totalTravado);
+    x.excedente = Math.max(0, x.totalTravado - x.producao);
+  }
+  return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes));
+}
+
+/* ---------------------------------------------------------------- conferência */
+
+export interface Aviso {
+  nivel: 'grave' | 'atencao';
+  tipo: 'Rolar trava' | 'Trava vencida' | 'Falta travar' | 'Noventena' | 'Frigorífico' | 'Embarque atrasado' | 'Quantidade' | 'Recebimento' | 'Preço';
+  texto: string;
+  /** tela que resolve */
+  rota: string;
+}
+
+const rotulo = (mes: string) => mes.split('-').reverse().join('/');
+const br = (d: string) => d.split('-').reverse().join('/');
+
+/** A "Conferência entre as etapas" do processo, feita sozinha. */
+export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string): Aviso[] {
+  const a: Aviso[] = [];
+  const daqui = (dias: number) => somarDias(hoje, dias);
+  for (const t of travas) {
+    if (contratosAbertos(t) > 0 && t.mesVencimento < hoje.slice(0, 7))
+      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: `/travas/${t.id}`, texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} de ${rotulo(t.mesVencimento)} (${t.lote || t.pedido || 'sem lote'}) ainda tem ${contratosAbertos(t)} contratos em aberto.` });
+  }
+  for (const l of lotes) {
+    if (l.embarcadoEm) {
+      const c = contaLote(l, travas);
+      if (l.ov && !l.recebido && l.acerto == null && c.dataRecebimento < hoje)
+        a.push({ nivel: 'atencao', tipo: 'Recebimento', rota: `/lotes/${l.id}`, texto: `${l.nome}: recebimento previsto para ${br(c.dataRecebimento)} ainda sem acerto.` });
+      continue;
+    }
+    const c = contaLote(l, travas);
+    if (c.dataEmbarque < hoje) a.push({ nivel: 'grave', tipo: 'Embarque atrasado', rota: `/lotes/${l.id}`, texto: `${l.nome}: embarque era ${br(c.dataEmbarque)}. Registre o embarque ou ajuste os dias.` });
+    for (const t of c.travas) {
+      if (contratosAbertos(t) && t.mesVencimento >= hoje.slice(0, 7) && conferirMes(t.mesVencimento, c.dataEmbarque) === 'rolar')
+        a.push({ nivel: 'grave', tipo: 'Rolar trava', rota: `/travas/${t.id}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });
+    }
+    if (c.noventena && !c.noventena.atende) a.push({ nivel: 'grave', tipo: 'Noventena', rota: `/lotes/${l.id}`, texto: `${l.nome} só libera em ${br(c.noventena.liberadoEm)}, depois do embarque de ${br(c.dataEmbarque)}.` });
+    if (!l.frigorifico && c.dataEmbarque <= daqui(45)) a.push({ nivel: 'atencao', tipo: 'Frigorífico', rota: `/lotes/${l.id}`, texto: `${l.nome} embarca em ${br(c.dataEmbarque)} e está sem frigorífico.` });
+    if (l.multbovinos && l.multbovinos.cabecas !== c.cabecasVenda)
+      a.push({ nivel: 'atencao', tipo: 'Quantidade', rota: `/lotes/${l.id}`, texto: `${l.nome}: ${c.cabecasVenda} cabeças no plano e ${l.multbovinos.cabecas} no Multbovinos.` });
+  }
+  for (const p of posicoes) {
+    const c = contaPosicao(p, travas);
+    if (c.dataVenda < hoje) continue;
+    const quem = [p.lote || p.pedido, p.fornecedor].filter(Boolean).join(' · ') || 'Compra sem pedido';
+    if (c.pendentes < 0) a.push({ nivel: c.dataVenda <= daqui(90) ? 'grave' : 'atencao', tipo: 'Falta travar', rota: `/compras/${encodeURIComponent(p.id)}`, texto: `${quem}: faltam ${-c.pendentes} contratos para ${rotulo(c.mesTrava)}.` });
+    for (const t of c.travas) if (contratosAbertos(t) && p.equilibrio != null && precoFinalTrava(t) < p.equilibrio)
+      a.push({ nivel: 'grave', tipo: 'Preço', rota: `/travas/${t.id}`, texto: `${quem}: trava abaixo do ponto de equilíbrio.` });
+  }
+  return a.sort((x, y) => (x.nivel === y.nivel ? 0 : x.nivel === 'grave' ? -1 : 1));
+}
+
+/* ---------------------------------------------------------------- caixa */
+
+export interface MesCaixa { mes: string; vendas: number; lotesSemPreco: number; ajustes: number }
+
+/** Recebimento das vendas e ajustes das travas financeiras, por mês. */
+export function caixaPorMes(lotes: Lote[], travas: Trava[], desde: string): MesCaixa[] {
+  const m = new Map<string, MesCaixa>();
+  const doMes = (mes: string) => m.get(mes) ?? m.set(mes, { mes, vendas: 0, lotesSemPreco: 0, ajustes: 0 }).get(mes)!;
+  for (const l of lotes) {
+    const c = contaLote(l, travas);
+    const mes = c.dataRecebimento.slice(0, 7);
+    if (mes < desde) continue;
+    const v = l.acerto ?? c.faturamento;
+    if (v == null) doMes(mes).lotesSemPreco++;
+    else doMes(mes).vendas += v;
+  }
+  for (const t of travas) for (const q of t.liquidacoes) {
+    const mes = q.data.slice(0, 7);
+    if (mes >= desde) doMes(mes).ajustes += resultadoTrava({ ...t, liquidacoes: [q] });
+  }
+  return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes));
+}

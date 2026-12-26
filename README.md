@@ -156,7 +156,7 @@ O que os testes conferem:
 Sem configurar a nuvem, o app roda em **modo de teste** (sem login, perfil trocado no topo).
 Para ligar o login:
 
-1. Crie o projeto no Supabase e rode `0001`, `0002` e `0003` de `supabase/migrations/` no SQL Editor.
+1. Crie o projeto no Supabase e rode `0001`, `0002`, `0003` e `0004` de `supabase/migrations/` no SQL Editor.
 2. **Authentication → Sign In / Providers**: desligue "Allow new users to sign up".
 3. Crie o primeiro usuário em **Authentication → Users** e rode no SQL Editor:
    `select tornar_administrador('email', 'Nome');`
@@ -169,6 +169,17 @@ sem internet; um bloqueio só chega ao aparelho quando ele volta a ter conexão.
 
 Os lançamentos são gravados no aparelho e trocados com a nuvem (`app/src/dados/sincronizacao.ts`):
 a cada 30 segundos, ao gravar e quando a internet volta. O topo do app mostra o que falta enviar.
+
+## Plataforma de venda
+
+Outro site, com link próprio, em `app/venda/` (trava, lotes, embarques e caixa). Usa o mesmo
+código, a mesma base e o mesmo login do app de compra; só Gestor e Financeiro entram.
+
+- Em teste: `npm run dev` e abra http://localhost:5173/venda/
+- Publicar: `npm run build:venda`, saída em `app/dist-venda` (projeto separado no Cloudflare Pages).
+- Ligação entre os dois: `VITE_URL_VENDA` (no app de compra) e `VITE_URL_COMPRA` (na plataforma).
+- Compra finalizada entra sozinha em "Compras a travar" (`dominio/venda/plataforma.ts`).
+- Multbovinos: hoje pelo Excel do Gerador de Relatórios (`integracoes/multbovinos-lotes.ts`).
 
 ## Instalar no iPhone
 
@@ -200,3 +211,5 @@ botão Compartilhar → **Adicionar à Tela de Início**.
 12. Entrada na fazenda = embarque + 7 dias; abate = entrada + dias na fazenda (igual à calculadora).
 13. Aparte estimado pelo peso de chegada (origem − quebra); animal sem pesagem usa o peso médio da linha.
 14. Um contrato de boi gordo da B3 = 330 @.
+15. Venda: a trava sugerida é 80% da produção; a noventena conta da Data Identificação SISBOV.
+16. Venda: pedido que veio da planilha não é contado de novo quando a compra também está no app.

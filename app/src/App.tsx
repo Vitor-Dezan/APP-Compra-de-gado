@@ -4,7 +4,7 @@ import { banco } from './dados/banco-local';
 import { baixarDadosDaEmpresa, premissasProntas } from './dados/empresa';
 import { iniciarSincronizacao, sincronizarAgora, useSituacaoNuvem } from './dados/nuvem-sync';
 import { semear } from './dados/semente';
-import { conferirAcesso, MODO_TESTE, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
+import { conferirAcesso, MODO_TESTE, podeFazer, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
 import type { Perfil } from './dominio/compra/tipos';
 import Calculadora from './telas/Calculadora';
 import ListaNegociacoes from './telas/ListaNegociacoes';
@@ -19,6 +19,9 @@ import TelaNegociacao from './telas/TelaNegociacao';
 import TelaOportunidade from './telas/TelaOportunidade';
 import TelaPesagem from './telas/TelaPesagem';
 import TelaUsuarios from './telas/TelaUsuarios';
+
+/** Plataforma de venda: site separado, mesma base e mesmo login (em teste, no mesmo servidor). */
+const URL_VENDA = (import.meta.env.VITE_URL_VENDA as string | undefined) || (MODO_TESTE ? '/venda/' : '');
 
 const MODULOS = [
   { nome: 'Modelo de dados e motor de cálculo', fase: 1, rota: '/calculadora' },
@@ -90,6 +93,7 @@ function Cabecalho() {
         <NavLink to="/calculadora">Calculadora</NavLink>
         <NavLink to="/cadastros">Cadastros</NavLink>
         {(MODO_TESTE || u.administrador) && <NavLink to="/usuarios">Usuários</NavLink>}
+        {URL_VENDA && podeFazer(u, 'financeiro') && <a href={URL_VENDA}>Venda ↗</a>}
       </nav>
     </header>
   );

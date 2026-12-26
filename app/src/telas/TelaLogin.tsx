@@ -30,11 +30,11 @@ function Quadro(p: { titulo: string; texto: string; botao: string; aoEnviar: () 
   );
 }
 
-export function TelaLogin() {
+export function TelaLogin(p: { titulo?: string }) {
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   return (
-    <Quadro titulo="Compra de Gado" texto="Entre com o acesso criado pelo administrador. Esqueceu a senha? Peça uma nova a ele." botao="Entrar" aoEnviar={() => entrar(email, senha)}>
+    <Quadro titulo={p.titulo ?? 'Compra de Gado'} texto="Entre com o acesso criado pelo administrador. Esqueceu a senha? Peça uma nova a ele." botao="Entrar" aoEnviar={() => entrar(email, senha)}>
       <label>E-mail<input type="email" autoComplete="username" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label>Senha<input type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></label>
     </Quadro>

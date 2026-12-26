@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { avaliarNivel, caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, juntarPosicoes, mudancasDaPosicao, posicoesDaCompra, precoFinalTrava, resultadoTrava, situacaoTrava, type CompraDoApp, type Lote, type Posicao, type Trava } from './plataforma';
+import { lerPlanilha } from './planilha';
+import { animaisDoRelatorio, resumirLotes } from '../../integracoes/multbovinos-lotes';
+import type { Oportunidade } from '../compra/tipos';
+
+const trava = (x: Partial<Trava> = {}): Trava => ({ id: 't', data: '2026-12-08', mesVencimento: '2027-07', ferramenta: 'ndf', contraparte: 'X', contratos: 7, valorTravado: 364, liquidacoes: [], ...x });
+const pos = (x: Partial<Posicao> = {}): Posicao => ({ id: 'p', origem: 'manual', fazenda: 'Verde', dataLancada: '2026-12-08', sexo: 'Macho', raca: 'Nelore', cabecas: 168, arrobasAbate: 22.54, dias: 233, percentual: 0.8, ...x });
+const lote = (x: Partial<Lote> = {}): Lote => ({ id: 'l', nome: 'ROO-1', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 100, engordaData: '2027-01-01', engordaPesoKg: 400, engordaGmd: 1, engordaDias: 100, rc: 0.55, ...x });
+
+describe('travas', () => {
+  it('SERR-74: liquidar 7 contratos a 405,50 dá -R$ 95.865', () => {
+    const t = trava({ liquidacoes: [{ id: '1', data: '2027-07-01', contratos: 7, preco: 405.5, tipo: 'liquidacao' }] });
+    expect(resultadoTrava(t)).toBeCloseTo(-95865, 6);
+    expect(situacaoTrava(t)).toBe('Liquidada');
+  });
+  it('termo é entrega física; knock-in sem barreira não paga na alta', () => {
+    const l = [{ id: '1', data: '2027-07-01', contratos: 7, preco: 405.5, tipo: 'liquidacao' as const }];
+    expect(resultadoTrava(trava({ ferramenta: 'termo', liquidacoes: l }))).toBe(0);
+    expect(resultadoTrava(trava({ ferramenta: 'knockin', liquidacoes: l }))).toBe(0);
+    expect(resultadoTrava(trava({ ferramenta: 'knockin', tocouBarreira: true, liquidacoes: l }))).toBeLessThan(0);
+  });
+  it('parcial, rolada e caducada', () => {
+    const q = (tipo: 'rolagem' | 'caducou', contratos: number) => [{ id: '1', data: '2027-07-01', contratos, tipo }];
+    expect(situacaoTrava(trava({ liquidacoes: q('rolagem', 3) }))).toBe('Parcial');
+    expect(contratosAbertos(trava({ liquidacoes: q('rolagem', 3) }))).toBe(4);
+    expect(situacaoTrava(trava({ liquidacoes: q('rolagem', 7) }))).toBe('Rolada');
+    expect(situacaoTrava(trava({ liquidacoes: q('caducou', 7) }))).toBe('Caducou');
+  });
+  it('preço final soma base, bonificação e desconta a opção', () => {
+    expect(precoFinalTrava(trava({ valorTravado: 400, base: -0.02, bonificacoes: 5, custoOpcao: 2.5 }))).toBeCloseTo(394.5, 6);
+  });
+  it('avalia contra o equilíbrio e o previsto', () => {
+    const p = { equilibrio: 381, precoPrevisto: 402 };
+    expect([370, 390, 402].map((x) => avaliarNivel(p, x).tipo)).toEqual(['ruim', 'atencao', 'bom']);
+  });
+});
+
+describe('compras a travar', () => {
+  it('ROO-288: 11,47 contratos, executar 9; rolar não conta duas vezes', () => {
+    const velha = trava({ id: 'a', posicaoId: 'p', contratos: 9, liquidacoes: [{ id: '1', data: '2027-06-01', contratos: 9, tipo: 'rolagem' }] });
+    const nova = trava({ id: 'b', posicaoId: 'p', contratos: 9, rolagemDe: 'a' });
+    const c = contaPosicao(pos(), [velha, nova]);
+    expect(c.contratosCalculados).toBeCloseTo(11.47, 2);
+    expect(c.paraExecutar).toBe(9);
+    expect(c.executados).toBe(9);
+    expect(c.pendentes).toBe(0);
+    expect(contaPosicao(pos(), []).pendentes).toBe(-9);
+  });
+  const op = {
+    id: 'x', numero: 1, controle: 'C', fornecedorBP: '1', fazendaId: 'Verde', responsavelTecnicoId: 'r', tipoCompra: 'normal', status: 'compra_finalizada',
+    numeroPedidoSAP: '4500000001', precoB3: 402, criadoEm: '2026-12-01T12:00:00Z', criadoPor: 'u', anexos: [], finalizadaEm: '2026-12-01T12:00:00Z',
+    itens: [
+      { id: '1', categoriaGTA: 'M13-24', raca: 'NE', quantidade: 100, rc: 0.5, valorArrobaNegociado: 476, pesoMedioEstimadoKg: 330 },
+      { id: '2', categoriaGTA: 'F13-24', raca: 'NE', quantidade: 50, rc: 0.5, valorArrobaNegociado: 440, pesoMedioEstimadoKg: 300 },
+    ],
+  } as unknown as Oportunidade;
+  const compra = { op, animais: [], gtas: [], desembarques: [], fornecedor: 'F' } as CompraDoApp;
+
+  it('compra finalizada vira uma linha por sexo e raça, com data e equilíbrio', () => {
+    const ps = posicoesDaCompra(compra);
+    expect(ps.map((p) => [p.sexo, p.cabecas])).toEqual([['Macho', 100], ['Fêmea', 50]]);
+    for (const p of ps) {
+      expect(p.dias).toBeGreaterThan(0);
+      expect(p.arrobasAbate).toBeGreaterThan(10);
+      expect(p.equilibrio).toBeGreaterThan(200);
+      expect(p.precoPrevisto).toBe(402);
+    }
+  });
+  it('grava só o que mudou e não duplica pedido que veio da planilha', () => {
+    const [p] = posicoesDaCompra(compra);
+    const g = mudancasDaPosicao(p, { ...p, percentual: 0.5 });
+    expect(Object.keys(g).sort()).toEqual(['id', 'oportunidadeId', 'origem', 'percentual']);
+    expect(juntarPosicoes([compra], [g])[0]).toMatchObject({ percentual: 0.5, cabecas: 100 });
+    expect(juntarPosicoes([compra], [pos({ origem: 'planilha', pedido: '4500000001' })])).toHaveLength(1);
+    expect(juntarPosicoes([], [g])).toHaveLength(0);
+  });
+});
+
+describe('lotes, exposição, avisos e caixa', () => {
+  it('soma lote e compra sem lote, e separa travado de exposto', () => {
+    const l = lote();
+    const c = contaLote(l);
+    const semLote = pos({ dataLancada: '2027-01-01', dias: 100, cabecas: 10, arrobasAbate: 20 });
+    const comLote = pos({ id: 'q', lote: 'ROO-1', dataLancada: '2027-01-01', dias: 100 });
+    const m = exposicao([semLote, comLote], [l], [trava({ mesVencimento: '2027-04', contratos: 2 })], '2027-01-10');
+    expect(m).toHaveLength(1);
+    expect(m[0].producao).toBeCloseTo(c.arrobas + 200, 6);
+    expect(m[0].totalTravado).toBe(660);
+    expect(m[0].semTrava).toBeCloseTo(c.arrobas + 200 - 660, 6);
+  });
+  it('avisa rolagem, noventena, quantidade e contratos que faltam', () => {
+    const l = lote({ dataSisbov: '2027-03-01', multbovinos: { em: '2027-01-10', cabecas: 98, semSisbov: 0, fornecedores: [] } });
+    const t = trava({ lote: 'ROO-1 / ROO-2', mesVencimento: '2027-03' });
+    const tipos = conferencias([pos()], [l], [t], '2027-01-10').map((x) => x.tipo);
+    for (const x of ['Rolar trava', 'Noventena', 'Quantidade', 'Falta travar']) expect(tipos).toContain(x);
+    expect(contaLote(l, [t]).contratosTravados).toBe(3.5);
+  });
+  it('o caixa usa o acerto; sem ele, o preço da trava, 31 dias depois do embarque', () => {
+    const t = trava({ lote: 'ROO-1', valorTravado: 400 });
+    const l = lote();
+    const [m] = caixaPorMes([l], [t], '2027-01');
+    expect(m.mes).toBe('2027-05');
+    expect(m.vendas).toBeCloseTo(contaLote(l).arrobas * 400, 4);
+    expect(caixaPorMes([lote({ acerto: 5 })], [t], '2027-01')[0].vendas).toBe(5);
+    expect(caixaPorMes([l], [], '2027-01')[0].lotesSemPreco).toBe(1);
+  });
+});
+
+describe('importações', () => {
+  const d = (s: string) => new Date(s + 'T00:00:00Z');
+  const abas = [
+    { nome: 'Compras de Gado', linhas: [['título'], ['Pedido', 'Fornecedor', 'Unidade', 'Data', 'Sexo', 'Qtd. cab', '@ Abate', 'Data Venda', 'Para Executar', 'Termo', 'NDF', 'Lote Venda'],
+      [4500000001, 'F', 'Faz. Verde', d('2026-12-08'), 'M - Nelore', 168, 22.54, d('2027-07-29'), 9, true, false, 'ROO-288'], ['Total']] },
+    { nome: 'BOI FIXADO', linhas: [['Data da Negociação', 'Mês Vencimento', 'Ano', 'Operação', 'Contratos', 'Valor @ travada', 'Diferencial de Base R$', 'Situação', 'Liquidado / NDF', 'Lote de finalidade'],
+      [d('2026-10-01'), 'Março', 2027, 'NDF - ABC', 7, 364, -0.02, 'NDF Liquidada', 405.5, 'ROO-288']] },
+    { nome: 'Planejamento', linhas: [['Unidade', 'Lote Finalidade', 'Sexo', 'Raça', 'Baia', 'Data entrada (EN)', 'Peso (EN)', 'GMD (EN)', 'Dias (EN)', 'Qtd Cab. (EN)', 'RC%', 'Data de embarque', 'Embarcado'],
+      ['Faz. Verde', 'ROO-288', 'Macho', 'Nelore', 'B1', d('2027-01-01'), 400, 1, 100, 168, 0.55, d('2027-04-11'), false],
+      ['Faz. Verde', 'ROO-100', 'Macho', 'Nelore', 'B2', d('2026-01-01'), 400, 1, 100, 168, 0.55, d('2026-04-11'), true]] },
+  ];
+  it('lê as três abas, com caixa de seleção do Excel e códigos que se repetem', () => {
+    const r = lerPlanilha(abas);
+    expect(r.posicoes).toHaveLength(1);
+    expect(r.posicoes[0]).toMatchObject({ pedido: '4500000001', fazenda: 'Verde', dias: 233, ferramenta: 'termo', paraExecutar: 9 });
+    expect(r.travas[0]).toMatchObject({ mesVencimento: '2027-03', ferramenta: 'ndf', contraparte: 'ABC', contratos: 7 });
+    expect(resultadoTrava(r.travas[0])).toBeCloseTo(-95865, 6);
+    expect(r.lotes.map((l) => l.embarcadoEm)).toEqual([undefined, '2026-04-11']);
+    expect(lerPlanilha(abas)).toEqual(r);
+  });
+  it('relatório do Multbovinos: um retrato por lote; o SISBOV mais novo segura a noventena', () => {
+    const rel = [{ nome: 'Rel', linhas: [['Lote Finalidade', 'Sexo', 'Último Peso', 'Data Identificação SISBOV', 'Fornecedor'], ['roo-1', 'M', '400,5', '01/02/2027', 'A'], ['ROO-1', 'M', 410.5, d('2027-02-10'), 'B'], ['ROO-2', 'F', null, null, 'A'], ['', 'M', 1, null, '']] }];
+    const [a, b] = resumirLotes(animaisDoRelatorio(rel), '2027-03-01');
+    expect(a).toMatchObject({ nome: 'ROO-1', sexo: 'Macho', retrato: { cabecas: 2, ultimoPesoKg: 405.5, dataSisbov: '2027-02-10', semSisbov: 0, fornecedores: ['A', 'B'] } });
+    expect(b.retrato.semSisbov).toBe(1);
+    expect(() => animaisDoRelatorio([{ nome: 'x', linhas: [['a']] }])).toThrow(/Lote Finalidade/);
+  });
+});

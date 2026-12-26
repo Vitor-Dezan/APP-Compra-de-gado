@@ -8,7 +8,7 @@ import { VitePWA } from 'vite-plugin-pwa';
  * então as premissas de custo e os parceiros de exemplo ficam de fora. Eles
  * vêm do banco depois do login (src/dados/empresa.ts).
  */
-const semDadosDaEmpresa: Plugin = {
+export const semDadosDaEmpresa: Plugin = {
   name: 'sem-dados-da-empresa',
   enforce: 'pre',
   load(id) {

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:venda": "tsc -b && vite build --config vite.venda.config.ts",
     "lint": "oxlint",
     "test": "vitest run",
     "preview": "vite preview"
@@ -19,6 +20,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
+    "read-excel-file": "^9.3.32",
     "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
