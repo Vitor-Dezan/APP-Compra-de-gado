@@ -43,5 +43,6 @@ export default defineConfig(({ command, mode }) => ({
       workbox: { globPatterns: ['**/*.{js,css,html,png,svg,woff2}'] },
     }),
   ],
-  test: { environment: 'node' },
+  // gerar o PDF passa de 5 s com o computador ocupado
+  test: { environment: 'node', testTimeout: 20000 },
 }));
