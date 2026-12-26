@@ -4,5 +4,6 @@ import '../../src/index.css';
 import '../../src/tema.css';
 import './venda.css';
 import App from './App';
+import { AvisoVersao } from '../../src/ui/AvisoVersao';
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><App /><AvisoVersao /></StrictMode>);

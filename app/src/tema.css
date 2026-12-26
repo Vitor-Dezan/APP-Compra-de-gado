@@ -194,3 +194,7 @@ tr.clicavel:hover td.seta .icone { color: var(--destaque); }
 .opcoes-perfil { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 4px 0; }
 .opcoes-perfil label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; min-height: 34px; color: var(--texto); font-size: 14px; cursor: pointer; }
 .opcoes-perfil input { width: 18px; height: 18px; min-height: 0; flex: none; margin: 0; accent-color: var(--verde); }
+/* aviso de versão nova: acima da barra de salvar */
+.aviso-versao { position: fixed; z-index: 30; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #fff; color: var(--texto); border: 1px solid var(--verde); border-radius: 12px; box-shadow: 0 10px 30px 0 rgba(34, 53, 72, 0.25); }
+.aviso-versao span { display: grid; margin-right: 8px; }
+.aviso-versao small { color: var(--rotulo); font-size: 13px; }
