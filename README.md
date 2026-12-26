@@ -156,7 +156,7 @@ O que os testes conferem:
 Sem configurar a nuvem, o app roda em **modo de teste** (sem login, perfil trocado no topo).
 Para ligar o login:
 
-1. Crie o projeto no Supabase e rode `0001` e `0002` de `supabase/migrations/` no SQL Editor.
+1. Crie o projeto no Supabase e rode `0001`, `0002` e `0003` de `supabase/migrations/` no SQL Editor.
 2. **Authentication → Sign In / Providers**: desligue "Allow new users to sign up".
 3. Crie o primeiro usuário em **Authentication → Users** e rode no SQL Editor:
    `select tornar_administrador('email', 'Nome');`
@@ -167,7 +167,8 @@ Só o **administrador** cria, altera e bloqueia acessos (menu **Usuários**). A 
 a senha provisória e escolhe a dela. Tudo vai para o log. Depois do primeiro acesso o app abre
 sem internet; um bloqueio só chega ao aparelho quando ele volta a ter conexão.
 
-Os lançamentos ainda ficam em cada aparelho: a sincronização é o próximo passo.
+Os lançamentos são gravados no aparelho e trocados com a nuvem (`app/src/dados/sincronizacao.ts`):
+a cada 30 segundos, ao gravar e quando a internet volta. O topo do app mostra o que falta enviar.
 
 ## Instalar no iPhone
 
