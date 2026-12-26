@@ -69,14 +69,6 @@ function Inicio() {
           {!MODO_TESTE && <Bloco para="/minha-senha" icone="locked" titulo="Minha senha" sub="Trocar a minha senha" />}
         </div>
       </div>
-      <div>
-        <h2 className="grupo">Sistemas</h2>
-        <div className="blocos">
-          {URL_VENDA && podeFazer(u, 'financeiro') && <Bloco site={URL_VENDA} icone="money-bills" titulo="Venda de Gado" sub="Travas, lotes e caixa" />}
-          <Bloco site="https://jotabasso.multbovinos.com/" icone="multbovinos" titulo="Multbovinos" sub="Lotes e animais" />
-          <Bloco site="https://fiori.hec.jotabasso.com.br/sap/bc/ui2/flp#Shell-home" icone="fiori" titulo="SAP Fiori" sub="Portal da Jotabasso" />
-        </div>
-      </div>
     </>
   );
 }
