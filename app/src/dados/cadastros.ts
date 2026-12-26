@@ -13,31 +13,42 @@ import type { CondicaoPagamento, LocalRecepcao, ParceiroBP, Usuario } from '../d
  */
 export async function importarBPs(db: BancoLocal, bps: ParceiroBP[]): Promise<{ novos: number; atualizados: number }> {
   return db.transaction('rw', db.parceiros, async () => {
-    const existentes = new Set((await db.parceiros.bulkGet(bps.map((b) => b.numeroBP))).filter(Boolean).map((b) => b!.numeroBP));
-    await db.parceiros.bulkPut(bps);
+    const antes = (await db.parceiros.bulkGet(bps.map((b) => b.numeroBP))).filter((b) => !!b);
+    const existentes = new Set(antes.map((b) => b.numeroBP));
+    // quem foi marcado como frigorífico no app continua sendo, mesmo que a planilha não diga
+    const frigorificos = new Set(antes.filter((b) => b.tipos.includes('frigorifico')).map((b) => b.numeroBP));
+    await db.parceiros.bulkPut(bps.map((b) => (frigorificos.has(b.numeroBP) && !b.tipos.includes('frigorifico') ? { ...b, tipos: [...b.tipos, 'frigorifico' as const] } : b)));
     const atualizados = bps.filter((b) => existentes.has(b.numeroBP)).length;
     return { novos: bps.length - atualizados, atualizados };
   });
 }
 
 /**
- * Fornecedor criado na oportunidade com o nº BP. Fica "pendente SAP" até a
+ * Fornecedor criado na oportunidade, ou frigorífico criado no lote, com o nº BP. Fica "pendente SAP" até a
  * importação trazer o cadastro oficial, que substitui este.
  */
-export async function criarFornecedor(db: BancoLocal, u: Usuario, f: { numeroBP: string; nome: string; cpfCnpj?: string }): Promise<ParceiroBP> {
+export async function criarParceiro(db: BancoLocal, u: Usuario, f: { numeroBP: string; nome: string; cpfCnpj?: string }, tipo: 'fornecedor' | 'frigorifico' = 'fornecedor'): Promise<ParceiroBP> {
+  const rotulo = tipo === 'fornecedor' ? 'fornecedor' : 'frigorífico';
   const numeroBP = f.numeroBP.trim();
   const nome = f.nome.trim().replace(/\s+/g, ' ').toUpperCase();
   const erros: string[] = [];
-  if (!podeFazer(u, 'originador') && !podeFazer(u, 'financeiro')) erros.push('Seu cargo não permite cadastrar fornecedor.');
+  if (!podeFazer(u, 'originador') && !podeFazer(u, 'financeiro')) erros.push(`Seu cargo não permite cadastrar ${rotulo}.`);
   if (!/^\d{1,10}$/.test(numeroBP)) erros.push('Informe o nº BP do SAP, só com números.');
-  if (nome.length < 3) erros.push('Informe o nome do fornecedor.');
+  if (nome.length < 3) erros.push(`Informe o nome do ${rotulo}.`);
   const doc = (f.cpfCnpj ?? '').replace(/\D/g, '');
   if (doc && doc.length !== 11 && doc.length !== 14) erros.push('O CPF tem 11 números e o CNPJ tem 14.');
   if (erros.length) throw new ErroDeRegra(erros);
   return db.transaction('rw', db.parceiros, async () => {
     const atual = await db.parceiros.get(numeroBP);
-    if (atual) throw new ErroDeRegra([`O BP ${numeroBP} já é de ${atual.nome}.${atual.tipos.includes('fornecedor') ? ' Escolha na lista de fornecedores.' : ' Ele está cadastrado, mas não como fornecedor: ajuste no SAP e importe de novo.'}`]);
-    const novo: ParceiroBP = { numeroBP, nome, ...(doc && { cpfCnpj: doc }), tipos: ['fornecedor'], origem: 'pendente_sap', atualizadoEm: new Date().toISOString() };
+    // o mesmo BP pode ser fornecedor e frigorífico: só ganha mais um tipo, com o nome do cadastro
+    if (atual && tipo === 'frigorifico' && !atual.tipos.includes(tipo)) {
+      if (atual.nome.trim().toUpperCase() !== nome) throw new ErroDeRegra([`O BP ${numeroBP} já é de ${atual.nome}. Se for o mesmo, use esse nome.`]);
+      const junto: ParceiroBP = { ...atual, tipos: [...atual.tipos, tipo], atualizadoEm: new Date().toISOString() };
+      await db.parceiros.put(junto);
+      return junto;
+    }
+    if (atual) throw new ErroDeRegra([`O BP ${numeroBP} já é de ${atual.nome}.${atual.tipos.includes(tipo) ? ' Escolha na lista.' : ' Ele está cadastrado, mas não como fornecedor: ajuste no SAP e importe de novo.'}`]);
+    const novo: ParceiroBP = { numeroBP, nome, ...(doc && { cpfCnpj: doc }), tipos: [tipo], origem: 'pendente_sap', atualizadoEm: new Date().toISOString() };
     await db.parceiros.add(novo);
     return novo;
   });

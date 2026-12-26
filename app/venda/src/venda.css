@@ -130,3 +130,9 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .com-acao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .com-acao > span { flex: 1 1 320px; }
 .avaliacao .rolagem { background: #fff; border-radius: 8px; padding: 14px 16px 16px; margin: 12px 0 5px; }
+/* liquidação e rolagem dentro do lote */
+.trava-do-lote + .trava-do-lote { margin-top: 18px; border-top: 1px solid var(--linha); padding-top: 6px; }
+.encerramento { display: grid; gap: 12px; margin-top: 12px; }
+.projetado { margin: 6px 0 16px; padding: 12px 14px; border-radius: 8px; background: #e1f4ff; }
+.grade-campos + .painel { margin-top: 14px; }
+[data-campo] { scroll-margin-top: 112px; }

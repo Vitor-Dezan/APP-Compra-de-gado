@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { BancoLocal } from './banco-local';
-import { criarFornecedor } from './cadastros';
-import { aplicarMultbovinos, criarLote, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda } from './venda';
+import { criarParceiro, importarBPs } from './cadastros';
+import { aplicarMultbovinos, criarLote, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda, trocarFrigorifico } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
-import { contaLote, contratosAbertos, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
+import { contaLote, contratosAbertos, contratosDoLote, rotaEncerrar, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
 let n = 0;
@@ -51,12 +51,42 @@ describe('gravação da venda', () => {
   });
   it('fornecedor novo: exige nº BP, não troca o de outro e respeita o cargo', async () => {
     const db = novo();
-    expect(await criarFornecedor(db, u, { numeroBP: ' 1113 ', nome: 'joão  da silva' })).toMatchObject({ numeroBP: '1113', nome: 'JOÃO DA SILVA', origem: 'pendente_sap', tipos: ['fornecedor'] });
-    await expect(criarFornecedor(db, u, { numeroBP: '1113', nome: 'OUTRO' })).rejects.toThrow('JOÃO');
-    await expect(criarFornecedor(db, u, { numeroBP: '', nome: 'OUTRO' })).rejects.toThrow('BP');
-    await expect(criarFornecedor(db, u, { numeroBP: '2', nome: 'OUTRO', cpfCnpj: '123' })).rejects.toThrow('CPF');
-    await expect(criarFornecedor(db, { ...u, perfis: ['balanceiro'] }, { numeroBP: '2', nome: 'OUTRO' })).rejects.toThrow('cargo');
+    expect(await criarParceiro(db, u, { numeroBP: ' 1113 ', nome: 'joão  da silva' })).toMatchObject({ numeroBP: '1113', nome: 'JOÃO DA SILVA', origem: 'pendente_sap', tipos: ['fornecedor'] });
+    await expect(criarParceiro(db, u, { numeroBP: '1113', nome: 'OUTRO' })).rejects.toThrow('JOÃO');
+    await expect(criarParceiro(db, u, { numeroBP: '', nome: 'OUTRO' })).rejects.toThrow('BP');
+    await expect(criarParceiro(db, u, { numeroBP: '2', nome: 'OUTRO', cpfCnpj: '123' })).rejects.toThrow('CPF');
+    await expect(criarParceiro(db, { ...u, perfis: ['balanceiro'] }, { numeroBP: '2', nome: 'OUTRO' })).rejects.toThrow('cargo');
     expect(await db.parceiros.count()).toBe(1);
+  });
+  it('frigorífico: cadastro com BP, mesmo BP do fornecedor e nome antigo trocado', async () => {
+    const db = novo();
+    await criarParceiro(db, u, { numeroBP: '10', nome: 'FRIGO A' });
+    await expect(criarParceiro(db, u, { numeroBP: '10', nome: 'FRIGO B' }, 'frigorifico')).rejects.toThrow('FRIGO A');
+    expect((await criarParceiro(db, u, { numeroBP: '10', nome: 'frigo a' }, 'frigorifico')).tipos).toEqual(['fornecedor', 'frigorifico']);
+    await expect(criarParceiro(db, u, { numeroBP: '10', nome: 'FRIGO A' }, 'frigorifico')).rejects.toThrow('lista');
+    await importarBPs(db, [{ numeroBP: '10', nome: 'FRIGO A SA', tipos: ['fornecedor'], origem: 'sap', atualizadoEm: '' }]);
+    expect(await db.parceiros.get('10')).toMatchObject({ nome: 'FRIGO A SA', tipos: ['fornecedor', 'frigorifico'] });
+    await db.lotes.bulkAdd([{ ...lote('a', 'L1'), frigorifico: 'Velho' }, { ...lote('b', 'L2'), frigorifico: 'Velho' }, { ...lote('c', 'L3'), frigorifico: 'Outro' }]);
+    expect(await trocarFrigorifico(db, u, 'Velho', { numeroBP: '10', nome: 'FRIGO A SA' }, 'a')).toBe(1);
+    expect((await db.lotes.toArray()).map((l) => l.frigorificoBP)).toEqual([undefined, '10', undefined]);
+  });
+  it('trava dividida: liquidar a parte de um lote não tira da parte do outro', async () => {
+    const db = novo();
+    await db.travas.add({ ...trava, contratos: 16, lote: 'A / B' });
+    await liquidarTrava(db, u, 't', { data: '2027-06-01', contratos: 8, preco: 400, tipo: 'liquidacao', lote: 'A' });
+    const t = (await db.travas.get('t'))!;
+    expect([contratosDoLote(t, 'A'), contratosDoLote(t, 'B')]).toEqual([0, 8]);
+    expect(rotaEncerrar(t, [lote('b', 'B')])).toBe('/lotes/b?trava=t');
+    expect(rotaEncerrar(t, [])).toBe('/travas/t');
+  });
+  it('data negociada com o frigorífico vale no lugar da projetada, e a projetada continua à vista', () => {
+    const l: Lote = { ...lote('a', 'ROO-1'), engordaData: undefined, engordaPesoKg: undefined, recria: { data: '2027-01-05', pesoKg: 283.7, gmd: 0.971, dias: 161 }, dataSisbov: '2027-06-20' };
+    expect(contaLote(l)).toMatchObject({ dataEmbarque: '2027-09-23', embarqueProjetado: '2027-09-23', engordaProjetada: { data: '2027-06-15' } });
+    const c = contaLote({ ...l, embarqueNegociado: '2027-09-10' }, [trava]);
+    expect(c).toMatchObject({ dataEmbarque: '2027-09-10', embarqueProjetado: '2027-09-23', precoDerivativo: 402, preco: 402 });
+    expect(c.noventena!.atende).toBe(false);
+    expect(contaLote({ ...l, embarqueNegociado: '2027-09-10', embarcadoEm: '2027-09-12', precoVenda: 410 }, [trava])).toMatchObject({ dataEmbarque: '2027-09-12', preco: 410, precoDerivativo: 402 });
+    expect(contaLote({ ...l, engordaData: '2027-06-20', engordaPesoKg: 430 }).engordaProjetada!.pesoKg).toBeCloseTo(440.03, 2);
   });
   it('não liquida mais do que está aberto', async () => {
     const db = novo();

@@ -65,6 +65,7 @@ function lerTipos(t: string): TipoParceiro[] {
   if (/fornec|vendedor|produtor/.test(k)) tipos.push('fornecedor');
   if (/corret|comission/.test(k)) tipos.push('corretor');
   if (/transport/.test(k)) tipos.push('transportador');
+  if (/frigorif|abatedouro/.test(k)) tipos.push('frigorifico');
   return tipos;
 }
 
@@ -87,8 +88,8 @@ export const COLUNAS_MODELO_BP = [
 ];
 
 /**
- * BPs do SAP. Obrigatórios: nº do BP, nome e tipo (fornecedor, corretor e/ou
- * transportador — pode haver mais de um na mesma célula, ex.: "Fornecedor/Corretor").
+ * BPs do SAP. Obrigatórios: nº do BP, nome e tipo (fornecedor, corretor,
+ * transportador e/ou frigorífico — pode haver mais de um na mesma célula, ex.: "Fornecedor/Corretor").
  */
 export function lerPlanilhaBP(texto: string, agora = new Date().toISOString()): ResultadoImportacao<ParceiroBP> {
   const { linhas } = lerTabela(texto);
@@ -100,7 +101,7 @@ export function lerPlanilhaBP(texto: string, agora = new Date().toISOString()): 
     const nome = campo(l, 'nome', 'razao social', 'nome parceiro');
     const tipos = lerTipos(campo(l, 'tipo', 'tipos', 'funcao', 'papel'));
     if (!numeroBP || !nome) return void erros.push(`Linha ${n}: falta o nº do BP ou o nome.`);
-    if (!tipos.length) return void erros.push(`Linha ${n} (BP ${numeroBP}): tipo deve ser fornecedor, corretor ou transportador.`);
+    if (!tipos.length) return void erros.push(`Linha ${n} (BP ${numeroBP}): tipo deve ser fornecedor, corretor, transportador ou frigorífico.`);
     const banco = campo(l, 'banco');
     registros.push({
       numeroBP,

@@ -1,3 +1,4 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
@@ -6,8 +7,8 @@ import { rolarTrava } from '../../../src/dados/venda';
 import { contratosAbertos, contratosDoLote, FERRAMENTAS, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
 import { ARROBAS_POR_CONTRATO, conferirMes } from '../../../src/dominio/venda/trava';
 import { brl, dataBR, num } from '../../../src/ui/formato';
-import { mesBR } from '../dados';
-import { Erros, Escolha, Numero, Texto } from '../ui';
+import { bancosUsados, mesBR } from '../dados';
+import { Erros, Escolha, EscolhaBanco, Numero, Texto } from '../ui';
 
 /**
  * Rolar o derivativo: encerra os contratos no vencimento atual e abre a trava
@@ -20,7 +21,7 @@ export function Rolagem(p: { t: Trava; hoje: string; lote?: string; embarque?: s
   const abertos = contratosAbertos(t);
   const divididos = nomesDeLote(t.lote);
   const podeSeparar = !!p.lote && divididos.length > 1 && divididos.includes(normalizarLote(p.lote));
-  const doLote = Math.min(abertos, Math.round(contratosDoLote(t)));
+  const doLote = Math.min(abertos, Math.round(contratosDoLote(t, p.lote)));
   const mesEmbarque = p.embarque?.slice(0, 7) ?? '';
   const [so, setSo] = useState(podeSeparar);
   const [r, setR] = useState({
@@ -28,6 +29,7 @@ export function Rolagem(p: { t: Trava; hoje: string; lote?: string; embarque?: s
     mes: mesEmbarque > t.mesVencimento ? mesEmbarque : '', valor: undefined as number | undefined,
     base: t.base, angus: t.angus, bonificacoes: t.bonificacoes, custoOpcao: undefined as number | undefined, ferramenta: t.ferramenta, contraparte: t.contraparte,
   });
+  const bancos = bancosUsados(useLiveQuery(() => banco.travas.toArray(), []) ?? []);
   const [erros, setErros] = useState<string[]>([]);
   const m = (x: Partial<typeof r>) => { setR({ ...r, ...x }); setErros([]); };
 
@@ -62,7 +64,7 @@ export function Rolagem(p: { t: Trava; hoje: string; lote?: string; embarque?: s
         <Texto r="Novo vencimento" tipo="month" v={r.mes} m={(v) => m({ mes: v ?? '' })} />
         <Numero r="Novo valor travado (R$/@)" v={r.valor} m={(v) => m({ valor: v })} />
         <Escolha r="Nova ferramenta" v={r.ferramenta} m={(v) => m({ ferramenta: v as Ferramenta })} op={FERRAMENTAS} />
-        <Texto r="Nova contraparte" v={r.contraparte} m={(v) => m({ contraparte: v ?? '' })} />
+        <EscolhaBanco r="Novo banco" v={r.contraparte} m={(v) => m({ contraparte: v })} bancos={bancos} termo={r.ferramenta === 'termo'} />
         <Numero r="Nova base (%)" pct v={r.base} m={(v) => m({ base: v })} />
         <Numero r="Nova bonificação Angus (%)" pct v={r.angus} m={(v) => m({ angus: v })} />
         <Numero r="Novas bonificações (R$/@)" v={r.bonificacoes} m={(v) => m({ bonificacoes: v })} />

@@ -41,7 +41,7 @@ export interface Carimbo {
 
 // ---------------------------------------------------------------- cadastros (vindos do SAP)
 
-export type TipoParceiro = 'fornecedor' | 'corretor' | 'transportador';
+export type TipoParceiro = 'fornecedor' | 'corretor' | 'transportador' | 'frigorifico';
 
 export interface DadosBancarios {
   banco: string;

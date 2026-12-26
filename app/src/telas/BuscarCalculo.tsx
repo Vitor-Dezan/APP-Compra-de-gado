@@ -2,11 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
-import { criarFornecedor } from '../dados/cadastros';
-import { errosDe } from '../dados/compra';
-import { useUsuario } from '../dados/sessao';
 import { buscarCotacoes } from '../dominio/compra/cotacao';
-import type { Cotacao, ParceiroBP } from '../dominio/compra/tipos';
+import type { Cotacao } from '../dominio/compra/tipos';
 import { nomeFazenda } from '../dominio/precificacao/motor';
 import { brl, dataBR, num } from '../ui/formato';
 
@@ -38,34 +35,6 @@ export function BuscarCalculo(p: { aoEscolher: (c: Cotacao) => void }) {
         </ul>
       ) : <p className="sub">{busca ? 'Nenhum cálculo com este nome.' : 'Nenhum cálculo salvo esperando oportunidade.'} <Link to="/calculadora">Abrir a calculadora</Link></p>}
       {achadas.length > MOSTRAR && <p className="sub">Mais {achadas.length - MOSTRAR}. Digite o nome para achar.</p>}
-    </section>
-  );
-}
-
-/** Cadastro rápido do fornecedor com o nº BP, sem sair da oportunidade. */
-export function NovoFornecedor(p: { nome?: string; aoCriar: (b: ParceiroBP) => void; aoCancelar: () => void }) {
-  const u = useUsuario();
-  const [nome, setNome] = useState(p.nome ?? '');
-  const [numeroBP, setNumeroBP] = useState('');
-  const [doc, setDoc] = useState('');
-  const [erros, setErros] = useState<string[]>([]);
-  async function criar() {
-    try { p.aoCriar(await criarFornecedor(banco, u, { numeroBP, nome, cpfCnpj: doc })); } catch (x) { setErros(errosDe(x)); }
-  }
-  return (
-    <section className="painel">
-      <h3>Cadastrar fornecedor</h3>
-      <p className="sub">{p.nome ? `${p.nome} ainda não tem BP no app. ` : ''}Use o número do BP que está no SAP.</p>
-      <div className="grade-campos">
-        <label>Nº BP<input inputMode="numeric" value={numeroBP} onChange={(e) => setNumeroBP(e.target.value)} /></label>
-        <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} /></label>
-        <label>CPF ou CNPJ (opcional)<input inputMode="numeric" value={doc} onChange={(e) => setDoc(e.target.value)} /></label>
-      </div>
-      {erros.length > 0 && <ul className="erros" role="alert">{erros.map((e) => <li key={e}>{e}</li>)}</ul>}
-      <div className="botoes">
-        <button type="button" className="btn" onClick={() => void criar()}>Cadastrar fornecedor</button>
-        <button type="button" className="btn-sec" onClick={p.aoCancelar}>Cancelar</button>
-      </div>
     </section>
   );
 }

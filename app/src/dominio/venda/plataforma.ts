@@ -102,6 +102,8 @@ export interface Liquidacao {
   tipo: 'liquidacao' | 'rolagem' | 'caducou';
   /** rolagem só de um dos lotes da trava: ele sai desta e segue na nova */
   loteRolado?: string;
+  /** trava dividida: lote que foi encerrado neste lançamento */
+  lote?: string;
 }
 
 /** Uma trava negociada (aba "BOI FIXADO"). */
@@ -174,7 +176,11 @@ export interface Lote extends Partial<Carimbo> {
   engordaGmd: number;
   engordaDias: number;
   rc: number;
+  /** nome do frigorífico; os antigos da planilha ainda não têm nº BP */
   frigorifico?: string;
+  frigorificoBP?: string;
+  /** data combinada com o frigorífico: passa a valer no lugar da projetada */
+  embarqueNegociado?: string;
   /** venda no balcão: preço do dia, sem trava antecipada */
   balcao?: boolean;
   precoVenda?: number;
@@ -419,7 +425,15 @@ export const contratosAbertos = (t: Trava) => Math.max(0, t.contratos - contrato
 const contratosDaTrava = (t: Trava) => t.contratos - t.liquidacoes.filter((l) => l.tipo !== 'liquidacao').reduce((s, l) => s + l.contratos, 0);
 
 /** contratos em aberto de cada lote, quando a trava é dividida entre vários */
-export const contratosDoLote = (t: Trava) => contratosAbertos(t) / Math.max(1, nomesDeLote(t.lote).length);
+export function contratosDoLote(t: Trava, lote?: string): number {
+  const nomes = nomesDeLote(t.lote);
+  const encerrados = (n: string) => t.liquidacoes.reduce((s, l) => s + (l.lote && normalizarLote(l.lote) === n ? l.contratos : 0), 0);
+  const abertos = contratosAbertos(t);
+  if (!lote) return abertos / Math.max(1, nomes.length);
+  // o que um lote já encerrou sai da parte dele, não da dos outros
+  const parte = (abertos + nomes.reduce((s, n) => s + encerrados(n), 0)) / Math.max(1, nomes.length);
+  return Math.min(abertos, Math.max(0, parte - encerrados(normalizarLote(lote))));
+}
 
 export function precoFinalTrava(t: Trava): number {
   return valorFinalArroba({ valorTravado: t.valorTravado, base: (t.base ?? 0) + (t.angus ?? 0), bonificacoes: t.bonificacoes, custoOpcao: t.custoOpcao });
@@ -484,7 +498,7 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
     rc: l.rc, cabecas: cabecasDoLote(l),
     engordaReal: real ? { data: l.engordaData, pesoKg: l.engordaPesoKg } : undefined,
   });
-  const embarque = l.embarcadoEm ?? p.dataEmbarque;
+  const embarque = l.embarcadoEm ?? l.embarqueNegociado ?? p.dataEmbarque;
   const recebimento = l.recebimentoEm ?? somarDias(embarque, 31);
   const ligadas = travasDoLote(l, travas);
   // trava dividida entre vários lotes: parte igual para cada um
@@ -494,7 +508,13 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
   const custoRecria = l.recria ? (l.custoDiaRecria ? l.custoDiaRecria * l.recria.dias : undefined) : 0;
   const producao = l.custoDiaEngorda && custoRecria != null ? l.custoDiaEngorda * l.engordaDias + custoRecria : undefined;
   return {
-    ...p, dataEmbarque: embarque, dataRecebimento: recebimento, cabecasVenda: cabecasDoLote(l), travas: ligadas, contratosTravados,
+    ...p, dataEmbarque: embarque,
+    /** o que os dias e o GMD dizem, sem olhar a data combinada nem a realizada */
+    embarqueProjetado: p.dataEmbarque,
+    /** entrada na engorda projetada pela recria, mesmo depois de lançar a real */
+    engordaProjetada: l.recria && l.recria.data ? { data: somarDias(l.recria.data, l.recria.dias), pesoKg: l.recria.pesoKg + l.recria.gmd * l.recria.dias } : undefined,
+    precoDerivativo: precoDasTravas,
+    dataRecebimento: recebimento, cabecasVenda: cabecasDoLote(l), travas: ligadas, contratosTravados,
     preco, precoEhTrava: l.precoVenda == null && preco != null,
     faturamento: preco != null ? preco * p.arrobas : undefined,
     noventena: l.dataSisbov ? noventena(l.dataSisbov, embarque) : null,
@@ -576,13 +596,19 @@ export interface Aviso {
 const rotulo = (mes: string) => mes.split('-').reverse().join('/');
 const br = (d: string) => d.split('-').reverse().join('/');
 
+/** onde a trava é liquidada ou rolada: no lote dela; sem lote cadastrado, na própria trava */
+export function rotaEncerrar(t: Trava, lotes: Lote[]): string {
+  const l = lotes.find((x) => travasDoLote(x, [t]).length);
+  return l ? `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}` : `/travas/${t.id}`;
+}
+
 /** A "Conferência entre as etapas" do processo, feita sozinha. */
 export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string): Aviso[] {
   const a: Aviso[] = [];
   const daqui = (dias: number) => somarDias(hoje, dias);
   for (const t of travas) {
     if (contratosAbertos(t) > 0 && t.mesVencimento < hoje.slice(0, 7))
-      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: `/travas/${t.id}`, texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} de ${rotulo(t.mesVencimento)} (${t.lote || t.pedido || 'sem lote'}) ainda tem ${contratosAbertos(t)} contratos em aberto.` });
+      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} de ${rotulo(t.mesVencimento)} (${t.lote || t.pedido || 'sem lote'}) ainda tem ${contratosAbertos(t)} contratos em aberto.` });
   }
   for (const l of lotes) {
     if (l.embarcadoEm) {

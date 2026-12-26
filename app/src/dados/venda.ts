@@ -100,11 +100,11 @@ export async function rolarTrava(
     if (!t) throw new ErroDeRegra(['Trava não encontrada.']);
     validarLiquidacao(t, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem' });
     if (!p.nova.mesVencimento || p.nova.mesVencimento <= t.mesVencimento) throw new ErroDeRegra(['O novo vencimento precisa ser depois do atual.']);
-    if (!(p.nova.valorTravado > 0) || !p.nova.contraparte.trim()) throw new ErroDeRegra(['Informe o valor travado e a contraparte da nova trava.']);
+    if (!(p.nova.valorTravado > 0) || (p.nova.ferramenta !== 'termo' && !p.nova.contraparte.trim())) throw new ErroDeRegra(['Informe o valor travado e o banco da nova trava.']);
     const nomes = nomesDeLote(t.lote);
     const rolado = p.soLote && nomes.length > 1 && nomes.includes(normalizarLote(p.soLote)) ? normalizarLote(p.soLote) : undefined;
     // o lote só sai da trava antiga quando a parte dele foi rolada inteira
-    const sai = rolado && p.contratos >= Math.floor(contratosDoLote(t));
+    const sai = rolado && p.contratos >= Math.floor(contratosDoLote(t, rolado));
     await liquidarTrava(db, u, id, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem', ...(sai && { loteRolado: rolado }) });
     if (sai) await db.travas.update(id, { lote: nomes.filter((x) => x !== rolado).join(' / ') });
     const novo = novoId();
@@ -144,6 +144,13 @@ export async function ligarTravasAoLote(db: BancoLocal, u: Usuario, posicaoId: s
   if (!lote || lote === antes) return;
   for (const t of await db.travas.filter((x) => x.posicaoId === posicaoId && (!x.lote || x.lote === antes)).toArray())
     await salvarVenda(db, u, 'travas', { ...t, lote });
+}
+
+/** Lotes da planilha com o nome antigo do frigorífico passam para o do cadastro, com nº BP. */
+export async function trocarFrigorifico(db: BancoLocal, u: Usuario, nomeAntigo: string, novo: { numeroBP: string; nome: string }, menos?: string): Promise<number> {
+  const lotes = await db.lotes.filter((l) => !l.frigorificoBP && l.frigorifico === nomeAntigo && l.id !== menos).toArray();
+  for (const l of lotes) await salvarVenda(db, u, 'lotes', { ...l, frigorifico: novo.nome, frigorificoBP: novo.numeroBP }, l);
+  return lotes.length;
 }
 
 /** Lote novo: grava e já liga ao aparte ou à compra de onde nasceu. */

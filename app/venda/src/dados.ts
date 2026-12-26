@@ -17,11 +17,12 @@ export function useVenda() {
   const travas = useLiveQuery(() => banco.travas.toArray(), []);
   const lotes = useLiveQuery(() => banco.lotes.toArray(), []);
   const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray(), []);
+  const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').sortBy('nome'), []);
   return useMemo(() => {
-    if (!compras || !gravadas || !travas || !lotes || !lotesMb) return null;
+    if (!compras || !gravadas || !travas || !lotes || !lotesMb || !frigorificos) return null;
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));
-    return { compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, hoje: hojeISO() };
-  }, [compras, gravadas, travas, lotes, lotesMb]);
+    return { compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, frigorificos, hoje: hojeISO() };
+  }, [compras, gravadas, travas, lotes, lotesMb, frigorificos]);
 }
 export type DadosVenda = NonNullable<ReturnType<typeof useVenda>>;
 
@@ -31,6 +32,13 @@ export function fazendaDaTrava(d: DadosVenda, t: Trava): string | undefined {
   const p = d.posicoes.find((x) => x.id === t.posicaoId);
   const nomes = nomesDeLote(t.lote);
   return p?.fazenda ?? d.lotes.find((l) => nomes.includes(normalizarLote(l.nome)))?.fazenda;
+}
+
+/** bancos e corretoras já usados; os que só aparecem em termo são frigoríficos */
+export function bancosUsados(travas: Trava[]): string[] {
+  const m = new Map<string, string>();
+  for (const t of travas) { const n = t.contraparte.trim(); if (n && t.ferramenta !== 'termo' && n.toLowerCase() !== 'confirmar' && !m.has(n.toLowerCase())) m.set(n.toLowerCase(), n); }
+  return [...m.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
 /** nomes para escolher o lote finalidade: os daqui e os do último relatório do Multbovinos */

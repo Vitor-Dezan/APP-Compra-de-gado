@@ -4,16 +4,16 @@ import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
 import { novoId } from '../../../src/dados/oportunidades';
 import { useUsuario } from '../../../src/dados/sessao';
-import { desfazerLiquidacao, excluirVenda, liquidarTrava, salvarVenda } from '../../../src/dados/venda';
+import { excluirVenda, salvarVenda } from '../../../src/dados/venda';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, type Ferramenta, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
+import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
 import { ARROBAS_POR_CONTRATO, conferirMes } from '../../../src/dominio/venda/trava';
-import { fazendaDaTrava, mesBR, mesCurto, nomeFazenda, nomesParaLote, type DadosVenda } from '../dados';
+import { bancosUsados, fazendaDaTrava, mesBR, mesCurto, nomeFazenda, nomesParaLote, type DadosVenda } from '../dados';
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
-import { Duplo, Erros, Escolha, Numero, Numeros, Texto, Tipo, Titulo } from '../ui';
+import { Duplo, Erros, Escolha, EscolhaBanco, Numero, Numeros, Texto, Tipo, Titulo } from '../ui';
 import { Avaliacao } from './Compras';
-import { Rolagem } from './Rolagem';
+import { Encerrados, Encerramento } from './Encerramento';
 
 const PONTOS: Record<Ferramenta, string> = {
   ndf: 'Se o mercado subir, há valor a pagar no vencimento. A venda física é feita à parte.',
@@ -36,7 +36,7 @@ const COLUNAS: Coluna<Linha>[] = [
 ];
 const FILTROS: Filtro<Linha>[] = [
   fMes('Mês de vencimento', ({ t }) => t.mesVencimento), fFazenda((l) => l.fazenda), fTipo(({ t }) => [t.ferramenta]),
-  { id: 'contraparte', r: 'Contraparte', de: ({ t }) => [t.contraparte] },
+  { id: 'contraparte', r: 'Banco', de: ({ t }) => [t.contraparte] },
 ];
 
 export function ListaTravas({ d }: { d: DadosVenda }) {
@@ -52,7 +52,7 @@ export function ListaTravas({ d }: { d: DadosVenda }) {
       <div className="segmentado">{([['abertas', 'Em aberto'], ['encerradas', 'Encerradas'], ['todas', 'Todas']] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
       {barra}
       <section className="painel">
-        <TabelaPaginada key={ver} titulo="Travas" linhas={filtradas} colunas={COLUNAS} chave={({ t }) => t.id} aoAbrir={({ t }) => ir(`/travas/${t.id}`)} nomeExportacao="travas" buscaPlaceholder="Lote, pedido ou contraparte" vazio="Nenhuma trava com estes filtros." />
+        <TabelaPaginada key={ver} titulo="Travas" linhas={filtradas} colunas={COLUNAS} chave={({ t }) => t.id} aoAbrir={({ t }) => ir(`/travas/${t.id}`)} nomeExportacao="travas" buscaPlaceholder="Lote, pedido ou banco" vazio="Nenhuma trava com estes filtros." />
       </section>
     </>
   );
@@ -107,7 +107,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
     const e: string[] = [];
     if (!t.data) e.push('Informe a data da negociação.');
     if (!t.mesVencimento) e.push('Informe o mês de vencimento.');
-    if (!t.contraparte.trim()) e.push('Informe a contraparte (banco, corretora ou frigorífico).');
+    if (!t.contraparte.trim() && t.ferramenta !== 'termo') e.push('Escolha o banco.');
     if (!(t.contratos > 0)) e.push('Informe a quantidade de contratos.');
     if (t.contratos < t.liquidacoes.reduce((s, l) => s + l.contratos, 0)) e.push('A quantidade não pode ser menor que os contratos já liquidados.');
     if (!(t.valorTravado > 0)) e.push('Informe o valor travado.');
@@ -132,7 +132,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
           ['Valor fixado', brl(final * t.contratos * ARROBAS_POR_CONTRATO)],
           ['Resultado', t.liquidacoes.length ? brl(resultadoTrava(t)) : '—', t.ferramenta === 'termo' ? 'termo é entrega física' : 'só dos liquidados'],
         ]} />
-        {lotes.map((l) => { const c = contaLote(l); const s = t.mesVencimento && conferirMes(t.mesVencimento, c.dataEmbarque); return s && s !== 'casada' ? <p key={l.id} className={'avaliacao ' + (s === 'rolar' ? 'ruim' : 'atencao')}><b>{s === 'rolar' ? '▲' : '●'} {l.nome}</b> embarca em {dataBR(c.dataEmbarque)}. {s === 'rolar' ? 'A trava vence antes: precisa rolar.' : 'A trava vence depois do embarque.'}</p> : null; })}
+        {contratosAbertos(t) > 0 && lotes.map((l) => { const c = contaLote(l); const s = t.mesVencimento && conferirMes(t.mesVencimento, c.dataEmbarque); return s && s !== 'casada' ? <p key={l.id} className={'avaliacao ' + (s === 'rolar' ? 'ruim' : 'atencao')}><b>{s === 'rolar' ? '▲' : '●'} {l.nome}</b> embarca em {dataBR(c.dataEmbarque)}. {s === 'rolar' ? 'A trava vence antes: precisa rolar.' : 'A trava vence depois do embarque.'}</p> : null; })}
         {posicao && t.valorTravado > 0 && <Avaliacao p={posicao} preco={final} />}
       </section>
       <section className="painel">
@@ -149,7 +149,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
         </div>}
         <div className="grade-campos">
           <Escolha r="Ferramenta" v={t.ferramenta} m={(v) => m({ ferramenta: v as Ferramenta })} op={FERRAMENTAS} />
-          <Texto r="Contraparte" v={t.contraparte} m={(v) => m({ contraparte: v ?? '' })} lista={[...new Set(d.travas.map((x) => x.contraparte))].sort()} />
+          <EscolhaBanco r="Banco" v={t.contraparte} m={(v) => m({ contraparte: v })} bancos={bancosUsados(d.travas)} termo={t.ferramenta === 'termo'} />
           <Texto r="Data da negociação" tipo="date" v={t.data} m={(v) => m({ data: v ?? '' })} />
           <Texto r="Mês de vencimento" tipo="month" v={t.mesVencimento} m={(v) => m({ mesVencimento: v ?? '' })} />
           <Numero r="Contratos (330 @ cada)" inteiro v={t.contratos} m={(v) => m({ contratos: v ?? 0 })} />
@@ -180,40 +180,28 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
           {inicial && !editada && <button type="button" className="btn-sec perigo" disabled={!!seguintes.length} onClick={() => { if (confirm('Excluir esta trava?')) void tentar(() => excluirVenda(banco, u, 'travas', t.id), '').then((ok) => ok && ir('/travas')); }}>Excluir trava</button>}
         </div>
       </section>
-      {inicial && !editada && <Encerrar d={d} t={t} tentar={tentar} />}
+      {inicial && !editada && <OndeEncerrar d={d} t={t} />}
     </>
   );
 }
 
-function Encerrar({ d, t, tentar }: { d: DadosVenda; t: Trava; tentar: (f: () => Promise<unknown>, ok: string) => Promise<boolean> }) {
-  const u = useUsuario();
+/** A liquidação e a rolagem são feitas no lote. Trava sem lote cadastrado ainda pode ser encerrada aqui. */
+function OndeEncerrar({ d, t }: { d: DadosVenda; t: Trava }) {
   const ir = useNavigate();
+  const lotes = d.lotes.filter((l) => nomesDeLote(t.lote).includes(normalizarLote(l.nome)));
   const abertos = contratosAbertos(t);
-  const precisaRolar = d.lotes.some((x) => !x.embarcadoEm && nomesDeLote(t.lote).includes(normalizarLote(x.nome)) && conferirMes(t.mesVencimento, contaLote(x).dataEmbarque) === 'rolar');
-  const inicio = () => ({ data: d.hoje, contratos: abertos as number | undefined, preco: undefined as number | undefined });
-  const [acao, setAcao] = useState<Liquidacao['tipo']>(precisaRolar ? 'rolagem' : 'liquidacao');
-  const [l, setL] = useState(inicio);
-  // o mês novo sugerido é o do primeiro lote da trava a embarcar
-  const embarque = d.lotes.filter((x) => !x.embarcadoEm && nomesDeLote(t.lote).includes(normalizarLote(x.nome))).map((x) => contaLote(x).dataEmbarque).sort()[0];
-  const previa = l.contratos && l.preco ? resultadoTrava({ ...t, liquidacoes: [{ id: '', data: l.data, contratos: l.contratos, preco: l.preco, tipo: acao }] }) : null;
-  async function gravar() {
-    if (await tentar(() => liquidarTrava(banco, u, t.id, { data: l.data, contratos: l.contratos ?? 0, preco: l.preco, tipo: acao }), 'Encerramento gravado.')) setL({ ...inicio(), contratos: undefined });
-  }
   return (
     <section className="painel">
       <h2>Liquidação e rolagem</h2>
-      {!!t.liquidacoes.length && <ul className="lista-ligada">{t.liquidacoes.map((x) => <li key={x.id}><span>{dataBR(x.data)} · {x.tipo === 'rolagem' ? 'Rolagem' : x.tipo === 'caducou' ? 'Caducou' : 'Liquidação'} de {num(x.contratos, 0)} contratos{x.preco ? ` a ${brl(x.preco)}` : ''}</span><b className={resultadoTrava({ ...t, liquidacoes: [x] }) < 0 ? 'negativo' : ''}>{brl(resultadoTrava({ ...t, liquidacoes: [x] }))}</b><button type="button" className="link" onClick={() => { if (confirm('Desfazer este lançamento?')) void tentar(() => desfazerLiquidacao(banco, u, t.id, x.id), 'Lançamento desfeito.'); }}>Desfazer</button></li>)}</ul>}
-      {abertos > 0 ? <>
-        <div className="segmentado">{([['liquidacao', 'Liquidar'], ['rolagem', 'Rolar'], ['caducou', 'Caducou']] as const).map(([k, r]) => <button type="button" key={k} className={acao === k ? 'ativo' : ''} onClick={() => setAcao(k)}>{r}</button>)}</div>
-        {acao === 'rolagem' ? <Rolagem key={abertos} t={t} hoje={d.hoje} embarque={embarque} aoRolar={(id) => ir(`/travas/${id}`)} /> : <>
-        <div className="grade-campos">
-          <Texto r="Data do encerramento" tipo="date" v={l.data} m={(v) => setL({ ...l, data: v ?? '' })} />
-          <Numero r="Contratos encerrados" inteiro v={l.contratos} m={(v) => setL({ ...l, contratos: v })} dica={`${abertos} em aberto. Pode ser parcial.`} />
-          {acao !== 'caducou' && <Numero r="Preço de liquidação (R$/@)" v={l.preco} m={(v) => setL({ ...l, preco: v })} />}
-        </div>
-        {previa != null && t.ferramenta !== 'termo' && <p className={'avaliacao ' + (previa < 0 ? 'atencao' : 'bom')}><b>{brl(previa)}</b> {previa < 0 ? 'a pagar. O mercado subiu; a venda física sai por preço maior. Leia os dois juntos.' : 'a receber.'}</p>}
-        <button type="button" className="btn" onClick={() => void gravar()}>Gravar encerramento</button></>}
-      </> : <p className="sub">Todos os contratos já foram encerrados.</p>}
+      {lotes.length > 0 ? <>
+        <Encerrados t={t} />
+        <p className="sub">{abertos > 0 ? `${num(abertos, 0)} ${abertos === 1 ? 'contrato' : 'contratos'} em aberto. Para liquidar ou rolar, abra o lote.` : 'Todos os contratos já foram encerrados.'}</p>
+        <div className="botoes">{lotes.map((l) => <Link key={l.id} className="btn-sec" to={`/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`}>Abrir lote {l.nome}</Link>)}</div>
+      </> : <>
+        <p className="sub">Esta trava ainda não está em um lote cadastrado. Com o lote, a liquidação e a rolagem ficam em Lotes e embarques.</p>
+        {t.posicaoId && <div className="botoes"><Link className="btn-sec" to={`/lotes/novo?posicao=${encodeURIComponent(t.posicaoId)}`}>Criar lote</Link></div>}
+        <details open={t.liquidacoes.length > 0 || t.mesVencimento < d.hoje.slice(0, 7)}><summary>Encerrar sem lote</summary><Encerramento t={t} hoje={d.hoje} aoRolar={(id) => ir(`/travas/${id}`)} /></details>
+      </>}
     </section>
   );
 }

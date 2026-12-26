@@ -11,11 +11,12 @@ import {
 } from '../dominio/compra/importar-cadastros';
 import type { CondicaoPagamento, ParceiroBP } from '../dominio/compra/tipos';
 import { useCadastros } from '../ui/cadastros';
+import { NovoParceiro } from '../ui/NovoParceiro';
 import { dataHoraBR } from '../ui/formato';
 import { TabelaPaginada, type Coluna } from '../ui/TabelaPaginada';
 import { LocaisRecepcao } from './LocaisRecepcao';
 
-const ROTULO_TIPO = { fornecedor: 'Fornecedor', corretor: 'Corretor', transportador: 'Transportador' };
+const ROTULO_TIPO = { fornecedor: 'Fornecedor', corretor: 'Corretor', transportador: 'Transportador', frigorifico: 'Frigorífico' };
 
 function baixar(nome: string, conteudo: string) {
   const url = URL.createObjectURL(new Blob([conteudo], { type: 'text/csv;charset=utf-8' }));
@@ -27,7 +28,7 @@ function baixar(nome: string, conteudo: string) {
 }
 
 /**
- * Cadastros do SAP: BPs (fornecedor, corretor, transportador) com dados
+ * Cadastros do SAP: BPs (fornecedor, corretor, transportador, frigorífico) com dados
  * bancários e testemunhas, e condições de pagamento. Enquanto não há
  * integração, entram por planilha exportada do SAP.
  */
@@ -36,6 +37,7 @@ export default function TelaCadastros() {
   const cad = useCadastros();
   const pode = podeFazer(u, 'financeiro') || podeFazer(u, 'originador');
   const [msg, setMsg] = useState<{ ok?: string; erros?: string[] }>({});
+  const [novoFrigorifico, setNovoFrigorifico] = useState(false);
   const [novaCond, setNovaCond] = useState({ descricao: '', dias: '' });
 
   async function lerBPs(f?: File) {
@@ -83,7 +85,7 @@ export default function TelaCadastros() {
       <section className="painel">
         <h2>Cadastros</h2>
         <p className="sub">
-          BPs (fornecedor, corretor, transportador), dados bancários, testemunhas e condições de pagamento vêm do SAP.
+          BPs (fornecedor, corretor, transportador, frigorífico), dados bancários, testemunhas e condições de pagamento vêm do SAP.
           Enquanto não há integração, exporte a planilha do SAP, salve como CSV (separado por ponto e vírgula) e importe aqui.
           O mesmo BP importado de novo é atualizado.
         </p>
@@ -100,7 +102,9 @@ export default function TelaCadastros() {
             <button className="btn-sec" onClick={() => baixar('modelo-bps-sap.csv', modeloCSV(COLUNAS_MODELO_BP, [
               ['114', 'NOME DO FORNECEDOR', '000.000.000-00', 'Fornecedor', 'Fazenda Exemplo', 'Cuiabá', 'MT', 'BANCO DO BRASIL', '0000-0', '00000-0', 'NOME DO FORNECEDOR', '000.000.000-00', 'NOME TESTEMUNHA 1', '000.000.000-00', 'T1', 'NOME TESTEMUNHA 2', '000.000.000-00', 'T2'],
               ['1113', 'NOME DO CORRETOR', '000.000.000-00', 'Corretor', '', '', 'MS', 'SICREDI', '0000', '00000-0', 'NOME DO CORRETOR', '000.000.000-00', '', '', '', '', '', ''],
+              ['2000', 'NOME DO FRIGORÍFICO - CIDADE', '00.000.000/0000-00', 'Frigorífico', '', '', 'MS', '', '', '', '', '', '', '', '', '', '', ''],
             ]))}>Baixar modelo</button>
+            {pode && <button className="btn-sec" onClick={() => setNovoFrigorifico(true)}>Cadastrar frigorífico</button>}
             {pode && (
               <label className="btn arquivo">
                 Importar planilha de BPs
@@ -109,6 +113,7 @@ export default function TelaCadastros() {
             )}
           </div>
         </div>
+        {novoFrigorifico && <NovoParceiro tipo="frigorifico" aoCancelar={() => setNovoFrigorifico(false)} aoCriar={(b) => { setNovoFrigorifico(false); setMsg({ ok: `Frigorífico ${b.numeroBP} – ${b.nome} cadastrado.` }); }} />}
         <TabelaPaginada
           linhas={cad.parceiros}
           colunas={colunasBP}

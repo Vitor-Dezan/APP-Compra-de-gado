@@ -25,7 +25,8 @@ import {
   validarOportunidade,
   visaoOportunidade,
 } from '../dominio/compra/visao-oportunidade';
-import { BuscarCalculo, NovoFornecedor } from './BuscarCalculo';
+import { NovoParceiro } from '../ui/NovoParceiro';
+import { BuscarCalculo } from './BuscarCalculo';
 import { CampoNumero } from '../ui/CampoNumero';
 import { useCadastros } from '../ui/cadastros';
 import { ListaErros, useCampoRecebido } from '../ui/ListaErros';
@@ -235,7 +236,7 @@ export default function TelaOportunidade() {
   return (
     <div className="tela-oportunidade">
       {nova && podeEditar && !op.cotacaoId && <BuscarCalculo aoEscolher={usarCalculo} />}
-      {cadastrando && <NovoFornecedor key={cadastrando.nome ?? ''} nome={cadastrando.nome} aoCancelar={() => setCadastrando(null)}
+      {cadastrando && <NovoParceiro key={cadastrando.nome ?? ''} nome={cadastrando.nome} aoCancelar={() => setCadastrando(null)}
         aoCriar={(b) => { mudar({ fornecedorBP: b.numeroBP }); setCadastrando(null); setAviso(`${b.nome} cadastrado com o BP ${b.numeroBP}.`); }} />}
       <section className="painel">
         <div className="titulo-acoes">
