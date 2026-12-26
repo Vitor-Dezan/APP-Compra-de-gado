@@ -7,7 +7,7 @@ import { juntar } from './sincronizacao';
 import type { Usuario } from '../dominio/compra/tipos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
-import { contratosAbertos, idEscolhaAparte, juntarPosicoes, normalizarLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { contratosAbertos, contratosDoLote, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
 
 export type TabelaVenda = 'posicoes' | 'travas' | 'lotes';
 interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote }
@@ -83,14 +83,16 @@ export async function desfazerLiquidacao(db: BancoLocal, u: Usuario, id: string,
     if (!t) return;
     const l = t.liquidacoes.find((x) => x.id === liquidacaoId);
     if (l?.tipo === 'rolagem' && (await db.travas.filter((x) => x.rolagemDe === id).count())) throw new ErroDeRegra(['Exclua antes a trava nova que nasceu desta rolagem.']);
-    await db.travas.put({ ...t, liquidacoes: t.liquidacoes.filter((x) => x.id !== liquidacaoId), alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
+    const lote = l?.loteRolado && !nomesDeLote(t.lote).includes(l.loteRolado) ? [l.loteRolado, t.lote].filter(Boolean).join(' / ') : t.lote;
+    await db.travas.put({ ...t, lote, liquidacoes: t.liquidacoes.filter((x) => x.id !== liquidacaoId), alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
   });
 }
 
 /** Rolagem: encerra os contratos na trava atual e abre outra no novo mês, com os mesmos vínculos. */
 export async function rolarTrava(
   db: BancoLocal, u: Usuario, id: string,
-  p: { data: string; contratos: number; precoSaida?: number; nova: Pick<Trava, 'mesVencimento' | 'valorTravado' | 'ferramenta' | 'contraparte'> },
+  p: { data: string; contratos: number; precoSaida?: number; /** rola só a parte deste lote */ soLote?: string;
+    nova: Pick<Trava, 'mesVencimento' | 'valorTravado' | 'ferramenta' | 'contraparte' | 'base' | 'angus' | 'bonificacoes' | 'custoOpcao'> },
 ): Promise<string> {
   exigirPerfil(u);
   return db.transaction('rw', db.travas, async () => {
@@ -99,11 +101,16 @@ export async function rolarTrava(
     validarLiquidacao(t, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem' });
     if (!p.nova.mesVencimento || p.nova.mesVencimento <= t.mesVencimento) throw new ErroDeRegra(['O novo vencimento precisa ser depois do atual.']);
     if (!(p.nova.valorTravado > 0) || !p.nova.contraparte.trim()) throw new ErroDeRegra(['Informe o valor travado e a contraparte da nova trava.']);
-    await liquidarTrava(db, u, id, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem' });
+    const nomes = nomesDeLote(t.lote);
+    const rolado = p.soLote && nomes.length > 1 && nomes.includes(normalizarLote(p.soLote)) ? normalizarLote(p.soLote) : undefined;
+    // o lote só sai da trava antiga quando a parte dele foi rolada inteira
+    const sai = rolado && p.contratos >= Math.floor(contratosDoLote(t));
+    await liquidarTrava(db, u, id, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem', ...(sai && { loteRolado: rolado }) });
+    if (sai) await db.travas.update(id, { lote: nomes.filter((x) => x !== rolado).join(' / ') });
     const novo = novoId();
     await db.travas.add({
       ...p.nova, id: novo, data: p.data, contratos: p.contratos, liquidacoes: [], rolagemDe: id,
-      posicaoId: t.posicaoId, pedido: t.pedido, lote: t.lote, fazenda: t.fazenda, sexoRaca: t.sexoRaca, cabecas: t.cabecas,
+      posicaoId: t.posicaoId, pedido: t.pedido, lote: rolado ?? t.lote, fazenda: t.fazenda, sexoRaca: t.sexoRaca, cabecas: rolado ? undefined : t.cabecas,
       criadoEm: agora(), criadoPor: u.id, sincronizado: 0,
     });
     return novo;

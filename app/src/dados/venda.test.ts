@@ -4,7 +4,7 @@ import { BancoLocal } from './banco-local';
 import { criarFornecedor } from './cadastros';
 import { aplicarMultbovinos, criarLote, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
-import { contratosAbertos, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
+import { contaLote, contratosAbertos, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
 let n = 0;
@@ -25,6 +25,20 @@ describe('gravação da venda', () => {
     await salvarVenda(db, u, 'travas', { ...trava, posicaoId: 'op-z-Macho-NE-3' });
     await expect(escolherApartes(db, u, compra, 2)).rejects.toThrow('trava');
     await escolherApartes(db, u, compra, 4);
+  });
+  it('trava dividida: rola só um lote, mantém a bonificação e dá para desfazer', async () => {
+    const db = novo();
+    await db.travas.add({ id: 'd', data: '2026-10-01', mesVencimento: '2026-12', ferramenta: 'ndf', contraparte: 'X', contratos: 16, valorTravado: 351, angus: 0.13, liquidacoes: [], lote: 'JTB-1 / JTB-2' });
+    const rolar = { data: '2026-12-26', precoSaida: 340, contratos: 8, soLote: 'JTB-1', nova: { mesVencimento: '2027-02', ferramenta: 'ndf' as const, contraparte: 'X', valorTravado: 345, angus: 0.13 } };
+    const id = await rolarTrava(db, u, 'd', rolar);
+    expect(await db.travas.get(id)).toMatchObject({ lote: 'JTB-1', contratos: 8, angus: 0.13, rolagemDe: 'd' });
+    expect((await db.travas.get('d'))!.lote).toBe('JTB-2');
+    const travas = await db.travas.toArray();
+    for (const n of ['JTB-1', 'JTB-2']) expect(contaLote(lote('x', n) as Lote, travas).contratosTravados).toBe(8);
+    expect(contaLote(lote('x', 'JTB-1') as Lote, travas).preco).toBeCloseTo(345 * 1.13, 6);
+    await db.travas.delete(id);
+    await desfazerLiquidacao(db, u, 'd', (await db.travas.get('d'))!.liquidacoes[0].id);
+    expect((await db.travas.get('d'))!).toMatchObject({ lote: 'JTB-1 / JTB-2', liquidacoes: [] });
   });
   it('lote criado do aparte fica ligado a ele', async () => {
     const db = novo();

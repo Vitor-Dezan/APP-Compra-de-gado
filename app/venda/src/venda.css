@@ -125,3 +125,8 @@ i.sem { background: repeating-linear-gradient(135deg, #c3cad2 0 3px, #eff1f2 3px
 .lista-sem-lote li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 8px 18px; align-items: center; padding: 11px 4px; border-top: 1px solid var(--linha); }
 input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 @media (max-width: 700px) { .lista-sem-lote li { grid-template-columns: 1fr; } .lista-sem-lote .btn-sec { justify-self: start; } .lista-apartes li > select { grid-column: 2; } }
+
+/* ---- rolagem do derivativo dentro do aviso ---- */
+.com-acao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.com-acao > span { flex: 1 1 320px; }
+.avaliacao .rolagem { background: #fff; border-radius: 8px; padding: 14px 16px 16px; margin: 12px 0 5px; }

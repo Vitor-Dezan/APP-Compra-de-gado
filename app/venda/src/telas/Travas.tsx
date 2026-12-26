@@ -4,7 +4,7 @@ import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
 import { novoId } from '../../../src/dados/oportunidades';
 import { useUsuario } from '../../../src/dados/sessao';
-import { desfazerLiquidacao, excluirVenda, liquidarTrava, rolarTrava, salvarVenda } from '../../../src/dados/venda';
+import { desfazerLiquidacao, excluirVenda, liquidarTrava, salvarVenda } from '../../../src/dados/venda';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, type Ferramenta, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
@@ -13,6 +13,7 @@ import { fazendaDaTrava, mesBR, mesCurto, nomeFazenda, nomesParaLote, type Dados
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { Duplo, Erros, Escolha, Numero, Numeros, Texto, Tipo, Titulo } from '../ui';
 import { Avaliacao } from './Compras';
+import { Rolagem } from './Rolagem';
 
 const PONTOS: Record<Ferramenta, string> = {
   ndf: 'Se o mercado subir, há valor a pagar no vencimento. A venda física é feita à parte.',
@@ -188,16 +189,15 @@ function Encerrar({ d, t, tentar }: { d: DadosVenda; t: Trava; tentar: (f: () =>
   const u = useUsuario();
   const ir = useNavigate();
   const abertos = contratosAbertos(t);
-  const inicio = () => ({ data: d.hoje, contratos: abertos as number | undefined, preco: undefined as number | undefined, mes: '', valor: undefined as number | undefined, ferramenta: t.ferramenta, contraparte: t.contraparte });
-  const [acao, setAcao] = useState<Liquidacao['tipo']>('liquidacao');
+  const precisaRolar = d.lotes.some((x) => !x.embarcadoEm && nomesDeLote(t.lote).includes(normalizarLote(x.nome)) && conferirMes(t.mesVencimento, contaLote(x).dataEmbarque) === 'rolar');
+  const inicio = () => ({ data: d.hoje, contratos: abertos as number | undefined, preco: undefined as number | undefined });
+  const [acao, setAcao] = useState<Liquidacao['tipo']>(precisaRolar ? 'rolagem' : 'liquidacao');
   const [l, setL] = useState(inicio);
+  // o mês novo sugerido é o do primeiro lote da trava a embarcar
+  const embarque = d.lotes.filter((x) => !x.embarcadoEm && nomesDeLote(t.lote).includes(normalizarLote(x.nome))).map((x) => contaLote(x).dataEmbarque).sort()[0];
   const previa = l.contratos && l.preco ? resultadoTrava({ ...t, liquidacoes: [{ id: '', data: l.data, contratos: l.contratos, preco: l.preco, tipo: acao }] }) : null;
   async function gravar() {
-    if (acao === 'rolagem') {
-      let novoIdTrava = '';
-      const ok = await tentar(async () => { novoIdTrava = await rolarTrava(banco, u, t.id, { data: l.data, contratos: l.contratos ?? 0, precoSaida: l.preco, nova: { mesVencimento: l.mes, valorTravado: l.valor ?? 0, ferramenta: l.ferramenta, contraparte: l.contraparte } }); }, 'Trava rolada.');
-      if (ok) ir(`/travas/${novoIdTrava}`);
-    } else if (await tentar(() => liquidarTrava(banco, u, t.id, { data: l.data, contratos: l.contratos ?? 0, preco: l.preco, tipo: acao }), 'Encerramento gravado.')) setL({ ...inicio(), contratos: undefined });
+    if (await tentar(() => liquidarTrava(banco, u, t.id, { data: l.data, contratos: l.contratos ?? 0, preco: l.preco, tipo: acao }), 'Encerramento gravado.')) setL({ ...inicio(), contratos: undefined });
   }
   return (
     <section className="painel">
@@ -205,19 +205,14 @@ function Encerrar({ d, t, tentar }: { d: DadosVenda; t: Trava; tentar: (f: () =>
       {!!t.liquidacoes.length && <ul className="lista-ligada">{t.liquidacoes.map((x) => <li key={x.id}><span>{dataBR(x.data)} · {x.tipo === 'rolagem' ? 'Rolagem' : x.tipo === 'caducou' ? 'Caducou' : 'Liquidação'} de {num(x.contratos, 0)} contratos{x.preco ? ` a ${brl(x.preco)}` : ''}</span><b className={resultadoTrava({ ...t, liquidacoes: [x] }) < 0 ? 'negativo' : ''}>{brl(resultadoTrava({ ...t, liquidacoes: [x] }))}</b><button type="button" className="link" onClick={() => { if (confirm('Desfazer este lançamento?')) void tentar(() => desfazerLiquidacao(banco, u, t.id, x.id), 'Lançamento desfeito.'); }}>Desfazer</button></li>)}</ul>}
       {abertos > 0 ? <>
         <div className="segmentado">{([['liquidacao', 'Liquidar'], ['rolagem', 'Rolar'], ['caducou', 'Caducou']] as const).map(([k, r]) => <button type="button" key={k} className={acao === k ? 'ativo' : ''} onClick={() => setAcao(k)}>{r}</button>)}</div>
+        {acao === 'rolagem' ? <Rolagem key={abertos} t={t} hoje={d.hoje} embarque={embarque} aoRolar={(id) => ir(`/travas/${id}`)} /> : <>
         <div className="grade-campos">
           <Texto r="Data do encerramento" tipo="date" v={l.data} m={(v) => setL({ ...l, data: v ?? '' })} />
           <Numero r="Contratos encerrados" inteiro v={l.contratos} m={(v) => setL({ ...l, contratos: v })} dica={`${abertos} em aberto. Pode ser parcial.`} />
           {acao !== 'caducou' && <Numero r="Preço de liquidação (R$/@)" v={l.preco} m={(v) => setL({ ...l, preco: v })} />}
-          {acao === 'rolagem' && <>
-            <Texto r="Novo vencimento" tipo="month" v={l.mes} m={(v) => setL({ ...l, mes: v ?? '' })} />
-            <Numero r="Novo valor travado (R$/@)" v={l.valor} m={(v) => setL({ ...l, valor: v })} />
-            <Escolha r="Nova ferramenta" v={l.ferramenta} m={(v) => setL({ ...l, ferramenta: v as Ferramenta })} op={FERRAMENTAS} />
-            <Texto r="Nova contraparte" v={l.contraparte} m={(v) => setL({ ...l, contraparte: v ?? '' })} />
-          </>}
         </div>
         {previa != null && t.ferramenta !== 'termo' && <p className={'avaliacao ' + (previa < 0 ? 'atencao' : 'bom')}><b>{brl(previa)}</b> {previa < 0 ? 'a pagar. O mercado subiu; a venda física sai por preço maior. Leia os dois juntos.' : 'a receber.'}</p>}
-        <button type="button" className="btn" onClick={() => void gravar()}>{acao === 'rolagem' ? 'Rolar trava' : 'Gravar encerramento'}</button>
+        <button type="button" className="btn" onClick={() => void gravar()}>Gravar encerramento</button></>}
       </> : <p className="sub">Todos os contratos já foram encerrados.</p>}
     </section>
   );

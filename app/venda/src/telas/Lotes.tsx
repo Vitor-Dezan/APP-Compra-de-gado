@@ -8,10 +8,11 @@ import { criarLote, excluirVenda, salvarVenda } from '../../../src/dados/venda';
 import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { comMultbovinos, contaLote, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, posicoesSemLote, precoFinalTrava, type Lote } from '../../../src/dominio/venda/plataforma';
+import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, posicoesSemLote, precoFinalTrava, type Lote } from '../../../src/dominio/venda/plataforma';
 import { conferirMes } from '../../../src/dominio/venda/trava';
 import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMultbovinos, type DadosVenda } from '../dados';
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
+import { Rolagem } from './Rolagem';
 import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Titulo } from '../ui';
 
 type Linha = { l: Lote; c: ReturnType<typeof contaLote> };
@@ -89,7 +90,7 @@ export function TelaLote({ d }: { d: DadosVenda }) {
   const existente = d.lotes.find((l) => l.id === id);
   const posicao = d.posicoes.find((p) => p.id === busca.get('posicao'));
   if (id !== 'novo' && !existente) return <section className="painel"><p>Lote não encontrado.</p><Link className="voltar" to="/lotes">Lotes e embarques</Link></section>;
-  return <Formulario key={id} d={d} inicial={existente} sugestao={posicao ? daCompra(d, posicao) : sugestao} />;
+  return <Formulario key={id} d={d} inicial={existente} rolar={busca.get('rolar') ?? undefined} sugestao={posicao ? daCompra(d, posicao) : sugestao} />;
 }
 
 /** plano da compra; se ela já tem lote e ele está no Multbovinos, com os números de lá */
@@ -99,13 +100,15 @@ function daCompra(d: DadosVenda, p: DadosVenda['posicoes'][number]): Partial<Lot
   return mb ? comMultbovinos(l, mb, fazendaDoMultbovinos(mb)) : l;
 }
 
-function Formulario({ d, inicial, sugestao }: { d: DadosVenda; inicial?: Lote; sugestao?: Partial<Lote> }) {
+function Formulario({ d, inicial, rolar, sugestao }: { d: DadosVenda; inicial?: Lote; rolar?: string; sugestao?: Partial<Lote> }) {
   const u = useUsuario();
   const ir = useNavigate();
   const [editado, setEditado] = useState<Lote | null>(() => (inicial ? null : { nome: '', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 0, engordaGmd: 0, engordaDias: 0, rc: 0, ...sugestao, id: novoId() }));
   const [base, setBase] = useState(inicial);
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
+  const [rolando, setRolando] = useState(rolar);
+  const [rolada, setRolada] = useState('');
   const l = editado ?? inicial!;
   const m = (x: Partial<Lote>) => { if (!editado) setBase(inicial); setEditado({ ...l, ...x }); setAviso(''); };
   const imposto = (BASE_PADRAO.fazendas as unknown as Record<string, { imposto?: number }>)[l.fazenda]?.imposto ?? 0;
@@ -153,7 +156,19 @@ function Formulario({ d, inicial, sugestao }: { d: DadosVenda; inicial?: Lote; s
           ['Ponto de equilíbrio', c.equilibrio ? `${brl(c.equilibrio)}/@` : '—', c.equilibrio ? 'sem juros e frete' : 'faltam custos do lote'],
           ['Noventena', c.noventena ? (c.noventena.atende ? 'Liberado' : 'Não atende') : '—', c.noventena ? `libera em ${dataBR(c.noventena.liberadoEm)}` : 'sem data do SISBOV'],
         ]} />
-        {c.travas.map((t) => { const s = conferirMes(t.mesVencimento, c.dataEmbarque); return <p key={t.id} className={'avaliacao ' + (s === 'casada' ? 'bom' : s === 'rolar' ? 'ruim' : 'atencao')}><b>{s === 'casada' ? '✓' : s === 'rolar' ? '▲' : '●'} <Link to={`/travas/${t.id}`}>{nomeFerramenta(t.ferramenta)} {t.contraparte}</Link></b> {t.contratos} contratos a {brl(precoFinalTrava(t))}/@, vence em {mesBR(t.mesVencimento)}. {s === 'casada' ? 'Mesmo mês do embarque.' : s === 'rolar' ? 'Vence antes do embarque: rolar.' : 'Vence depois do embarque.'}</p>; })}
+        {rolada && <p className="ok" role="status">Trava rolada. <Link to={`/travas/${rolada}`}>Abrir a nova trava</Link></p>}
+        {c.travas.filter((t) => contratosAbertos(t) > 0).map((t) => {
+          const s = conferirMes(t.mesVencimento, c.dataEmbarque);
+          const n = nomesDeLote(t.lote).length;
+          return <div key={t.id} className={'avaliacao ' + (s === 'casada' ? 'bom' : s === 'rolar' ? 'ruim' : 'atencao')}>
+            <div className="com-acao">
+              <span><b>{s === 'casada' ? '✓' : s === 'rolar' ? '▲' : '●'} <Link to={`/travas/${t.id}`}>{nomeFerramenta(t.ferramenta)} {t.contraparte}</Link></b> {num(contratosAbertos(t), 0)} contratos{n > 1 && ` divididos em ${n} lotes (${num(contratosDoLote(t), contratosDoLote(t) % 1 ? 1 : 0)} deste)`} a {brl(precoFinalTrava(t))}/@, vence em {mesBR(t.mesVencimento)}. {s === 'casada' ? 'Mesmo mês do embarque.' : s === 'rolar' ? 'Vence antes do embarque: rolar.' : 'Vence depois do embarque.'}</span>
+              {inicial && !l.embarcadoEm && !editado && s !== 'vence_depois' && rolando !== t.id && <button type="button" className={s === 'rolar' ? 'btn' : 'btn-sec'} onClick={() => { setRolando(t.id); setRolada(''); }}>Rolar derivativo</button>}
+            </div>
+            {rolando === t.id && inicial && !editado && <Rolagem t={t} hoje={d.hoje} lote={inicial.nome} embarque={c.dataEmbarque} equilibrio={c.equilibrio} aoCancelar={() => setRolando(undefined)} aoRolar={(id) => { setRolando(undefined); setRolada(id); }} />}
+          </div>;
+        })}
+        {c.travas.filter((t) => !contratosAbertos(t)).map((t) => <p key={t.id} className="sub">{situacaoTrava(t)}: <Link to={`/travas/${t.id}`}>{nomeFerramenta(t.ferramenta)} {t.contraparte}</Link>, vencimento {mesBR(t.mesVencimento)}.</p>)}
       </section>
       {mb && <section className="painel">
         <h2>No Multbovinos</h2>

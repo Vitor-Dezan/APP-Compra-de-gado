@@ -100,6 +100,8 @@ export interface Liquidacao {
   /** preço de liquidação, R$/@ */
   preco?: number;
   tipo: 'liquidacao' | 'rolagem' | 'caducou';
+  /** rolagem só de um dos lotes da trava: ele sai desta e segue na nova */
+  loteRolado?: string;
 }
 
 /** Uma trava negociada (aba "BOI FIXADO"). */
@@ -416,6 +418,9 @@ export const contratosAbertos = (t: Trava) => Math.max(0, t.contratos - contrato
 /** contratos que protegem ou protegeram (os rolados contam na trava nova; os que caducaram, não) */
 const contratosDaTrava = (t: Trava) => t.contratos - t.liquidacoes.filter((l) => l.tipo !== 'liquidacao').reduce((s, l) => s + l.contratos, 0);
 
+/** contratos em aberto de cada lote, quando a trava é dividida entre vários */
+export const contratosDoLote = (t: Trava) => contratosAbertos(t) / Math.max(1, nomesDeLote(t.lote).length);
+
 export function precoFinalTrava(t: Trava): number {
   return valorFinalArroba({ valorTravado: t.valorTravado, base: (t.base ?? 0) + (t.angus ?? 0), bonificacoes: t.bonificacoes, custoOpcao: t.custoOpcao });
 }
@@ -484,7 +489,7 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
   const ligadas = travasDoLote(l, travas);
   // trava dividida entre vários lotes: parte igual para cada um
   const contratosTravados = ligadas.reduce((s, t) => s + contratosDaTrava(t) / Math.max(1, nomesDeLote(t.lote).length), 0);
-  const precoDasTravas = media(ligadas.map((t) => ({ x: precoFinalTrava(t), q: t.contratos })));
+  const precoDasTravas = media(ligadas.map((t) => ({ x: precoFinalTrava(t), q: contratosDaTrava(t) })));
   const preco = l.precoVenda ?? precoDasTravas;
   const custoRecria = l.recria ? (l.custoDiaRecria ? l.custoDiaRecria * l.recria.dias : undefined) : 0;
   const producao = l.custoDiaEngorda && custoRecria != null ? l.custoDiaEngorda * l.engordaDias + custoRecria : undefined;
@@ -590,7 +595,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
     if (c.dataEmbarque < hoje) a.push({ nivel: 'grave', tipo: 'Embarque atrasado', rota: `/lotes/${l.id}`, texto: `${l.nome}: embarque era ${br(c.dataEmbarque)}. Registre o embarque ou ajuste os dias.` });
     for (const t of c.travas) {
       if (contratosAbertos(t) && t.mesVencimento >= hoje.slice(0, 7) && conferirMes(t.mesVencimento, c.dataEmbarque) === 'rolar')
-        a.push({ nivel: 'grave', tipo: 'Rolar trava', rota: `/travas/${t.id}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });
+        a.push({ nivel: 'grave', tipo: 'Rolar trava', rota: `/lotes/${l.id}?rolar=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });
     }
     if (c.noventena && !c.noventena.atende) a.push({ nivel: 'grave', tipo: 'Noventena', rota: `/lotes/${l.id}`, texto: `${l.nome} só libera em ${br(c.noventena.liberadoEm)}, depois do embarque de ${br(c.dataEmbarque)}.` });
     if (!l.frigorifico && c.dataEmbarque <= daqui(45)) a.push({ nivel: 'atencao', tipo: 'Frigorífico', rota: `/lotes/${l.id}`, texto: `${l.nome} embarca em ${br(c.dataEmbarque)} e está sem frigorífico.` });
