@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { entrar, erroSenha, sair, trocarSenha, useUsuario } from '../dados/sessao';
+import { CampoSenha } from '../ui/CampoSenha';
 
 function Quadro(p: { titulo: string; texto: string; botao: string; aoEnviar: () => Promise<void>; children: ReactNode; rodape?: ReactNode }) {
   const [erro, setErro] = useState('');
@@ -36,7 +37,7 @@ export function TelaLogin(p: { titulo?: string }) {
   return (
     <Quadro titulo={p.titulo ?? 'Compra de Gado'} texto="Entre com o acesso criado pelo administrador. Esqueceu a senha? Peça uma nova a ele." botao="Entrar" aoEnviar={() => entrar(email, senha)}>
       <label>E-mail<input type="email" autoComplete="username" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      <label>Senha<input type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></label>
+      <CampoSenha rotulo="Senha" valor={senha} aoMudar={setSenha} />
     </Quadro>
   );
 }
@@ -67,8 +68,8 @@ export function TelaMinhaSenha() {
       <p className="sub">Pelo menos 10 caracteres, com letras e números. Precisa de internet.</p>
       <form className="grade-campos" onSubmit={(e) => void enviar(e)}>
         <input type="hidden" autoComplete="username" value={u.email} />
-        <label>Senha nova<input type="password" autoComplete="new-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></label>
-        <label>Repita a senha<input type="password" autoComplete="new-password" required value={repetida} onChange={(e) => setRepetida(e.target.value)} /></label>
+        <CampoSenha nova rotulo="Senha nova" valor={senha} aoMudar={setSenha} />
+        <CampoSenha nova rotulo="Repita a senha" valor={repetida} aoMudar={setRepetida} />
         <div className="largo botoes"><button className="btn">Trocar senha</button></div>
       </form>
       {erro && <p className="erros" role="alert">{erro}</p>}
@@ -94,8 +95,8 @@ export function TelaTrocarSenha() {
       rodape={<button type="button" className="link" onClick={() => void sair()}>Sair</button>}
     >
       <input type="hidden" autoComplete="username" value={u.email} />
-      <label>Senha nova<input type="password" autoComplete="new-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></label>
-      <label>Repita a senha<input type="password" autoComplete="new-password" required value={repetida} onChange={(e) => setRepetida(e.target.value)} /></label>
+      <CampoSenha nova rotulo="Senha nova" valor={senha} aoMudar={setSenha} />
+      <CampoSenha nova rotulo="Repita a senha" valor={repetida} aoMudar={setRepetida} />
     </Quadro>
   );
 }

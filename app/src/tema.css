@@ -113,6 +113,10 @@ td.n, td .negativo, td .positivo, .lista-ligada b { white-space: nowrap; font-va
 .painel details summary { cursor: pointer; color: var(--destaque); }
 .tela-login .painel, .tela-login form { border-radius: 16px; }
 .tela-login .btn { justify-content: center; }
+.campo-senha { position: relative; }
+.campo-senha input { padding-right: 92px; }
+.campo-senha > button { position: absolute; right: 2px; top: 0; margin-top: 18px; height: 40px; min-height: 0; padding: 0 12px; border: 0; background: none; color: var(--destaque); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.campo-senha > small { display: block; }
 .aviso-tela { max-width: 520px; margin: 60px auto; padding: 24px; }
 .carregando { padding: 40px; color: var(--rotulo); }
 .vazio-inicial { padding: 28px; }

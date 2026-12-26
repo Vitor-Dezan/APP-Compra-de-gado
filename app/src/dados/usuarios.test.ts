@@ -31,6 +31,7 @@ describe('administração de usuários', () => {
     const a = servico();
     const r = await atender(criar, adm, a.s);
     expect(erroSenha(r.senha!, r.senha!)).toBeNull();
+    expect(erroSenha('fazenda12345 ', 'fazenda12345 ')).toContain('espaço');
     expect(a.log).toEqual(['login ana@x.com', 'ficha novo balanceiro adm=false troca=true por=adm']);
     const b = servico(true);
     await expect(atender(criar, adm, b.s)).rejects.toThrow('banco');

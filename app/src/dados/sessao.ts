@@ -112,6 +112,7 @@ export async function sair(): Promise<void> {
 }
 
 export function erroSenha(senha: string, repetida: string): string | null {
+  if (senha !== senha.trim()) return 'A senha não pode começar nem terminar com espaço.';
   if (senha.length < 10) return 'A senha precisa ter pelo menos 10 caracteres.';
   if (!/[a-z]/i.test(senha) || !/\d/.test(senha)) return 'Use letras e números.';
   return senha === repetida ? null : 'As duas senhas não são iguais.';

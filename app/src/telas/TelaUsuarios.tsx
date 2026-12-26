@@ -46,7 +46,7 @@ export default function TelaUsuarios() {
     // senha digitada junto com os dados: grava as duas coisas
     if (u.id && senha) await redefinirSenha(u.id, { senha, exigirTroca });
     if (r.senha) setProvisoria({ nome: u.nome, email: u.email, senha: r.senha });
-    else setAviso(u.id && senha ? `Dados e senha de ${u.nome} salvos.` : u.id ? `Dados de ${u.nome} salvos.` : `${u.nome} já pode entrar com o e-mail e a senha que você criou.`);
+    else setAviso(u.id && senha ? `Dados e senha de ${u.nome} salvos.` : u.id ? `Dados de ${u.nome} salvos. A senha continua a mesma.` : `${u.nome} já pode entrar com o e-mail e a senha que você criou.`);
     setEdicao(null);
     setSenha('');
   });
