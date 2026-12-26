@@ -5,6 +5,7 @@ import { erroSenha } from './sessao';
 function servico(falhaFicha = false) {
   const log: string[] = [];
   const s: Servico = {
+    ehAdministrador: async (i) => (i === 'nada' ? null : i.startsWith('adm')),
     criarLogin: async (e) => { log.push('login ' + e); return 'novo'; },
     apagarLogin: async (i) => { log.push('apaga ' + i); },
     mudarSenha: async (i) => { log.push('senha ' + i); },
@@ -14,13 +15,14 @@ function servico(falhaFicha = false) {
   };
   return { s, log };
 }
-const adm = { id: 'adm', administrador: true, ativo: true };
+const adm = { id: 'adm', administrador: true, ativo: true, perfis: ['gestor'] };
+const gestor = { id: 'g', administrador: false, ativo: true, perfis: ['gestor'] };
 const criar: Pedido = { acao: 'criar', nome: ' Ana ', email: ' ANA@x.com ', perfis: ['balanceiro'] };
 
 describe('administração de usuários', () => {
-  it('só administrador ativo passa, em qualquer ação', async () => {
+  it('só gestor ou administrador ativo passa, em qualquer ação', async () => {
     const { s, log } = servico();
-    for (const quem of [null, { ...adm, administrador: false }, { ...adm, ativo: false }])
+    for (const quem of [null, { ...adm, administrador: false, perfis: ['financeiro', 'originador'] }, { ...gestor, ativo: false }, { ...adm, ativo: false }])
       for (const acao of ['criar', 'alterar', 'redefinir_senha'] as const)
         await expect(atender({ ...criar, acao, id: 'x' }, quem, s)).rejects.toMatchObject({ status: 403 });
     expect(log).toEqual([]);
@@ -43,6 +45,31 @@ describe('administração de usuários', () => {
     expect(log).toEqual([]);
     await atender({ ...criar, acao: 'alterar', id: 'u', ativo: false }, adm, s);
     expect(log.at(-1)).toBe('bloqueio u true');
+  });
+  it('gestor cria, muda cargo e senha, mas não mexe em administrador nem vira um', async () => {
+    const { s, log } = servico();
+    await atender(criar, gestor, s);
+    await atender({ ...criar, acao: 'alterar', id: 'u', perfis: ['gestor'] }, gestor, s);
+    await atender({ acao: 'redefinir_senha', id: 'u' }, gestor, s);
+    expect(log.at(-1)).toBe('senha u');
+    const antes = log.length;
+    const proibido: Pedido[] = [
+      { ...criar, administrador: true }, { ...criar, acao: 'alterar', id: 'u', administrador: true }, { ...criar, acao: 'alterar', id: 'g', administrador: true },
+      { ...criar, acao: 'alterar', id: 'adm' }, { acao: 'redefinir_senha', id: 'adm' }, { acao: 'redefinir_senha', id: 'adm2', senha: 'umaSenha12345' },
+    ];
+    for (const p of proibido) await expect(atender(p, gestor, s)).rejects.toMatchObject({ status: 403 });
+    await expect(atender({ ...criar, acao: 'alterar', id: 'g' }, gestor, s)).rejects.toThrow('gestor');
+    await expect(atender({ acao: 'redefinir_senha', id: 'nada' }, gestor, s)).rejects.toMatchObject({ status: 404 });
+    expect(log).toHaveLength(antes);
+  });
+  it('senha escolhida: confere a regra, não volta na resposta e a troca é opcional', async () => {
+    const { s, log } = servico();
+    for (const senha of ['curta1', 'semnumeros', '1234567890', 'a1'.repeat(40)]) await expect(atender({ ...criar, senha }, adm, s)).rejects.toThrow('senha');
+    expect(log).toEqual([]);
+    expect(await atender({ ...criar, senha: 'fazenda12345' }, adm, s)).toEqual({ id: 'novo' });
+    expect(log.at(-1)).toContain('troca=true');
+    expect(await atender({ acao: 'redefinir_senha', id: 'u', senha: 'fazenda12345', exigirTroca: false }, adm, s)).toEqual({ id: 'u' });
+    expect(log.at(-2)).toContain('"trocar_senha":false');
   });
   it('senhas provisórias não se repetem', () => {
     expect(new Set(Array.from({ length: 500 }, senhaProvisoria)).size).toBe(500);

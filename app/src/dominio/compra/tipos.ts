@@ -131,6 +131,9 @@ export interface ResponsavelTecnico {
  */
 export interface Cotacao extends Carimbo {
   id: Id;
+  /** de quem é o gado; o nº BP fica vazio enquanto o fornecedor não tem cadastro */
+  fornecedorNome?: string;
+  fornecedorBP?: string;
   fazendaId: Fazenda['id'];
   /** raça e sexo no conceito da calculadora */
   raca: 'Nelore' | 'Cruzado' | 'Angus';

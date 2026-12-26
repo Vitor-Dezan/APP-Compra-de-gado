@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { avaliarNivel, caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, juntarPosicoes, mudancasDaPosicao, posicoesDaCompra, precoFinalTrava, resultadoTrava, situacaoTrava, type CompraDoApp, type Lote, type Posicao, type Trava } from './plataforma';
+import { estimarAparte } from '../compra/aparte';
+import { apartesDaCompra, avaliarNivel, caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, idEscolhaAparte, juntarPosicoes, mudancasDaPosicao, posicoesDaCompra, precoFinalTrava, repartir, resultadoTrava, situacaoTrava, type CompraDoApp, type Lote, type Posicao, type Trava } from './plataforma';
 import { lerPlanilha } from './planilha';
 import { animaisDoRelatorio, resumirLotes } from '../../integracoes/multbovinos-lotes';
 import type { Oportunidade } from '../compra/tipos';
@@ -74,6 +75,48 @@ describe('compras a travar', () => {
     expect(juntarPosicoes([compra], [g])[0]).toMatchObject({ percentual: 0.5, cabecas: 100 });
     expect(juntarPosicoes([compra], [pos({ origem: 'planilha', pedido: '4500000001' })])).toHaveLength(1);
     expect(juntarPosicoes([], [g])).toHaveLength(0);
+  });
+});
+
+describe('uma trava por aparte', () => {
+  const animais = Array.from({ length: 150 }, (_, k) => ({ id: 'a' + k, mapaId: 'm', idUsual: String(k + 1), categoriaGTA: 'M13-24', pesoVivoKg: 260 + k })) as unknown as CompraDoApp['animais'];
+  const op = { id: 'y', numero: 2, controle: 'C', fornecedorBP: '1', fazendaId: 'Verde', responsavelTecnicoId: 'r', tipoCompra: 'normal', status: 'compra_finalizada', numeroPedidoSAP: '4500000002', precoB3: 402,
+    criadoEm: '2026-12-01T12:00:00Z', criadoPor: 'u', anexos: [], finalizadaEm: '2026-12-01T12:00:00Z', itens: [{ id: '1', categoriaGTA: 'M13-24', raca: 'NE', quantidade: 150, rc: 0.5, valorArrobaNegociado: 476 }] } as unknown as Oportunidade;
+  const base = { op, animais, gtas: [], desembarques: [], fornecedor: 'F', neg: { dataEmbarque: '2026-12-01' } } as unknown as CompraDoApp;
+  const com = (n: number) => ({ ...base, aparte: { cabecasPorBaia: 150, diferencaKg: 30, quantidadeLotes: n } });
+
+  it('3 apartes dão 3 linhas: mesma conta do app de compra e mesmo total de cabeças', () => {
+    const ps = posicoesDaCompra(com(3));
+    const e = estimarAparte({ op, animais, dataEmbarque: '2026-12-01', parametros: com(3).aparte });
+    expect(ps).toHaveLength(3);
+    expect(ps.map((p) => [p.aparte, p.apartes, p.cabecas])).toEqual([[1, 3, 50], [2, 3, 50], [3, 3, 50]]);
+    expect(ps.map((p) => contaPosicao(p, []).dataVenda)).toEqual(e.lotes.map((l) => l.dataAbate));
+    expect(ps.map((p) => contaPosicao(p, []).mesTrava)).toEqual(e.lotes.map((l) => l.contrato.mes));
+    expect(ps[0].dias).toBeLessThan(ps[2].dias); // o pesado sai antes
+    expect(new Set(ps.map((p) => p.id)).size).toBe(3);
+    const [inteira] = posicoesDaCompra(base);
+    expect(ps[0].id).toBe(inteira.id); // trava antiga continua ligada
+    for (const p of ps) expect(Math.abs(p.equilibrio! - inteira.equilibrio!)).toBeLessThan(40);
+  });
+  it('usa o aparte da negociação e 1 aparte volta a ser uma linha só', () => {
+    expect(posicoesDaCompra({ ...base, neg: { ...base.neg!, aparte: com(4).aparte } })).toHaveLength(4);
+    expect(posicoesDaCompra(com(1))[0].apartes).toBeUndefined();
+  });
+  it('a escolha gravada vale, e números digitados antes dela não', () => {
+    const escolha = { id: idEscolhaAparte('y'), origem: 'compra' as const, oportunidadeId: 'y', apartesEscolhidos: 3 };
+    const [p] = posicoesDaCompra(base);
+    const g = mudancasDaPosicao(p, { ...p, dias: 10, percentual: 0.5 });
+    const js = juntarPosicoes([base], [escolha, g]);
+    expect(js).toHaveLength(3);
+    expect(js[0].dias).not.toBe(10);
+    expect(js[0].percentual).toBe(0.5);
+    const g2 = mudancasDaPosicao(js[1], { ...js[1], dias: 300 });
+    expect(juntarPosicoes([base], [escolha, g2])[1].dias).toBe(300);
+    expect(apartesDaCompra(js[2], js).map((x) => x.aparte)).toEqual([1, 2, 3]);
+  });
+  it('mortes no desembarque baixam as cabeças sem sobrar nem faltar', () => {
+    expect(repartir([50, 50, 50], 148)).toEqual([50, 49, 49]);
+    expect(repartir([1, 1, 1], 0)).toEqual([0, 0, 0]);
   });
 });
 

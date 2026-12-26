@@ -137,3 +137,60 @@ td.n, td .negativo, td .positivo, .lista-ligada b { white-space: nowrap; font-va
   .bloco .valor { font-size: 30px; } .bloco .valor .icone { font-size: 26px; }
   .segmentado button { padding-left: 11px; padding-right: 11px; }
 }
+
+/* ---- tabelas no jeito do Fiori ---- */
+.barra-tabela { gap: 8px; margin-bottom: 4px; }
+.titulo-tabela { margin: 0 auto 0 0; font-size: 16px; }
+.titulo-tabela span { color: var(--rotulo); font-weight: 400; }
+.titulo-tabela + .busca { flex: 0 1 320px; }
+.barra-tabela .btn-sec { border-color: transparent; padding: 7px 10px; gap: 7px; }
+.barra-tabela .btn-sec[aria-expanded='true'] { background: var(--selecao); border-color: var(--destaque); }
+.barra-tabela .icone { font-size: 15px; }
+.ordem-celular { display: none; }
+.painel-filtros.colunas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 14px; padding: 12px 14px; border-radius: 8px; }
+.painel-filtros.colunas label.check { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin: 0; min-width: 0; min-height: 32px; }
+.painel-filtros.colunas input { flex: none; }
+.tabela-rolagem { margin: 0; }
+.tabela-paginada th { font-size: 13px; font-weight: 400; color: var(--rotulo); padding: 10px 12px; cursor: pointer; user-select: none; }
+.tabela-paginada th[aria-sort] { color: var(--texto); font-weight: 700; }
+.tabela-paginada td { padding: 11px 12px; vertical-align: middle; }
+.tabela-paginada tbody tr { transition: background 0.12s; }
+.tabela-paginada tbody tr.clicavel:hover { background: #f3f7f2; box-shadow: inset 3px 0 0 var(--verde); }
+.tabela-paginada tbody tr:focus-visible { outline-offset: -2px; }
+.tabela-paginada th.seta, .tabela-paginada td.seta { width: 28px; padding: 0 8px 0 0; text-align: right; cursor: default; }
+td.seta .icone { color: var(--linha-forte); font-size: 13px; }
+tr.clicavel:hover td.seta .icone { color: var(--destaque); }
+.duplo { display: grid; gap: 1px; line-height: 1.3; }
+.vira-cartao .duplo small { white-space: nowrap; }
+.duplo small { font-size: 12.5px; color: var(--rotulo); }
+.duplo.forte > span { font-weight: 700; }
+.apagado { color: #6a7f95; }
+.paginacao { justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.paginacao .contador { margin-right: auto; }
+.paginacao button { min-width: 36px; padding: 6px 10px; justify-content: center; border-color: transparent; }
+.paginacao button:disabled { opacity: 0.35; cursor: default; }
+.chip { font-size: 12.5px; padding: 3px 9px; border-radius: 6px; }
+.chip.s-falta { background: var(--ruim-f); color: var(--ruim); }
+
+@media (max-width: 700px) {
+  .titulo-tabela { flex-basis: 100%; }
+  .barra-tabela .busca, .titulo-tabela + .busca { flex: 1 1 100%; }
+  .ordem-celular { display: flex; flex: 1 1 100%; flex-direction: row; align-items: center; margin: 0; white-space: nowrap; }
+  /* no celular cada linha vira um cartão, sem rolar para o lado */
+  table.vira-cartao, .vira-cartao tbody { display: block; }
+  .vira-cartao thead { display: none; }
+  .vira-cartao tbody tr { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 26px 14px 4px; border-bottom: 1px solid var(--linha); }
+  .vira-cartao tbody td { display: block; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .vira-cartao tbody td::before { content: attr(data-r); display: block; font-size: 12px; color: var(--rotulo); margin-bottom: 1px; }
+  .vira-cartao tbody td:first-child { grid-column: 1 / -1; }
+  .vira-cartao tbody td:first-child:has(.duplo)::before { display: none; }
+  .vira-cartao tbody td.seta { position: absolute; right: 4px; top: 16px; width: auto; }
+  .vira-cartao tbody td.seta::before { display: none; }
+}
+/* ficha do usuário */
+.ficha-usuario { margin-bottom: 18px; padding: 16px; background: var(--fundo); }
+.ficha-usuario h4 { margin: 12px 0 4px; font-size: 14px; }
+.ficha-usuario .linha-pedido { margin: 4px 0; max-width: 520px; }
+.opcoes-perfil { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 4px 0; }
+.opcoes-perfil label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; min-height: 34px; color: var(--texto); font-size: 14px; cursor: pointer; }
+.opcoes-perfil input { width: 18px; height: 18px; min-height: 0; flex: none; margin: 0; accent-color: var(--verde); }

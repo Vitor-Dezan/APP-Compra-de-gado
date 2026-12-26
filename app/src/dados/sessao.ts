@@ -57,6 +57,9 @@ export function podeFazer(u: Usuario, perfil: Perfil): boolean {
   return u.perfis.includes('gestor') || u.perfis.includes(perfil);
 }
 
+/** Gestor e administrador criam pessoas, mudam cargo e senha. Quem confere é o servidor. */
+export const podeGerirUsuarios = (u: Usuario) => !!u.administrador || u.perfis.includes('gestor');
+
 /* ---------------------------------------------------------------- login */
 
 interface FichaNuvem { id: string; nome: string; email: string; perfis: Perfil[]; ativo: boolean; administrador: boolean; trocar_senha: boolean }
@@ -116,7 +119,7 @@ export function erroSenha(senha: string, repetida: string): string | null {
 
 export async function trocarSenha(senha: string): Promise<void> {
   const { error } = await nuvem!.auth.updateUser({ password: senha });
-  if (error) throw new Error(error.code === 'same_password' ? 'Escolha uma senha diferente da provisória.' : 'Não foi possível trocar a senha. Tente de novo.');
+  if (error) throw new Error(error.code === 'same_password' ? 'Escolha uma senha diferente da atual.' : 'Não foi possível trocar a senha. Tente de novo.');
   const { error: e2 } = await nuvem!.rpc('senha_trocada');
   if (e2) throw new Error('A senha foi trocada, mas faltou confirmar. Tente entrar de novo.');
   definir({ ...atual, trocarSenha: false });

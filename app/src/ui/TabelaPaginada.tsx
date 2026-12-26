@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { Icone } from './Bloco';
 
 export interface Coluna<T> {
   id: string;
@@ -27,6 +28,8 @@ export function TabelaPaginada<T>(props: {
   nomeExportacao: string;
   porPagina?: number;
   vazio?: string;
+  /** título na barra da tabela, com o contador ao lado */
+  titulo?: string;
 }) {
   const porPagina = props.porPagina ?? 10;
   const [busca, setBusca] = useState('');
@@ -78,6 +81,7 @@ export function TabelaPaginada<T>(props: {
   return (
     <div className="tabela-paginada">
       <div className="barra-tabela">
+        {props.titulo && <h3 className="titulo-tabela">{props.titulo} <span>({filtradas.length})</span></h3>}
         <input
           type="search"
           className="busca"
@@ -90,15 +94,21 @@ export function TabelaPaginada<T>(props: {
         />
         {props.filtros && (
           <button type="button" className="btn-sec" onClick={() => setVerFiltros((v) => !v)} aria-expanded={verFiltros}>
-            Filtros
+            <Icone n="filtro" /> Filtros
           </button>
         )}
         <button type="button" className="btn-sec" onClick={() => setVerColunas((v) => !v)} aria-expanded={verColunas}>
-          Colunas
+          <Icone n="colunas" /> Colunas
         </button>
         <button type="button" className="btn-sec" onClick={exportar}>
-          Exportar
+          <Icone n="exportar" /> Exportar
         </button>
+        <label className="ordem-celular">Ordenar por
+          <select value={ordem?.id ?? ''} onChange={(e) => setOrdem(e.target.value ? { id: e.target.value, asc: true } : null)}>
+            <option value="">Padrão</option>
+            {cols.map((c) => <option key={c.id} value={c.id}>{c.titulo}</option>)}
+          </select>
+        </label>
       </div>
       {verFiltros && props.filtros && <div className="painel-filtros">{props.filtros}</div>}
       {verColunas && (
@@ -121,7 +131,7 @@ export function TabelaPaginada<T>(props: {
         </div>
       )}
       <div className="tabela-rolagem">
-        <table>
+        <table className={cols.length > 5 ? 'vira-cartao' : ''}>
           <thead>
             <tr>
               {cols.map((c) => (
@@ -135,16 +145,19 @@ export function TabelaPaginada<T>(props: {
                   {ordem?.id === c.id ? (ordem.asc ? ' ▲' : ' ▼') : ''}
                 </th>
               ))}
+              {props.aoAbrir && <th className="seta" aria-hidden="true" />}
             </tr>
           </thead>
           <tbody>
             {daPagina.map((l) => (
-              <tr key={props.chave(l)} onClick={() => props.aoAbrir?.(l)} className={props.aoAbrir ? 'clicavel' : ''}>
+              <tr key={props.chave(l)} onClick={() => props.aoAbrir?.(l)} className={props.aoAbrir ? 'clicavel' : ''}
+                tabIndex={props.aoAbrir ? 0 : undefined} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) props.aoAbrir?.(l); }}>
                 {cols.map((c) => (
-                  <td key={c.id} className={c.numero ? 'n' : ''}>
+                  <td key={c.id} className={c.numero ? 'n' : ''} data-r={c.titulo}>
                     {c.celula ? c.celula(l) : c.texto(l)}
                   </td>
                 ))}
+                {props.aoAbrir && <td className="seta" aria-hidden="true"><Icone n="avancar" /></td>}
               </tr>
             ))}
           </tbody>
@@ -152,6 +165,7 @@ export function TabelaPaginada<T>(props: {
         {!filtradas.length && <div className="vazio-tabela">{props.vazio ?? 'Nenhum registro.'}</div>}
       </div>
       <div className="paginacao">
+        <span className="contador">{filtradas.length ? `${(pag - 1) * porPagina + 1} a ${Math.min(pag * porPagina, filtradas.length)} de ` : ''}{filtradas.length} registro{filtradas.length === 1 ? '' : 's'}</span>
         <button type="button" disabled={pag <= 1} onClick={() => setPagina(1)} aria-label="Primeira página">«</button>
         <button type="button" disabled={pag <= 1} onClick={() => setPagina(pag - 1)} aria-label="Página anterior">‹</button>
         <span>
@@ -159,7 +173,6 @@ export function TabelaPaginada<T>(props: {
         </span>
         <button type="button" disabled={pag >= paginas} onClick={() => setPagina(pag + 1)} aria-label="Próxima página">›</button>
         <button type="button" disabled={pag >= paginas} onClick={() => setPagina(paginas)} aria-label="Última página">»</button>
-        <span className="contador">{filtradas.length} registro{filtradas.length === 1 ? '' : 's'}</span>
       </div>
     </div>
   );

@@ -15,7 +15,7 @@ import { itensAjustados, podePesar } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
 import { previstoXPesado } from '../dominio/compra/pesagem';
-import { oportunidadeDaCotacao, previstoXRealizado } from '../dominio/compra/cotacao';
+import { acharFornecedor, oportunidadeDaCotacao, previstoXRealizado } from '../dominio/compra/cotacao';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { AnimalPesado, Cotacao, ItemOportunidade, Oportunidade, QualidadeAnimal, TipoComissao } from '../dominio/compra/tipos';
 import {
@@ -24,6 +24,7 @@ import {
   validarOportunidade,
   visaoOportunidade,
 } from '../dominio/compra/visao-oportunidade';
+import { BuscarCalculo, NovoFornecedor } from './BuscarCalculo';
 import { CampoNumero } from '../ui/CampoNumero';
 import { useCadastros } from '../ui/cadastros';
 import { brl, dataBR, dataHoraBR, num, pct, tamanhoArquivo } from '../ui/formato';
@@ -81,6 +82,8 @@ export default function TelaOportunidade() {
     setAlterado(false);
     setErros([]);
     setAviso(avisoRecebido);
+    setCadastrando(null);
+    tratada.current = '';
   }, [id, nova, avisoRecebido]);
 
   // oportunidade nova a partir de um cálculo salvo: já nasce com fazenda, B3, distância, comissão e a linha
@@ -89,6 +92,17 @@ export default function TelaOportunidade() {
       setOp((atual) => (atual && !atual.cotacaoId ? { ...atual, ...oportunidadeDaCotacao(cotacao, novoItem().id) } : atual));
     }
   }, [nova, cotacao, alterado]);
+
+  // o cálculo tem o nome, mas não o BP: acha pelo nome ou abre o cadastro
+  const [cadastrando, setCadastrando] = useState<{ nome?: string } | null>(null);
+  const tratada = useRef('');
+  useEffect(() => {
+    if (!nova || !cotacao || op?.cotacaoId !== cotacao.id || tratada.current === cotacao.id || !cad.fornecedores.length) return;
+    tratada.current = cotacao.id;
+    const f = acharFornecedor(cotacao.fornecedorBP || cotacao.fornecedorNome, cad.fornecedores);
+    if (f) setOp((atual) => (atual && atual.fornecedorBP !== f.numeroBP ? { ...atual, fornecedorBP: f.numeroBP } : atual));
+    else if (cotacao.fornecedorNome) setCadastrando({ nome: cotacao.fornecedorNome });
+  }, [nova, cotacao, op?.cotacaoId, cad.fornecedores]);
 
   // versão gravada mudou (outro usuário/sincronização): atualiza se não há edição em curso
   useEffect(() => {
@@ -111,6 +125,12 @@ export default function TelaOportunidade() {
     setAlterado(true);
     setAviso('');
   };
+  function usarCalculo(c: Cotacao) {
+    setCadastrando(null);
+    tratada.current = '';
+    mudar({ fornecedorBP: '', ...oportunidadeDaCotacao(c, novoItem().id) });
+    nav('/oportunidades/nova?cotacao=' + c.id, { replace: true });
+  }
   const mudarItem = (idx: number, p: Partial<ItemOportunidade>) =>
     mudar({ itens: op.itens.map((it, k) => (k === idx ? { ...it, ...p } : it)) });
 
@@ -193,6 +213,9 @@ export default function TelaOportunidade() {
 
   return (
     <div className="tela-oportunidade">
+      {nova && podeEditar && !op.cotacaoId && <BuscarCalculo aoEscolher={usarCalculo} />}
+      {cadastrando && <NovoFornecedor key={cadastrando.nome ?? ''} nome={cadastrando.nome} aoCancelar={() => setCadastrando(null)}
+        aoCriar={(b) => { mudar({ fornecedorBP: b.numeroBP }); setCadastrando(null); setAviso(`${b.nome} cadastrado com o BP ${b.numeroBP}.`); }} />}
       <section className="painel">
         <div className="titulo-acoes">
           <div>
@@ -233,6 +256,10 @@ export default function TelaOportunidade() {
           <p className="info">Compra negociada: os itens ficam travados. Para alterar, volte "Compra Negociada" para "Em aberto".</p>
         )}
 
+        {nova && op.cotacaoId && cotacao && (
+          <p className="info">Base de cálculo: {cotacao.fornecedorNome ?? 'sem fornecedor'}, {dataBR(cotacao.criadoEm)}, máximo de {brl(cotacao.valorMaximo)}/@.</p>
+        )}
+
         <fieldset disabled={!podeEditar} className="grade-campos">
           <label className="largo">
             Controle
@@ -244,6 +271,7 @@ export default function TelaOportunidade() {
               <option value="">Escolha…</option>
               {cad.fornecedores.map((p) => <option key={p.numeroBP} value={p.numeroBP}>{p.numeroBP} – {p.nome}</option>)}
             </select>
+            {!travado && !cadastrando && <button type="button" className="link" onClick={() => setCadastrando({})}>Cadastrar fornecedor novo</button>}
           </label>
           <label>
             Fazenda (destino)

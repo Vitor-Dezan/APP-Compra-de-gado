@@ -73,3 +73,11 @@ td small { font-family: inherit; font-size: 12px; }
   .card strong { font-size: 20px; white-space: normal; }
   .barra-salvar { padding-left: 14px; padding-right: 14px; }
 }
+
+/* busca da base de cálculo na oportunidade nova */
+.lista-calculos { list-style: none; margin: 10px 0 0; padding: 0; }
+.lista-calculos li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 18px; align-items: center; padding: 11px 0; border-top: 1px solid var(--linha); }
+.lista-calculos b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lista-calculos b small { font-weight: 400; color: var(--rotulo); }
+label > .link { justify-self: start; text-align: left; margin-top: 4px; }
+@media (max-width: 560px) { .lista-calculos li { grid-template-columns: 1fr auto; } .lista-calculos .duplo { grid-column: 1 / -1; } }

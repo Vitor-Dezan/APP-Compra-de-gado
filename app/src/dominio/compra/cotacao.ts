@@ -81,6 +81,7 @@ export function itemDaCotacao(c: Cotacao, id: string): ItemOportunidade {
 /** Campos da oportunidade nova que vêm da cotação. */
 export function oportunidadeDaCotacao(c: Cotacao, idItem: string): Partial<Oportunidade> {
   return {
+    ...(c.fornecedorBP && { fornecedorBP: c.fornecedorBP }),
     fazendaId: c.fazendaId,
     precoB3: c.precoB3,
     distanciaKm: c.distanciaKm || undefined,
@@ -89,6 +90,24 @@ export function oportunidadeDaCotacao(c: Cotacao, idItem: string): Partial<Oport
     itens: [itemDaCotacao(c, idItem)],
     cotacaoId: c.id,
   };
+}
+
+const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+
+/** Acha o fornecedor pelo que foi digitado: "1113 – NOME", o nº do BP ou o nome completo. */
+export function acharFornecedor<T extends { numeroBP: string; nome: string }>(texto: string | undefined, bps: T[]): T | undefined {
+  const t = semAcento(texto ?? '');
+  if (!t) return undefined;
+  const iguais = bps.filter((b) => semAcento(b.nome) === t);
+  return bps.find((b) => b.numeroBP === t || semAcento(`${b.numeroBP} – ${b.nome}`) === t) ?? (iguais.length === 1 ? iguais[0] : undefined);
+}
+
+/** Cálculos ainda sem oportunidade, do mais novo ao mais antigo, pelo fornecedor, fazenda ou categoria. */
+export function buscarCotacoes(cs: Cotacao[], busca: string, nomeFazenda: (id: string) => string = (x) => x): Cotacao[] {
+  const partes = semAcento(busca).split(' ').filter(Boolean);
+  return cs.filter((c) => !c.oportunidadeId)
+    .filter((c) => { const t = semAcento([c.fornecedorBP, c.fornecedorNome, nomeFazenda(c.fazendaId), c.categoria].filter(Boolean).join(' ')); return partes.every((p) => t.includes(p)); })
+    .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
 }
 
 export interface PrevistoRealizado {

@@ -4,8 +4,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { salvarCotacao } from '../dados/cotacoes';
 import { podeFazer, useUsuario } from '../dados/sessao';
-import { CATEGORIAS_GTA } from '../dominio/compra/cadastros-padrao';
+import { CATEGORIAS_GTA, rotuloBP } from '../dominio/compra/cadastros-padrao';
 import {
+  acharFornecedor,
   calcularCotacao,
   categoriaGTAPadrao,
   previstoXRealizado,
@@ -15,6 +16,7 @@ import { contratoB3, hojeISO } from '../dominio/compra/datas';
 import type { AnimalPesado, Cotacao, Oportunidade } from '../dominio/compra/tipos';
 import { FAZENDAS, nomeFazenda } from '../dominio/precificacao/motor';
 import { TabelaPaginada, type Coluna } from '../ui/TabelaPaginada';
+import { useCadastros } from '../ui/cadastros';
 import { DetalheCalculo } from '../ui/DetalheCalculo';
 import { brl, dataBR, num, pct } from '../ui/formato';
 
@@ -36,6 +38,9 @@ interface LinhaHistorico {
 export default function Calculadora() {
   const nav = useNavigate();
   const u = useUsuario();
+  const cad = useCadastros();
+  const [fornecedor, setFornecedor] = useState('');
+  const [erro, setErro] = useState('');
   const [fazenda, setFazenda] = useState<Cotacao['fazendaId']>('Verde');
   const [raca, setRaca] = useState<Cotacao['raca']>('Nelore');
   const [sexo, setSexo] = useState<Cotacao['sexo']>('Macho inteiro');
@@ -65,6 +70,8 @@ export default function Calculadora() {
     dataCompra: embarque || hojeISO(),
   });
   const r = calc?.resultado;
+  const bp = acharFornecedor(fornecedor, cad.fornecedores);
+  const freteFora = lerNumero(km) > 0 && !(lerNumero(cab) > 0);
   const categoriasDoSexo = CATEGORIAS_GTA.filter((c) => c.sexo === sexoGTA(sexo));
 
   /** qualquer mudança depois de salvar é um cálculo novo */
@@ -73,6 +80,7 @@ export default function Calculadora() {
       f(v);
       setSalvaId(null);
       setAviso('');
+      setErro('');
     };
   }
   function mudarSexo(s: Cotacao['sexo']) {
@@ -82,9 +90,11 @@ export default function Calculadora() {
 
   async function salvar() {
     if (!calc) return;
-    const c = await salvarCotacao(banco, u, calc.cotacao);
+    if (!fornecedor.trim()) { setErro('Informe o fornecedor: é por ele que você acha este cálculo na oportunidade.'); return; }
+    setErro('');
+    const c = await salvarCotacao(banco, u, { ...calc.cotacao, fornecedorNome: bp?.nome ?? fornecedor.trim().replace(/\s+/g, ' ').toUpperCase(), fornecedorBP: bp?.numeroBP });
     setSalvaId(c.id);
-    setAviso('Cálculo salvo no histórico. Crie a oportunidade com ele para conferir os valores na negociação.');
+    setAviso('Cálculo salvo. Na oportunidade nova, busque pelo nome do fornecedor.');
   }
 
   const historico = useLiveQuery(async (): Promise<LinhaHistorico[]> => {
@@ -108,6 +118,10 @@ export default function Calculadora() {
   const podeCriar = podeFazer(u, 'originador');
   const colunas: Coluna<LinhaHistorico>[] = [
     { id: 'data', titulo: 'Data', texto: (l) => dataBR(l.c.criadoEm) },
+    {
+      id: 'fornecedor', titulo: 'Fornecedor', texto: (l) => [l.c.fornecedorNome, l.c.fornecedorBP && 'BP ' + l.c.fornecedorBP].filter(Boolean).join(' · ') || '—',
+      celula: (l) => <span className="duplo forte"><span>{l.c.fornecedorNome ?? 'Sem fornecedor'}</span>{l.c.fornecedorNome && <small>{l.c.fornecedorBP ? 'BP ' + l.c.fornecedorBP : 'Ainda sem BP'}</small>}</span>,
+    },
     { id: 'fazenda', titulo: 'Fazenda', texto: (l) => nomeFazenda(l.c.fazendaId) },
     { id: 'cat', titulo: 'Categoria', texto: (l) => l.c.categoria },
     { id: 'qtd', titulo: 'Cab.', numero: true, texto: (l) => (l.c.quantidade ? String(l.c.quantidade) : '—') },
@@ -144,6 +158,12 @@ export default function Calculadora() {
           Mesmo cálculo da calculadora Formação de Preço 2027. Salve o cálculo para levá-lo à oportunidade e
           acompanhar o previsto × realizado.
         </p>
+        <label>
+          Fornecedor
+          <input list="fornecedores-calc" value={fornecedor} placeholder="Nome ou nº BP" autoComplete="off" onChange={(e) => mexeu(setFornecedor)(e.target.value)} />
+          <datalist id="fornecedores-calc">{cad.fornecedores.map((p) => <option key={p.numeroBP} value={rotuloBP(p.numeroBP, p.nome)} />)}</datalist>
+        </label>
+        {fornecedor.trim() && !bp && <p className="sub">Ainda sem BP. Você cadastra o número na hora de criar a oportunidade.</p>}
         <label>
           Fazenda
           <select value={fazenda} onChange={(e) => mexeu(setFazenda)(e.target.value as Cotacao['fazendaId'])}>
@@ -194,6 +214,7 @@ export default function Calculadora() {
             <input inputMode="numeric" value={cab} onChange={(e) => mexeu(setCab)(e.target.value)} />
           </label>
         </div>
+        {freteFora && <p className="alerta">Informe as cabeças por carreta. Sem elas o frete não entra na conta e o valor máximo fica alto demais.</p>}
         <div className="linha3">
           <label>
             Categoria da GTA
@@ -242,6 +263,7 @@ export default function Calculadora() {
             </button>
           )}
         </div>
+        {erro && <p className="alerta" role="alert">{erro}</p>}
         {aviso && <p className="ok" role="status">{aviso}</p>}
       </section>
 
@@ -255,7 +277,8 @@ export default function Calculadora() {
           linhas={historico}
           colunas={colunas}
           chave={(l) => l.c.id}
-          buscaPlaceholder="Fazenda, categoria, oportunidade"
+          titulo="Cálculos salvos"
+          buscaPlaceholder="Fornecedor, fazenda ou oportunidade"
           nomeExportacao="previsto-x-realizado"
           vazio="Nenhum cálculo salvo ainda."
         />

@@ -11,40 +11,47 @@ import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { contaLote, FAZENDAS_VENDA, nomeFerramenta, precoFinalTrava, type Lote } from '../../../src/dominio/venda/plataforma';
 import { conferirMes } from '../../../src/dominio/venda/trava';
 import { mesBR, mesCurto, nomeFazenda, type DadosVenda } from '../dados';
-import { Erros, Escolha, Numero, Numeros, Texto, Titulo } from '../ui';
+import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
+import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Titulo } from '../ui';
 
 type Linha = { l: Lote; c: ReturnType<typeof contaLote> };
 const COLUNAS: Coluna<Linha>[] = [
-  { id: 'nome', titulo: 'Lote', texto: ({ l }) => l.nome },
+  { id: 'nome', titulo: 'Lote', texto: ({ l }) => l.nome, celula: ({ l }) => <Duplo forte a={l.nome} b={`${l.sexo} ${l.raca}`} /> },
   { id: 'fazenda', titulo: 'Fazenda', texto: ({ l }) => nomeFazenda(l.fazenda), visivel: false },
-  { id: 'animal', titulo: 'Animal', texto: ({ l }) => `${l.sexo} ${l.raca}` },
+  { id: 'animal', titulo: 'Animal', texto: ({ l }) => `${l.sexo} ${l.raca}`, visivel: false },
+  { id: 'cab', titulo: 'Cabeças', numero: true, texto: ({ c }) => num(c.cabecasVenda, 0) },
   { id: 'baia', titulo: 'Baia', texto: ({ l }) => l.baia ?? '—' },
-  { id: 'cab', titulo: 'Cab.', numero: true, texto: ({ c }) => num(c.cabecasVenda, 0) },
   { id: 'peso', titulo: 'Peso saída kg', numero: true, texto: ({ c }) => num(c.pesoSaidaKg, 1), visivel: false },
   { id: 'arr', titulo: '@', numero: true, texto: ({ c }) => num(c.arrobas, 0) },
   { id: 'embarque', titulo: 'Embarque', texto: ({ c }) => c.dataEmbarque, celula: ({ c }) => dataBR(c.dataEmbarque) },
-  { id: 'frigorifico', titulo: 'Frigorífico', texto: ({ l }) => l.frigorifico ?? '—' },
-  { id: 'noventena', titulo: 'Noventena', texto: ({ c }) => (c.noventena ? (c.noventena.atende ? 'Liberado' : 'Não atende') : 'Sem data'), celula: ({ c }) => (c.noventena ? <span className={c.noventena.atende ? 'positivo' : 'negativo'}>{c.noventena.atende ? 'Liberado' : dataBR(c.noventena.liberadoEm)}</span> : 'Sem data') },
-  { id: 'trava', titulo: 'Travados / contratos', numero: true, texto: ({ c, l }) => (l.balcao && !c.contratosTravados ? 'Balcão' : `${num(c.contratosTravados, 1)} / ${num(c.contratos, 1)}`) },
+  { id: 'frigorifico', titulo: 'Frigorífico', texto: ({ l }) => l.frigorifico ?? '—', celula: ({ l }) => l.frigorifico ?? <span className="apagado">Definir</span> },
+  { id: 'noventena', titulo: 'Noventena', texto: ({ c }) => (c.noventena ? (c.noventena.atende ? 'Liberado' : 'Não atende') : 'Sem data'), celula: ({ c }) => (c.noventena ? <span className={'chip ' + (c.noventena.atende ? 's-liquidada' : 's-falta')}>{c.noventena.atende ? 'Liberado' : `Só em ${dataBR(c.noventena.liberadoEm)}`}</span> : <span className="apagado">Sem data</span>) },
+  { id: 'trava', titulo: 'Contratos travados', texto: ({ c, l }) => (l.balcao && !c.contratosTravados ? 'Balcão' : `${num(c.contratosTravados, 1)} de ${num(c.contratos, 1)}`), celula: ({ c, l }) => (l.balcao && !c.contratosTravados ? <span className="chip">Balcão</span> : <Progresso feito={Math.round(c.contratosTravados * 10) / 10} total={Math.round(c.contratos * 10) / 10} />) },
   { id: 'preco', titulo: 'R$/@', numero: true, texto: ({ c }) => brl(c.preco) },
+];
+const FILTROS: Filtro<Linha>[] = [
+  fMes('Mês do embarque', ({ c }) => c.dataEmbarque), fFazenda(({ l }) => l.fazenda), fTipo(({ c }) => c.travas.map((t) => t.ferramenta)),
+  { id: 'frigorifico', r: 'Frigorífico', de: ({ l }) => [l.frigorifico], sem: 'A definir' },
 ];
 
 export function ListaLotes({ d }: { d: DadosVenda }) {
   const ir = useNavigate();
   const [ver, setVer] = useState<'fazenda' | 'programacao' | 'embarcados'>('fazenda');
-  const linhas = useMemo(() => d.lotes.filter((l) => !!l.embarcadoEm === (ver === 'embarcados')).map((l) => ({ l, c: contaLote(l, d.travas) }))
+  const todas = useMemo(() => d.lotes.filter((l) => !!l.embarcadoEm === (ver === 'embarcados')).map((l) => ({ l, c: contaLote(l, d.travas) }))
     .sort((a, b) => (ver === 'embarcados' ? -1 : 1) * a.c.dataEmbarque.localeCompare(b.c.dataEmbarque)), [d, ver]);
+  const { filtradas: linhas, barra } = useFiltros('lotes', todas, FILTROS);
   const meses = [...new Set(linhas.map((x) => x.c.dataEmbarque.slice(0, 7)))];
   return (
     <>
       <Titulo titulo="Lotes e embarques" sub={`${linhas.length} lotes, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><Link className="btn-sec" to="/importar">Atualizar pelo Multbovinos</Link><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
+      <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados']] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
+      {barra}
       <section className="painel">
-        <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados']] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
-        {ver !== 'programacao' ? <TabelaPaginada key={ver} linhas={linhas} colunas={COLUNAS} chave={(x) => x.l.id} aoAbrir={(x) => ir(`/lotes/${x.l.id}`)} nomeExportacao="lotes" buscaPlaceholder="Lote, baia ou frigorífico" vazio="Nenhum lote nesta lista." />
+        {ver !== 'programacao' ? <TabelaPaginada key={ver} titulo="Lotes" linhas={linhas} colunas={COLUNAS} chave={(x) => x.l.id} aoAbrir={(x) => ir(`/lotes/${x.l.id}`)} nomeExportacao="lotes" buscaPlaceholder="Lote, baia ou frigorífico" vazio="Nenhum lote com estes filtros." />
           : <div className="programacao">{meses.map((m) => { const xs = linhas.filter((x) => x.c.dataEmbarque.startsWith(m)); return (
             <section key={m}><h3>{mesCurto(m)} <small>{num(xs.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cab. · {num(xs.reduce((s, x) => s + x.c.arrobas, 0), 0)} @</small></h3>
               <ul>{xs.map(({ l, c }) => <li key={l.id} className={c.dataEmbarque < d.hoje ? 'atrasado' : ''}><Link to={`/lotes/${l.id}`}><time>{c.dataEmbarque.slice(8)}</time><b>{l.nome}</b><span>{num(c.cabecasVenda, 0)} {l.sexo.toLowerCase()} {l.raca}{l.baia ? ` · ${l.baia}` : ''}</span><em>{l.frigorifico ?? 'Definir frigorífico'}</em></Link></li>)}</ul></section>); })}
-            {!meses.length && <p className="sub">Nenhum embarque programado.</p>}</div>}
+            {!meses.length && <p className="sub">Nenhum embarque com estes filtros.</p>}</div>}
       </section>
     </>
   );

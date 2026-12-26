@@ -41,6 +41,42 @@ export function TelaLogin(p: { titulo?: string }) {
   );
 }
 
+/** Troca da própria senha, a qualquer hora. */
+export function TelaMinhaSenha() {
+  const u = useUsuario();
+  const [senha, setSenha] = useState('');
+  const [repetida, setRepetida] = useState('');
+  const [aviso, setAviso] = useState('');
+  const [erro, setErro] = useState('');
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    setAviso('');
+    const x = erroSenha(senha, repetida);
+    setErro(x ?? '');
+    if (x) return;
+    try {
+      await trocarSenha(senha);
+      setSenha('');
+      setRepetida('');
+      setAviso('Senha trocada. Use a nova na próxima vez que entrar.');
+    } catch (y) { setErro((y as Error).message); }
+  }
+  return (
+    <section className="painel">
+      <h2>Minha senha</h2>
+      <p className="sub">Pelo menos 10 caracteres, com letras e números. Precisa de internet.</p>
+      <form className="grade-campos" onSubmit={(e) => void enviar(e)}>
+        <input type="hidden" autoComplete="username" value={u.email} />
+        <label>Senha nova<input type="password" autoComplete="new-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></label>
+        <label>Repita a senha<input type="password" autoComplete="new-password" required value={repetida} onChange={(e) => setRepetida(e.target.value)} /></label>
+        <div className="largo botoes"><button className="btn">Trocar senha</button></div>
+      </form>
+      {erro && <p className="erros" role="alert">{erro}</p>}
+      {aviso && <p className="ok" role="status">{aviso}</p>}
+    </section>
+  );
+}
+
 export function TelaTrocarSenha() {
   const u = useUsuario();
   const [senha, setSenha] = useState('');

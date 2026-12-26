@@ -18,13 +18,14 @@ Deno.serve(async (req: Request) => {
     const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
     const { data: login } = await db.auth.getUser(token);
     if (!login.user) throw new ErroPedido('Entre de novo no aplicativo.', 401);
-    const { data: quem } = await db.from('usuario').select('id, administrador, ativo').eq('id', login.user.id).maybeSingle();
+    const { data: quem } = await db.from('usuario').select('id, administrador, ativo, perfis').eq('id', login.user.id).maybeSingle();
 
     const ok = <T extends { error: { message: string } | null }>(r: T): T => {
       if (r.error) throw new ErroPedido(/already been registered/i.test(r.error.message) ? 'Já existe um usuário com este e-mail.' : r.error.message);
       return r;
     };
     const servico: Servico = {
+      ehAdministrador: async (id) => ok(await db.from('usuario').select('administrador').eq('id', id).maybeSingle()).data?.administrador ?? null,
       criarLogin: async (email, password) => ok(await db.auth.admin.createUser({ email, password, email_confirm: true })).data.user!.id,
       apagarLogin: async (id) => void ok(await db.auth.admin.deleteUser(id)),
       mudarSenha: async (id, password) => void ok(await db.auth.admin.updateUserById(id, { password })),

@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import sql1 from '../../../supabase/migrations/0001_modelo_inicial.sql?raw';
 import sql2 from '../../../supabase/migrations/0002_usuarios_e_seguranca.sql?raw';
 import sql3 from '../../../supabase/migrations/0003_base_unica.sql?raw';
+import sql5 from '../../../supabase/migrations/0005_gestor_ve_usuarios.sql?raw';
 import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
 import { BancoLocal } from './banco-local';
 import { excluirGTA } from './compra';
@@ -66,6 +67,7 @@ beforeAll(async () => {
   await pg.exec("insert into parceiro_bp (numero_bp, nome, tipos, uf) values ('114', 'FORNECEDOR', '{fornecedor}', 'MT')");
   await pg.exec(sql3);
   await pg.exec(sql4);
+  await pg.exec(sql5);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -205,6 +207,14 @@ describe('base única entre aparelhos', () => {
 });
 
 describe('segurança da base única', () => {
+  it('o gestor vê a lista de usuários, os outros só a própria ficha, e ninguém grava direto', async () => {
+    expect(await como(gestor, 'select id from usuario')).toHaveLength(5);
+    expect(await como(originador, 'select id from usuario')).toEqual([{ id: originador.id }]);
+    for (const u of [gestor, originador]) {
+      await como(u, "update usuario set perfis = '{gestor}', administrador = true").catch(() => null);
+      expect(await como(gestor, 'select id from usuario where administrador')).toHaveLength(0);
+    }
+  });
   it('sem login não lê nem grava; com login ninguém acessa a tabela direto', async () => {
     await expect(como(null, 'select * from baixar_registros(0)')).rejects.toThrow(/permission/);
     await expect(como(null, "select enviar_registros('[]')")).rejects.toThrow(/permission/);

@@ -1,6 +1,7 @@
 /**
- * Administração de usuários: só o administrador cria, altera, bloqueia e
- * redefine senha. Sem dependência do Supabase, para poder testar.
+ * Administração de usuários: gestor e administrador criam pessoas, mudam o
+ * cargo, bloqueiam e definem senha. Só um administrador mexe em administrador
+ * ou dá esse acesso (senão um gestor poderia tomar a conta dele). Sem dependência do Supabase, para poder testar.
  */
 export const PERFIS = ['originador', 'balanceiro', 'recepcao', 'gestor', 'financeiro'];
 
@@ -12,6 +13,10 @@ export interface Pedido {
   perfis?: string[];
   administrador?: boolean;
   ativo?: boolean;
+  /** senha escolhida por quem administra; vazia = o servidor sorteia uma */
+  senha?: string;
+  /** false = a pessoa pode continuar com a senha escolhida */
+  exigirTroca?: boolean;
 }
 
 export interface Ficha {
@@ -26,6 +31,8 @@ export interface Ficha {
 
 /** O que a função precisa do Supabase (com a chave de serviço). */
 export interface Servico {
+  /** a ficha é de um administrador? null = não existe */
+  ehAdministrador(id: string): Promise<boolean | null>;
   criarLogin(email: string, senha: string): Promise<string>;
   apagarLogin(id: string): Promise<void>;
   mudarSenha(id: string, senha: string): Promise<void>;
@@ -66,39 +73,52 @@ function limpar(p: Pedido) {
   return { nome, email, perfis };
 }
 
-export async function atender(p: Pedido, quem: { id: string; administrador: boolean; ativo: boolean } | null, s: Servico): Promise<{ id: string; senha?: string }> {
-  if (!quem?.ativo || !quem.administrador) throw new ErroPedido('Só o administrador cria e altera usuários.', 403);
+/** Senha digitada: mesma regra do aplicativo. */
+function senhaEscolhida(p: Pedido): { senha: string; sorteada: boolean; trocar: boolean } {
+  if (!p.senha) return { senha: senhaProvisoria(), sorteada: true, trocar: true };
+  if (p.senha.length < 10 || p.senha.length > 72) throw new ErroPedido('A senha precisa ter de 10 a 72 caracteres.');
+  if (!/[a-z]/i.test(p.senha) || !/\d/.test(p.senha)) throw new ErroPedido('A senha precisa ter letras e números.');
+  return { senha: p.senha, sorteada: false, trocar: p.exigirTroca !== false };
+}
+
+export async function atender(p: Pedido, quem: { id: string; administrador: boolean; ativo: boolean; perfis: string[] } | null, s: Servico): Promise<{ id: string; senha?: string }> {
+  if (!quem?.ativo || !(quem.administrador || quem.perfis.includes('gestor'))) throw new ErroPedido('Só o gestor e o administrador criam e alteram usuários.', 403);
+  if (p.administrador === true && !quem.administrador) throw new ErroPedido('Só um administrador dá acesso de administrador.', 403);
 
   if (p.acao === 'criar') {
     const d = limpar(p);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) throw new ErroPedido('E-mail inválido.');
-    const senha = senhaProvisoria();
+    const { senha, sorteada, trocar } = senhaEscolhida(p);
     const id = await s.criarLogin(d.email, senha);
     try {
-      await s.inserirFicha(id, { ...d, administrador: p.administrador === true, ativo: true, trocar_senha: true, alterado_por: quem.id });
+      await s.inserirFicha(id, { ...d, administrador: p.administrador === true, ativo: true, trocar_senha: trocar, alterado_por: quem.id });
     } catch (e) {
       await s.apagarLogin(id); // não deixa login sem ficha
       throw e;
     }
-    return { id, senha };
+    return sorteada ? { id, senha } : { id };
   }
 
   if (!p.id) throw new ErroPedido('Informe o usuário.');
+  const alvoAdm = await s.ehAdministrador(p.id);
+  if (alvoAdm === null) throw new ErroPedido('Usuário não encontrado.', 404);
+  if (alvoAdm && !quem.administrador) throw new ErroPedido('Só um administrador altera outro administrador.', 403);
   if (p.acao === 'alterar') {
     const { nome, perfis } = limpar(p);
     const ativo = p.ativo !== false;
     const administrador = p.administrador === true;
-    if (p.id === quem.id && (!ativo || !administrador)) throw new ErroPedido('Você não pode bloquear nem tirar o seu próprio acesso de administrador.');
+    if (p.id === quem.id && (!ativo || administrador !== quem.administrador)) throw new ErroPedido('Você não pode bloquear nem tirar o seu próprio acesso de administrador.');
+    if (p.id === quem.id && !administrador && !perfis.includes('gestor')) throw new ErroPedido('Você não pode tirar o seu próprio cargo de gestor.');
     await s.alterarFicha(p.id, { nome, perfis, administrador, ativo, alterado_por: quem.id });
     await s.bloquear(p.id, !ativo);
     return { id: p.id };
   }
   if (p.acao === 'redefinir_senha') {
-    const senha = senhaProvisoria();
-    // primeiro obriga a troca, depois vale a senha nova
-    await s.alterarFicha(p.id, { trocar_senha: true, alterado_por: quem.id });
+    const { senha, sorteada, trocar } = senhaEscolhida(p);
+    // primeiro a ficha, depois vale a senha nova
+    await s.alterarFicha(p.id, { trocar_senha: trocar, alterado_por: quem.id });
     await s.mudarSenha(p.id, senha);
-    return { id: p.id, senha };
+    return sorteada ? { id: p.id, senha } : { id: p.id };
   }
   throw new ErroPedido('Ação desconhecida.');
 }

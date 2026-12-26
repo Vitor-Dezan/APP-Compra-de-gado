@@ -5,7 +5,7 @@ import { banco } from './dados/banco-local';
 import { baixarDadosDaEmpresa, premissasProntas } from './dados/empresa';
 import { iniciarSincronizacao, sincronizarAgora, useSituacaoNuvem } from './dados/nuvem-sync';
 import { semear } from './dados/semente';
-import { conferirAcesso, MODO_TESTE, podeFazer, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
+import { conferirAcesso, MODO_TESTE, podeFazer, podeGerirUsuarios, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
 import type { Perfil } from './dominio/compra/tipos';
 import Calculadora from './telas/Calculadora';
 import ListaNegociacoes from './telas/ListaNegociacoes';
@@ -15,7 +15,7 @@ import TelaCadastros from './telas/TelaCadastros';
 import TelaDesembarque from './telas/TelaDesembarque';
 import TelaFechamento from './telas/TelaFechamento';
 import TelaGTA from './telas/TelaGTA';
-import { TelaLogin, TelaTrocarSenha } from './telas/TelaLogin';
+import { TelaLogin, TelaMinhaSenha, TelaTrocarSenha } from './telas/TelaLogin';
 import TelaNegociacao from './telas/TelaNegociacao';
 import TelaOportunidade from './telas/TelaOportunidade';
 import TelaPesagem from './telas/TelaPesagem';
@@ -48,8 +48,8 @@ function Inicio() {
       <div>
         <h2 className="grupo">Compra de gado</h2>
         <div className="blocos">
-          <Bloco para="/oportunidades" icone="cart" titulo="Oportunidades" sub="Ainda sem decisão" valor={v(n?.abertas)} />
           <Bloco para="/oportunidades" icone="balanca" titulo="Mapa de pesagem" sub="A pesar ou pesando" valor={v(n?.pesar)} pe="Funciona sem internet" />
+          <Bloco para="/oportunidades" icone="cart" titulo="Oportunidades" sub="Ainda sem decisão" valor={v(n?.abertas)} />
           <Bloco para="/negociacoes" icone="acordo" titulo="Negociações" sub="Ainda não finalizadas" valor={v(n?.negociacoes)} />
           <Bloco para="/gtas" icone="documento" titulo="GTAs" sub="Lançadas" valor={v(n?.gtas)} />
           <Bloco para="/desembarque" icone="shipping-status" titulo="Desembarque" sub="GTAs a receber" valor={v(n?.receber)} pe="Funciona sem internet" />
@@ -60,7 +60,8 @@ function Inicio() {
         <div className="blocos">
           <Bloco para="/calculadora" icone="calculadora" titulo="Calculadora" sub="Valor máximo por @" />
           <Bloco para="/cadastros" icone="cadastros" titulo="Cadastros" sub="Parceiros e condições do SAP" />
-          {(MODO_TESTE || u.administrador) && <Bloco para="/usuarios" icone="usuarios" titulo="Usuários" sub="Acessos e perfis" />}
+          {(MODO_TESTE || podeGerirUsuarios(u)) && <Bloco para="/usuarios" icone="usuarios" titulo="Usuários" sub="Acessos, cargos e senhas" />}
+          {!MODO_TESTE && <Bloco para="/minha-senha" icone="locked" titulo="Minha senha" sub="Trocar a minha senha" />}
         </div>
       </div>
       <div>
@@ -108,13 +109,13 @@ function Cabecalho() {
       </div>
       <nav className="abas-topo">
         <NavLink to="/" end>Página inicial</NavLink>
+        <NavLink to="/calculadora">Calculadora</NavLink>
         <NavLink to="/oportunidades">Oportunidades</NavLink>
         <NavLink to="/negociacoes">Negociações</NavLink>
         <NavLink to="/gtas">GTAs</NavLink>
         <NavLink to="/desembarque">Desembarque</NavLink>
-        <NavLink to="/calculadora">Calculadora</NavLink>
         <NavLink to="/cadastros">Cadastros</NavLink>
-        {(MODO_TESTE || u.administrador) && <NavLink to="/usuarios">Usuários</NavLink>}
+        {(MODO_TESTE || podeGerirUsuarios(u)) && <NavLink to="/usuarios">Usuários</NavLink>}
       </nav>
     </div>
   );
@@ -179,6 +180,7 @@ export default function App() {
             <Route path="/desembarque/:gtaId" element={<TelaDesembarque />} />
             <Route path="/negociacoes" element={<ListaNegociacoes />} />
             <Route path="/usuarios" element={<TelaUsuarios />} />
+            <Route path="/minha-senha" element={<TelaMinhaSenha />} />
             <Route path="/cadastros" element={<TelaCadastros />} />
             <Route path="/calculadora" element={<Calculadora />} />
             <Route path="*" element={<Navigate to="/" />} />

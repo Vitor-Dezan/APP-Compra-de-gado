@@ -156,14 +156,14 @@ O que os testes conferem:
 Sem configurar a nuvem, o app roda em **modo de teste** (sem login, perfil trocado no topo).
 Para ligar o login:
 
-1. Crie o projeto no Supabase e rode `0001`, `0002`, `0003` e `0004` de `supabase/migrations/` no SQL Editor.
+1. Crie o projeto no Supabase e rode `0001`, `0002`, `0003`, `0004` e `0005` de `supabase/migrations/` no SQL Editor.
 2. **Authentication → Sign In / Providers**: desligue "Allow new users to sign up".
 3. Crie o primeiro usuário em **Authentication → Users** e rode no SQL Editor:
    `select tornar_administrador('email', 'Nome');`
 4. Publique a função: `supabase functions deploy usuarios`.
 5. Copie `app/.env.example` para `app/.env.local` e preencha a URL e a chave "anon".
 
-Só o **administrador** cria, altera e bloqueia acessos (menu **Usuários**). A pessoa entra com
+**Gestor** e **administrador** criam pessoas, mudam o cargo e definem a senha (menu **Usuários**); só um administrador altera outro. A pessoa entra com
 a senha provisória e escolhe a dela. Tudo vai para o log. Depois do primeiro acesso o app abre
 sem internet; um bloqueio só chega ao aparelho quando ele volta a ter conexão.
 

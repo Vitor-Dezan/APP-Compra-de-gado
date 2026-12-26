@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BancoLocal } from '../../dados/banco-local';
 import { salvarCotacao } from '../../dados/cotacoes';
 import { criarOportunidade } from '../../dados/oportunidades';
-import { calcularCotacao, oportunidadeDaCotacao, previstoXRealizado} from './cotacao';
+import { acharFornecedor, buscarCotacoes, calcularCotacao, oportunidadeDaCotacao, previstoXRealizado } from './cotacao';
 import { contratoB3, somarDias } from './datas';
 import type { Cotacao, Oportunidade, Usuario } from './tipos';
 
@@ -109,5 +109,20 @@ describe('conferência com a tela da calculadora original (Verde, Macho Nelore, 
   it('abate em 04/08/2027, contrato BGIQ27', () => {
     expect(c.cotacao.dataAbatePrevista).toBe('2027-08-04');
     expect(contratoB3(c.cotacao.dataAbatePrevista)).toEqual({ mes: '2027-08', codigo: 'BGIQ27', rotulo: 'agosto/2027' });
+  });
+});
+
+describe('busca do cálculo pelo fornecedor', () => {
+  const c = (id: string, x: Partial<Cotacao>) => ({ id, fazendaId: 'Verde', categoria: 'Macho Nelore', criadoEm: '2026-12-0' + id, ...x }) as Cotacao;
+  const cs = [c('1', { fornecedorNome: 'JOÃO DA SILVA' }), c('2', { fornecedorNome: 'JOÃO DA SILVA', fornecedorBP: '1113' }), c('3', { fornecedorNome: 'JOÃO DA SILVA', oportunidadeId: 'x' }), c('4', {})];
+  it('sem acento, por parte do nome ou BP, só os que não viraram oportunidade', () => {
+    expect(buscarCotacoes(cs, 'silva joao').map((x) => x.id)).toEqual(['2', '1']);
+    expect(buscarCotacoes(cs, '1113').map((x) => x.id)).toEqual(['2']);
+    expect(buscarCotacoes(cs, '').map((x) => x.id)).toEqual(['4', '2', '1']);
+  });
+  it('liga ao BP pelo nome completo, número ou rótulo; nome repetido não é adivinhado', () => {
+    const bps = [{ numeroBP: '1113', nome: 'JOÃO DA SILVA' }, { numeroBP: '2', nome: 'ANA' }, { numeroBP: '3', nome: 'ANA' }];
+    for (const t of ['joao da silva', '1113', '1113 – João da Silva']) expect(acharFornecedor(t, bps)?.numeroBP).toBe('1113');
+    for (const t of ['joao', 'ana', '', undefined]) expect(acharFornecedor(t, bps)).toBeUndefined();
   });
 });

@@ -1,20 +1,32 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { brl, dataBR, num } from '../../../src/ui/formato';
-import { caixaPorMes, contaLote } from '../../../src/dominio/venda/plataforma';
-import { mesCurto, type DadosVenda } from '../dados';
+import { caixaPorMes, contaLote, nomesDeLote, normalizarLote, type Lote } from '../../../src/dominio/venda/plataforma';
+import { fazendaDaTrava, mesCurto, type DadosVenda } from '../dados';
+import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { Titulo } from '../ui';
+
+const FILTROS: Filtro<{ l: Lote; c: ReturnType<typeof contaLote> }>[] = [
+  fMes('Mês do recebimento', ({ c }) => c.dataRecebimento), fFazenda(({ l }) => l.fazenda), fTipo(({ c }) => c.travas.map((t) => t.ferramenta)),
+  { id: 'frigorifico', r: 'Frigorífico', de: ({ l }) => [l.frigorifico], sem: 'A definir' },
+];
 
 /** Quanto entra por mês: vendas (31 dias após o embarque) e ajustes das travas. */
 export default function Caixa({ d }: { d: DadosVenda }) {
   const atual = d.hoje.slice(0, 7);
   const [aberto, setAberto] = useState<string>();
-  const meses = caixaPorMes(d.lotes, d.travas, atual);
+  const linhas = useMemo(() => d.lotes.map((l) => ({ l, c: contaLote(l, d.travas) })).filter(({ c }) => c.dataRecebimento.slice(0, 7) >= atual), [d, atual]);
+  const { filtradas, barra, f } = useFiltros('caixa', linhas, FILTROS);
+  // o ajuste segue os mesmos filtros; por frigorífico, só as travas dos lotes dele
+  const nomes = new Set(filtradas.map(({ l }) => normalizarLote(l.nome)));
+  const doAjuste = d.travas.filter((t) => (!f.fazenda || fazendaDaTrava(d, t) === f.fazenda) && (!f.tipo || t.ferramenta === f.tipo) && (!f.frigorifico || nomesDeLote(t.lote).some((n) => nomes.has(n))));
+  const meses = caixaPorMes(filtradas.map(({ l }) => l), d.travas, atual, doAjuste).filter((m) => !f.mes || m.mes === f.mes);
   const teto = Math.max(1, ...meses.map((m) => m.vendas));
-  const lotes = aberto ? d.lotes.map((l) => ({ l, c: contaLote(l, d.travas) })).filter(({ c }) => c.dataRecebimento.startsWith(aberto)).sort((a, b) => a.c.dataRecebimento.localeCompare(b.c.dataRecebimento)) : [];
+  const lotes = aberto ? filtradas.filter(({ c }) => c.dataRecebimento.startsWith(aberto)).sort((a, b) => a.c.dataRecebimento.localeCompare(b.c.dataRecebimento)) : [];
   return (
     <>
       <Titulo titulo="Caixa" sub={`${brl(meses.reduce((s, m) => s + m.vendas, 0))} previstos a partir de ${mesCurto(atual)}`} />
+      {barra}
       <section className="painel">
         <h2>Recebimento por mês</h2>
         <p className="sub">Usa o acerto do frigorífico; sem ele, o preço do lote ou a média das travas. Lote sem preço não entra na soma.</p>

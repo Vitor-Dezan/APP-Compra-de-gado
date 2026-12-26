@@ -1,4 +1,4 @@
-/** Administração dos usuários (só o administrador; quem confere é o servidor). */
+/** Administração dos usuários (gestor e administrador; quem confere é o servidor). */
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { nuvem } from './nuvem';
 import { daFicha } from './sessao';
@@ -20,6 +20,8 @@ async function pedir(corpo: object): Promise<{ id: string; senha?: string }> {
 }
 
 type Dados = Pick<Usuario, 'nome' | 'email' | 'perfis' | 'ativo' | 'administrador'>;
-export const criarUsuario = (u: Dados) => pedir({ acao: 'criar', ...u });
+/** senha escolhida; sem ela o servidor sorteia uma provisória e devolve */
+export interface SenhaEscolhida { senha?: string; exigirTroca?: boolean }
+export const criarUsuario = (u: Dados, s: SenhaEscolhida = {}) => pedir({ acao: 'criar', ...u, ...s });
 export const alterarUsuario = (id: string, u: Dados) => pedir({ acao: 'alterar', id, ...u });
-export const redefinirSenha = (id: string) => pedir({ acao: 'redefinir_senha', id });
+export const redefinirSenha = (id: string, s: SenhaEscolhida = {}) => pedir({ acao: 'redefinir_senha', id, ...s });

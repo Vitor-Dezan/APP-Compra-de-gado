@@ -9,6 +9,11 @@ export function somarDias(data: string, dias: number): string {
 }
 
 /** Data local de hoje. */
+/** dias corridos de `a` até `b` */
+export function diasEntre(a: string, b: string): number {
+  return Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+}
+
 export function hojeISO(): string {
   return dataLocal(new Date());
 }

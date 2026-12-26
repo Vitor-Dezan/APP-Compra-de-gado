@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CampoNumero } from '../../src/ui/CampoNumero';
 import { num } from '../../src/ui/formato';
-import { FERRAMENTAS, type MesExposicao } from '../../src/dominio/venda/plataforma';
+import { FERRAMENTAS, type Ferramenta, type MesExposicao } from '../../src/dominio/venda/plataforma';
 import { mesCurto } from './dados';
 
 export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => void; tipo?: string; lista?: string[]; largo?: boolean }) {
@@ -34,6 +34,16 @@ export function Titulo(p: { voltar?: [string, string]; titulo: string; sub?: Rea
     </div>
   );
 }
+
+/** Quanto já foi travado: barra e números. */
+export function Progresso({ feito, total }: { feito: number; total: number }) {
+  // diferença menor que meio contrato não é pendência
+  const p = feito > 0 && feito >= total - 0.5 ? 1 : total > 0 ? feito / total : 0;
+  return <span className="progresso"><span>{num(feito, feito % 1 ? 1 : 0)} de {num(total, total % 1 ? 1 : 0)}</span><i aria-hidden="true"><b className={p >= 1 ? 'cheio' : ''} style={{ width: `${p * 100}%` }} /></i></span>;
+}
+/** Texto principal e uma linha de apoio, como o identificador do Fiori. */
+export const Duplo = ({ a, b, forte }: { a: ReactNode; b?: ReactNode; forte?: boolean }) => <span className={'duplo' + (forte ? ' forte' : '')}><span>{a}</span>{b && <small>{b}</small>}</span>;
+export const Tipo = ({ f }: { f?: Ferramenta }) => { const x = FERRAMENTAS.find((y) => y.id === f); return x ? <span className="tipo-trava"><i style={{ background: x.cor }} />{x.nome}</span> : <span className="apagado">—</span>; };
 
 const PARTES = [...FERRAMENTAS.map((f) => ({ ...f, id: f.id as string })), { id: 'sem', nome: 'Sem trava', cor: '' }];
 const valorDe = (m: MesExposicao, id: string) => (id === 'sem' ? m.semTrava : m.travado[id as keyof MesExposicao['travado']]);

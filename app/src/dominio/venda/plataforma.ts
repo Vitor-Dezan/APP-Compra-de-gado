@@ -7,7 +7,8 @@ import { BASE_PADRAO, type BasePremissas, type ResultadoCalculo } from '../preci
 import { CATEGORIAS_GTA, RACAS } from '../compra/cadastros-padrao';
 import { dataLocal, somarDias } from '../compra/datas';
 import { totaisDesembarque } from '../compra/gta';
-import type { AnimalPesado, Carimbo, Cotacao, Desembarque, GTA, Negociacao, Oportunidade } from '../compra/tipos';
+import { APARTE_PADRAO, estimarAparte } from '../compra/aparte';
+import type { AnimalPesado, Carimbo, Cotacao, Desembarque, GTA, Negociacao, Oportunidade, ParametrosAparte } from '../compra/tipos';
 import { visaoOportunidade } from '../compra/visao-oportunidade';
 import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba } from './trava';
 
@@ -60,6 +61,13 @@ export interface Posicao extends Partial<Carimbo> {
   /** nível planejado, R$/@ */
   nivel?: number;
   observacao?: string;
+  /** nº deste aparte e total de apartes da compra (vazio = compra sem aparte) */
+  aparte?: number;
+  apartes?: number;
+  /** liga os apartes de uma compra lançada aqui na mão */
+  grupo?: string;
+  /** só no registro de escolha: em quantos apartes vender a compra do app */
+  apartesEscolhidos?: number;
 }
 
 /** O que fica gravado: tudo, ou só as mudanças quando a compra veio do app. */
@@ -171,6 +179,8 @@ export interface CompraDoApp {
   desembarques: Desembarque[];
   cotacao?: Cotacao;
   fornecedor: string;
+  /** aparte escolhido na plataforma de venda; vazio = o da negociação */
+  aparte?: ParametrosAparte;
 }
 
 const media = (v: { x?: number | null; q: number }[]) => {
@@ -187,7 +197,31 @@ export function equilibrioDaCompra(r: ResultadoCalculo, valorArroba: number, B: 
   return (compra + (r.comissao + r.fretePorArroba) * r.arroba + r.custoProducao + juros) / (r.arrobaAbate * (1 - r.impostoPct));
 }
 
-/** Compra finalizada → uma posição a travar por sexo e raça. */
+/** Reparte `total` cabeças na proporção de cada aparte, sem perder nenhuma no arredondamento. */
+export function repartir(partes: number[], total: number): number[] {
+  const soma = partes.reduce((s, x) => s + x, 0);
+  if (!soma) return partes.map(() => 0);
+  const exato = partes.map((x) => (x * total) / soma);
+  const saida = exato.map(Math.floor);
+  const falta = total - saida.reduce((s, x) => s + x, 0);
+  exato.map((x, k) => [x - saida[k], k]).sort((a, b) => b[0] - a[0]).slice(0, falta).forEach(([, k]) => saida[k]++);
+  return saida;
+}
+
+/** Registro que guarda em quantos apartes vender uma compra que veio do app. */
+export const idEscolhaAparte = (oportunidadeId: string) => `op-${oportunidadeId}-apartes`;
+export function comApartes(compras: CompraDoApp[], gravadas: PosicaoGravada[]): CompraDoApp[] {
+  const porId = new Map(gravadas.map((g) => [g.id, g.apartesEscolhidos]));
+  return compras.map((c) => {
+    const n = porId.get(idEscolhaAparte(c.op.id));
+    return n ? { ...c, aparte: { ...(c.neg?.aparte ?? APARTE_PADRAO), quantidadeLotes: n } } : c;
+  });
+}
+
+/**
+ * Compra finalizada → uma posição a travar por sexo e raça ou, com o aparte
+ * escolhido, uma por aparte, cada uma no mês em que aquele lote fica pronto.
+ */
 export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO): Posicao[] {
   const { op } = c;
   // sem o preço da B3 na oportunidade ainda dá para estimar dias e @ de abate
@@ -210,7 +244,13 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
     g.ks.push(k);
     grupos.set(chave, g);
   });
-  return [...grupos].map(([chave, g]) => {
+  const parametros = c.aparte ?? c.neg?.aparte;
+  const lotes = parametros
+    ? estimarAparte({ op: semB3 ? { ...op, precoB3: c.cotacao?.precoB3 || 1 } : op, animais: c.animais, dataEmbarque: entrada, dataEntradaReal: entrada, parametros, base: B }).lotes
+    : [];
+  const separada = lotes.length > grupos.size;
+
+  return [...grupos].flatMap(([chave, g]) => {
     const linhas = g.ks.map((k) => {
       const i = op.itens[k];
       const r = v.linhas[k].cotacao.resultado;
@@ -219,7 +259,7 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
       return { i, r, q, arroba: v.linhas[k].arrobaCalculadora };
     });
     const m = (f: (l: (typeof linhas)[number]) => number | null | undefined) => media(linhas.map((l) => ({ x: f(l), q: l.q })));
-    return {
+    const inteira: Posicao = {
       id: `op-${op.id}-${chave}`, origem: 'compra' as const, oportunidadeId: op.id,
       pedido: op.numeroPedidoSAP, fornecedor: c.fornecedor, fazenda: op.fazendaId, dataLancada: entrada,
       sexo: g.sexo, raca: g.raca, cabecas: Math.round(linhas.reduce((s, l) => s + l.q, 0)),
@@ -231,18 +271,39 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
       equilibrio: m((l) => (l.r && l.i.valorArrobaNegociado ? equilibrioDaCompra(l.r, l.i.valorArrobaNegociado, B) : null)),
       percentual: PERCENTUAL_PADRAO,
     };
+    const raca = op.itens[g.ks[0]].raca;
+    // do mais pesado ao mais leve: a identificação não muda se a data mudar
+    const meus = separada ? lotes.filter((l) => l.raca === raca && (l.sexo === 'Fêmea') === (g.sexo === 'Fêmea')).sort((a, b) => b.pesoMedio - a.pesoMedio) : [];
+    if (!meus.length) return [inteira];
+    const cabecas = repartir(meus.map((l) => l.cabecas), inteira.cabecas);
+    return meus.map((l, k): Posicao => ({
+      ...inteira,
+      // o primeiro guarda a identificação da compra inteira: trava já ligada a ela continua ligada
+      id: k ? `${inteira.id}-${k + 1}` : inteira.id,
+      aparte: l.numero, apartes: lotes.length,
+      cabecas: cabecas[k], arrobaMedia: l.resultado.arroba, arrobasAbate: l.resultado.arrobaAbate, dias: l.resultado.dias,
+      equilibrio: l.custoCompra > 0 && inteira.valorCompra ? (l.custoCompra + l.custoProducao + l.juros) / (l.arrobasAbate * (1 - l.resultado.impostoPct)) : undefined,
+    }));
   });
 }
+
+/** números de um aparte: mudou a quantidade de apartes, o que foi digitado antes não vale mais */
+const DO_APARTE = ['cabecas', 'arrobaMedia', 'arrobasAbate', 'dias', 'equilibrio', 'paraExecutar', 'aparte', 'apartes'] as const;
 
 /** Junta as compras do app com o que foi gravado na plataforma. */
 export function juntarPosicoes(compras: CompraDoApp[], gravadas: PosicaoGravada[], B: BasePremissas = BASE_PADRAO): Posicao[] {
   const porId = new Map(gravadas.map((g) => [g.id, g]));
   // pedido que já veio da planilha não conta duas vezes
   const daPlanilha = new Set(gravadas.flatMap((g) => (g.origem === 'planilha' && g.pedido ? [g.pedido] : [])));
-  const doApp = compras.filter((c) => !c.op.numeroPedidoSAP || !daPlanilha.has(c.op.numeroPedidoSAP)).flatMap((c) => posicoesDaCompra(c, B)).map((p) => {
+  const doApp0 = compras.filter((c) => !c.op.numeroPedidoSAP || !daPlanilha.has(c.op.numeroPedidoSAP));
+  const linhas = comApartes(doApp0, gravadas).flatMap((c) => posicoesDaCompra(c, B));
+  const doApp = linhas.map((p) => {
     const g = porId.get(p.id);
+    if (!g) return p;
     porId.delete(p.id);
-    return g ? { ...p, ...g } : p;
+    const mudou = { ...g };
+    if ((g.apartes ?? 1) !== (p.apartes ?? 1)) for (const k of DO_APARTE) delete mudou[k];
+    return { ...p, ...mudou };
   });
   // compra reaberta no app some daqui até ser finalizada de novo; as demais são completas
   return [...doApp, ...([...porId.values()].filter((g) => g.origem !== 'compra') as Posicao[])];
@@ -252,9 +313,17 @@ export function juntarPosicoes(compras: CompraDoApp[], gravadas: PosicaoGravada[
 export function mudancasDaPosicao(original: Posicao | undefined, editada: Posicao): PosicaoGravada {
   if (!original || editada.origem !== 'compra') return editada;
   const d: Record<string, unknown> = { id: editada.id, origem: 'compra', oportunidadeId: editada.oportunidadeId };
+  if (original.apartes) d.apartes = original.apartes;
   for (const [k, x] of Object.entries(editada)) if (x !== undefined && x !== (original as unknown as Record<string, unknown>)[k]) d[k] = x;
   return d as unknown as PosicaoGravada;
 }
+
+/** Os apartes da mesma compra, na ordem em que saem. */
+export function apartesDaCompra(p: Posicao, todas: Posicao[]): Posicao[] {
+  if (!p.apartes) return [];
+  return todas.filter((x) => x.apartes && (p.grupo ? x.grupo === p.grupo : x.origem === 'compra' && x.oportunidadeId === p.oportunidadeId)).sort((a, b) => (a.aparte ?? 0) - (b.aparte ?? 0));
+}
+export const nomeAparte = (p: Pick<Posicao, 'aparte' | 'apartes'>) => (p.apartes ? `aparte ${p.aparte} de ${p.apartes}` : '');
 
 /* ---------------------------------------------------------------- travas */
 
@@ -447,7 +516,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
   for (const p of posicoes) {
     const c = contaPosicao(p, travas);
     if (c.dataVenda < hoje) continue;
-    const quem = [p.lote || p.pedido, p.fornecedor].filter(Boolean).join(' · ') || 'Compra sem pedido';
+    const quem = [p.lote || p.pedido, p.fornecedor, nomeAparte(p)].filter(Boolean).join(' · ') || 'Compra sem pedido';
     if (c.pendentes < 0) a.push({ nivel: c.dataVenda <= daqui(90) ? 'grave' : 'atencao', tipo: 'Falta travar', rota: `/compras/${encodeURIComponent(p.id)}`, texto: `${quem}: faltam ${-c.pendentes} contratos para ${rotulo(c.mesTrava)}.` });
     for (const t of c.travas) if (contratosAbertos(t) && p.equilibrio != null && precoFinalTrava(t) < p.equilibrio)
       a.push({ nivel: 'grave', tipo: 'Preço', rota: `/travas/${t.id}`, texto: `${quem}: trava abaixo do ponto de equilíbrio.` });
@@ -460,7 +529,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
 export interface MesCaixa { mes: string; vendas: number; lotesSemPreco: number; ajustes: number }
 
 /** Recebimento das vendas e ajustes das travas financeiras, por mês. */
-export function caixaPorMes(lotes: Lote[], travas: Trava[], desde: string): MesCaixa[] {
+export function caixaPorMes(lotes: Lote[], travas: Trava[], desde: string, travasDoAjuste = travas): MesCaixa[] {
   const m = new Map<string, MesCaixa>();
   const doMes = (mes: string) => m.get(mes) ?? m.set(mes, { mes, vendas: 0, lotesSemPreco: 0, ajustes: 0 }).get(mes)!;
   for (const l of lotes) {
@@ -471,7 +540,7 @@ export function caixaPorMes(lotes: Lote[], travas: Trava[], desde: string): MesC
     if (v == null) doMes(mes).lotesSemPreco++;
     else doMes(mes).vendas += v;
   }
-  for (const t of travas) for (const q of t.liquidacoes) {
+  for (const t of travasDoAjuste) for (const q of t.liquidacoes) {
     const mes = q.data.slice(0, 7);
     if (mes >= desde) doMes(mes).ajustes += resultadoTrava({ ...t, liquidacoes: [q] });
   }

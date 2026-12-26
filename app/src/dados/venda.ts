@@ -7,7 +7,7 @@ import { juntar } from './sincronizacao';
 import type { Usuario } from '../dominio/compra/tipos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
-import { contratosAbertos, normalizarLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { contratosAbertos, idEscolhaAparte, juntarPosicoes, normalizarLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
 
 export type TabelaVenda = 'posicoes' | 'travas' | 'lotes';
 interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote }
@@ -34,6 +34,28 @@ export async function excluirVenda(db: BancoLocal, u: Usuario, tabela: TabelaVen
   await db.transaction('rw', db.table(tabela), db.exclusoes, async () => {
     await db.table(tabela).delete(id);
     await db.exclusoes.put({ chave: `${tabela}|${id}`, colecao: tabela, id });
+  });
+}
+
+/**
+ * Em quantos apartes vender uma compra que veio do app. Não deixa sumir linha
+ * que já tem trava, nem recontar cabeças separadas na mão.
+ */
+export async function escolherApartes(db: BancoLocal, u: Usuario, compra: CompraDoApp, n: number): Promise<void> {
+  exigirPerfil(u);
+  if (!Number.isInteger(n) || n < 1 || n > 20) throw new ErroDeRegra(['Informe de 1 a 20 apartes.']);
+  const id = idEscolhaAparte(compra.op.id);
+  await db.transaction('rw', db.posicoes, db.travas, async () => {
+    const gravadas = await db.posicoes.toArray();
+    const daCompra = (g: PosicaoGravada) => g.origem === 'compra' && g.oportunidadeId === compra.op.id;
+    if (gravadas.some((g) => daCompra(g) && g.cabecas != null)) throw new ErroDeRegra(['As cabeças desta compra já foram mudadas na mão. Volte a quantidade original antes de mudar os apartes.']);
+    const linhas = (lista: PosicaoGravada[]) => juntarPosicoes([compra], lista.filter((g) => g.origem === 'compra')).map((p) => p.id);
+    const antes = gravadas.find((g) => g.id === id);
+    const registro: PosicaoGravada = { ...antes, id, origem: 'compra', oportunidadeId: compra.op.id, apartesEscolhidos: n };
+    const depois = new Set(linhas([...gravadas.filter((g) => g.id !== id), registro]));
+    const somem = linhas(gravadas).filter((x) => !depois.has(x));
+    if (await db.travas.filter((t) => !!t.posicaoId && somem.includes(t.posicaoId)).count()) throw new ErroDeRegra(['Já existe trava em um aparte que sairia da lista. Ligue essa trava a outro aparte antes de diminuir.']);
+    await db.posicoes.put({ ...registro, ...(antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id }), sincronizado: 0 });
   });
 }
 

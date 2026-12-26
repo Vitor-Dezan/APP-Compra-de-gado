@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { BancoLocal } from './banco-local';
-import { aplicarMultbovinos, desfazerLiquidacao, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda } from './venda';
+import { criarFornecedor } from './cadastros';
+import { aplicarMultbovinos, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
-import { contratosAbertos, type Lote, type Trava } from '../dominio/venda/plataforma';
+import { contratosAbertos, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
 let n = 0;
@@ -13,6 +14,29 @@ const lote = (id: string, nome: string): Lote => ({ id, nome, fazenda: 'Verde', 
 const nova = { mesVencimento: '2027-08', valorTravado: 405, ferramenta: 'ndf' as const, contraparte: 'Y' };
 
 describe('gravação da venda', () => {
+  it('escolha de apartes: não some linha com trava nem reconta cabeças', async () => {
+    const db = novo();
+    const animais = Array.from({ length: 90 }, (_, k) => ({ id: 'a' + k, idUsual: String(k), categoriaGTA: 'M13-24', pesoVivoKg: 280 + k }));
+    const compra = { op: { id: 'z', fazendaId: 'Verde', precoB3: 400, criadoEm: '2026-12-01T12:00:00Z', itens: [{ id: '1', categoriaGTA: 'M13-24', raca: 'NE', quantidade: 90, rc: 0.5, valorArrobaNegociado: 470 }] }, animais, gtas: [], desembarques: [], fornecedor: 'F' } as unknown as CompraDoApp;
+    await escolherApartes(db, u, compra, 3);
+    await escolherApartes(db, u, compra, 2);
+    await escolherApartes(db, u, compra, 3);
+    expect(await db.posicoes.count()).toBe(1);
+    await salvarVenda(db, u, 'travas', { ...trava, posicaoId: 'op-z-Macho-NE-3' });
+    await expect(escolherApartes(db, u, compra, 2)).rejects.toThrow('trava');
+    await escolherApartes(db, u, compra, 4);
+    await salvarVenda(db, u, 'posicoes', { id: 'op-z-Macho-NE', origem: 'compra', oportunidadeId: 'z', cabecas: 20, apartes: 4 });
+    await expect(escolherApartes(db, u, compra, 5)).rejects.toThrow('cabeças');
+  });
+  it('fornecedor novo: exige nº BP, não troca o de outro e respeita o cargo', async () => {
+    const db = novo();
+    expect(await criarFornecedor(db, u, { numeroBP: ' 1113 ', nome: 'joão  da silva' })).toMatchObject({ numeroBP: '1113', nome: 'JOÃO DA SILVA', origem: 'pendente_sap', tipos: ['fornecedor'] });
+    await expect(criarFornecedor(db, u, { numeroBP: '1113', nome: 'OUTRO' })).rejects.toThrow('JOÃO');
+    await expect(criarFornecedor(db, u, { numeroBP: '', nome: 'OUTRO' })).rejects.toThrow('BP');
+    await expect(criarFornecedor(db, u, { numeroBP: '2', nome: 'OUTRO', cpfCnpj: '123' })).rejects.toThrow('CPF');
+    await expect(criarFornecedor(db, { ...u, perfis: ['balanceiro'] }, { numeroBP: '2', nome: 'OUTRO' })).rejects.toThrow('cargo');
+    expect(await db.parceiros.count()).toBe(1);
+  });
   it('não liquida mais do que está aberto', async () => {
     const db = novo();
     await salvarVenda(db, u, 'travas', trava);
