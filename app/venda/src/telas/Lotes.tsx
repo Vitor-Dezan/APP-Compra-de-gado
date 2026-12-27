@@ -13,6 +13,7 @@ import { brl, dataBR, num } from '../../../src/ui/formato';
 import { NovoParceiro } from '../../../src/ui/NovoParceiro';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, posicoesSemLote, precoFinalTrava, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
+import { ehCalculado, planoDaCalculadora } from '../../../src/dominio/venda/lote-calculado';
 import { conferirMes } from '../../../src/dominio/venda/trava';
 import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMultbovinos, type DadosVenda } from '../dados';
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
@@ -50,7 +51,7 @@ const colunas = (frigorificos: ParceiroBP[]): Coluna<Linha>[] => [
   { id: 'fazenda', titulo: 'Fazenda', texto: ({ l }) => nomeFazenda(l.fazenda), visivel: false },
   { id: 'animal', titulo: 'Animal', texto: ({ l }) => `${l.sexo} ${l.raca}`, visivel: false },
   { id: 'cab', titulo: 'Cabeças', numero: true, texto: ({ c }) => num(c.cabecasVenda, 0) },
-  { id: 'baia', titulo: 'Baia', texto: ({ l }) => l.baia ?? '—' },
+  { id: 'baia', titulo: 'Local', texto: ({ l }) => l.baia ?? l.recria?.pasto ?? '—' },
   { id: 'peso', titulo: 'Peso saída kg', numero: true, texto: ({ c }) => num(c.pesoSaidaKg, 1), visivel: false },
   { id: 'arr', titulo: '@', numero: true, texto: ({ c }) => num(c.arrobas, 0) },
   { id: 'embarque', titulo: 'Embarque', texto: ({ c }) => c.dataEmbarque, celula: ({ c }) => dataBR(c.dataEmbarque) },
@@ -73,6 +74,7 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
   const cols = useMemo(() => colunas(d.frigorificos), [d.frigorificos]);
   const { filtradas: linhas, barra } = useFiltros('lotes', todas, FILTROS);
   const semLote = useMemo(() => posicoesSemLote(d.posicoes, d.lotes).map((p) => ({ p, c: contaPosicao(p, d.travas) })).filter((x) => x.c.dataVenda >= d.hoje).sort((a, b) => a.c.dataVenda.localeCompare(b.c.dataVenda)), [d]);
+  const calculados = linhas.filter(({ l }) => ehCalculado(l)).length;
   const meses = [...new Set(linhas.map((x) => x.c.dataEmbarque.slice(0, 7)))];
   return (
     <>
@@ -90,6 +92,7 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
       </section> : <>
       {barra}
       <section className="painel">
+        {ver === 'fazenda' && calculados > 0 && <p className="sub">{calculados} {calculados === 1 ? 'lote veio' : 'lotes vieram'} do Multbovinos com o plano da calculadora: GMD, dias, rendimento e custos. Abra o lote para ajustar.{d.semPlano.length > 0 && ` Sem peso ou premissa para calcular: ${d.semPlano.map((m) => m.nome).join(', ')}.`}</p>}
         {ver !== 'programacao' ? <TabelaPaginada key={ver} titulo="Lotes" linhas={linhas} colunas={cols} chave={(x) => x.l.id} aoAbrir={(x) => ir(`/lotes/${x.l.id}`)} nomeExportacao="lotes" buscaPlaceholder="Lote, baia ou frigorífico" vazio="Nenhum lote com estes filtros." />
           : <div className="programacao">{meses.map((m) => { const xs = linhas.filter((x) => x.c.dataEmbarque.startsWith(m)); return (
             <section key={m}><h3>{mesCurto(m)} <small>{num(xs.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cab. · {num(xs.reduce((s, x) => s + x.c.arrobas, 0), 0)} @</small></h3>
@@ -147,6 +150,8 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const premissas = origem?.premissas;
   const planejado = origem?.nivel ?? origem?.precoPrevisto;
   const rec = l.recria;
+  const calculado = !!inicial && ehCalculado(inicial);
+  const recalculo = !l.embarcadoEm && !calculado && inicial && achado ? planoDaCalculadora(achado, l.fazenda) : null;
 
   async function salvar(x: Lote = l, ok = 'Lote salvo.') {
     const e: string[] = [];
@@ -211,6 +216,8 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
       </section>}
       <section className="painel">
         <h2>Planejamento</h2>
+        {calculado && <p className="info">Plano feito pela calculadora com a fazenda, a raça, o sexo e o peso de chegada. O fim da recria sai do último peso do Multbovinos e se ajusta a cada relatório; por isso o GMD da recria é a média desde a entrada. Ao salvar uma mudança, o plano fica como você deixou.</p>}
+        {recalculo && <button type="button" className="btn-sec" onClick={() => m(recalculo)}>Refazer pela calculadora</button>}
         {origem && <p className="info">Compra {[origem.pedido, origem.fornecedor, nomeAparte(origem)].filter(Boolean).join(' · ')}.{premissas && <> A calculadora usou GMD de {premissas.diasRecria > 0 && <>{num(premissas.gmdRecria, 3)} na recria ({premissas.diasRecria} dias) e </>}{num(premissas.gmdEngorda, 3)} na engorda ({premissas.diasEngorda} dias).</>}</p>}
         <div className="grade-campos">
           <Texto r="Lote finalidade" v={l.nome} m={(v) => m({ nome: v ?? '' })} lista={nomesParaLote(d)} />
@@ -274,7 +281,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         <div className="acoes-rodape">
           <button type="button" className="btn" disabled={!editado} onClick={() => void salvar()}>Salvar lote</button>
           {editado && inicial && <button type="button" className="btn-sec" onClick={() => { setEditado(null); setErros([]); }}>Desfazer</button>}
-          {inicial && !editado && <button type="button" className="btn-sec perigo" onClick={() => { if (confirm(`Excluir o lote ${l.nome}?`)) void excluirVenda(banco, u, 'lotes', l.id).then(() => ir('/lotes')); }}>Excluir lote</button>}
+          {inicial && !editado && !calculado && <button type="button" className="btn-sec perigo" onClick={() => { if (confirm(`Excluir o lote ${l.nome}?`)) void excluirVenda(banco, u, 'lotes', l.id).then(() => ir('/lotes')); }}>Excluir lote</button>}
         </div>
       </section>
     </>

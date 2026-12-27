@@ -227,7 +227,7 @@ export function equilibrioDaCompra(r: ResultadoCalculo, valorArroba: number, B: 
   return (compra + (r.comissao + r.fretePorArroba) * r.arroba + r.custoProducao + juros) / (r.arrobaAbate * (1 - r.impostoPct));
 }
 
-function premissasDe(rs: { r?: ResultadoCalculo | null; q: number }[]): Premissas | undefined {
+export function premissasDe(rs: { r?: ResultadoCalculo | null; q: number }[]): Premissas | undefined {
   const m = (f: (r: ResultadoCalculo) => number) => media(rs.map(({ r, q }) => ({ x: r ? f(r) : null, q })));
   const dias = m((r) => r.diasEngorda);
   if (!dias) return undefined;

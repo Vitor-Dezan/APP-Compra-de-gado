@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { doUltimoRelatorio } from '../../src/dominio/venda/relatorio-robo';
+import { lotesCalculados } from '../../src/dominio/venda/lote-calculado';
 import { banco } from '../../src/dados/banco-local';
 import { comprasFinalizadas } from '../../src/dados/venda';
 import { hojeISO } from '../../src/dominio/compra/datas';
@@ -16,14 +17,17 @@ export function useVenda() {
   const compras = useLiveQuery(() => comprasFinalizadas(banco), []);
   const gravadas = useLiveQuery(() => banco.posicoes.toArray(), []);
   const travas = useLiveQuery(() => banco.travas.toArray(), []);
-  const lotes = useLiveQuery(() => banco.lotes.toArray(), []);
+  const gravados = useLiveQuery(() => banco.lotes.toArray(), []);
   const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray().then(doUltimoRelatorio), []);
   const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').sortBy('nome'), []);
   return useMemo(() => {
-    if (!compras || !gravadas || !travas || !lotes || !lotesMb || !frigorificos) return null;
+    if (!compras || !gravadas || !travas || !gravados || !lotesMb || !frigorificos) return null;
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));
-    return { compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, frigorificos, hoje: hojeISO() };
-  }, [compras, gravadas, travas, lotes, lotesMb, frigorificos]);
+    // lote do Multbovinos sem cadastro entra com o plano da calculadora
+    const { lotes: calculados, semPlano } = lotesCalculados(lotesMb, gravados, fazendaDoMultbovinos);
+    const lotes = [...gravados, ...calculados];
+    return { semPlano, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, frigorificos, hoje: hojeISO() };
+  }, [compras, gravadas, travas, gravados, lotesMb, frigorificos]);
 }
 export type DadosVenda = NonNullable<ReturnType<typeof useVenda>>;
 

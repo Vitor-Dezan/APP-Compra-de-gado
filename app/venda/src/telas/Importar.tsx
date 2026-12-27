@@ -1,15 +1,14 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
 import { useUsuario } from '../../../src/dados/sessao';
 import { aplicarMultbovinos, importarPlanilha, type ResultadoMultbovinos } from '../../../src/dados/venda';
 import { lerPlanilha, type Importacao } from '../../../src/dominio/venda/planilha';
-import { comMultbovinos } from '../../../src/dominio/venda/plataforma';
 import { lerExcel } from '../../../src/integracoes/ler-excel';
 import { animaisDoRelatorio, CAMPOS_MULTBOVINOS, resumirLotes, type CampoSisbov, type LoteMultbovinos } from '../../../src/integracoes/multbovinos-lotes';
 import { dataBR, num } from '../../../src/ui/formato';
-import { fazendaDoMultbovinos, type DadosVenda } from '../dados';
+import type { DadosVenda } from '../dados';
 import { Erros, Escolha, Titulo } from '../ui';
 import { SituacaoRobo } from './Robo';
 
@@ -20,7 +19,6 @@ function Arquivo(p: { texto: string; aoLer: (f: File) => Promise<void> }) {
 
 export default function Importar({ d }: { d: DadosVenda }) {
   const u = useUsuario();
-  const ir = useNavigate();
   const [imp, setImp] = useState<Importacao>();
   const [erroP, setErroP] = useState<string[]>([]);
   const [avisoP, setAvisoP] = useState('');
@@ -51,16 +49,13 @@ export default function Importar({ d }: { d: DadosVenda }) {
   async function gravarMb() {
     try { setResMb(await aplicarMultbovinos(banco, u, mb!)); setMb(undefined); } catch (x) { setErroM(errosDe(x)); }
   }
-  function cadastrar(m: LoteMultbovinos) {
-    ir('/lotes/novo', { state: { lote: comMultbovinos({ sexo: 'Macho' }, m, fazendaDoMultbovinos(m) ?? 'Verde') } });
-  }
 
   return (
     <>
       <Titulo titulo="Importar dados" sub="Os arquivos são lidos no seu computador. Só os dados das tabelas são gravados." />
       <section className="painel">
         <h2>Lotes do Multbovinos</h2>
-        <p className="sub">Atualiza cabeças, local, peso e SISBOV de cada lote finalidade e guarda a lista para você buscar ao criar um lote.</p>
+        <p className="sub">Atualiza cabeças, local, peso e SISBOV de cada lote finalidade. Lote novo aparece em Lotes e embarques com o plano da calculadora.</p>
         <SituacaoRobo d={d} />
         <h3>Enviar à mão</h3>
         <ol className="passos">
@@ -78,7 +73,7 @@ export default function Importar({ d }: { d: DadosVenda }) {
           <button type="button" className="btn" onClick={() => void gravarMb()}>Atualizar lotes</button></>}
         {resMb && <><p className="ok" role="status">{resMb.atualizados.length} lotes atualizados.</p>
           {!!resMb.repetidos.length && <p className="info">Há mais de um lote ativo com o mesmo nome, por isso não atualizei: {resMb.repetidos.join(', ')}.</p>}
-          {!!resMb.novos.length && <><h3>Ainda sem planejamento</h3><ul className="lista-ligada">{resMb.novos.map((x) => <li key={x.nome}><b>{x.nome}</b><span>{x.retrato.cabecas} cab. · {x.retrato.local ?? 'sem local'}</span><button type="button" className="link" onClick={() => cadastrar(x)}>Criar lote</button></li>)}</ul></>}</>}
+          {!!resMb.novos.length && <><p className="info">{resMb.novos.length} {resMb.novos.length === 1 ? 'lote entra' : 'lotes entram'} com o plano da calculadora. <Link to="/lotes">Ver lotes</Link></p></>}</>}
       </section>
       <section className="painel">
         <h2>Planilha de planejamento</h2>
