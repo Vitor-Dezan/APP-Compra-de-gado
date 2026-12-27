@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
+import { doUltimoRelatorio } from '../../src/dominio/venda/relatorio-robo';
 import { banco } from '../../src/dados/banco-local';
 import { comprasFinalizadas } from '../../src/dados/venda';
 import { hojeISO } from '../../src/dominio/compra/datas';
@@ -16,7 +17,7 @@ export function useVenda() {
   const gravadas = useLiveQuery(() => banco.posicoes.toArray(), []);
   const travas = useLiveQuery(() => banco.travas.toArray(), []);
   const lotes = useLiveQuery(() => banco.lotes.toArray(), []);
-  const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray(), []);
+  const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray().then(doUltimoRelatorio), []);
   const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').sortBy('nome'), []);
   return useMemo(() => {
     if (!compras || !gravadas || !travas || !lotes || !lotesMb || !frigorificos) return null;

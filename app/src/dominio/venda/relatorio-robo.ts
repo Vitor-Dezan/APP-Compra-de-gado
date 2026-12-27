@@ -1,15 +1,20 @@
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 
-/** Os lotes só se atualizam quando alguém pede: depois de 3 dias o site lembra. */
-export const HORAS_VELHO = 72;
+/** O robô atualiza todo dia ao meio-dia: com 36 horas, uma atualização já faltou. */
+export const HORAS_VELHO = 36;
+
+/** Só os lotes do último relatório: o que saiu do rebanho continua guardado, com a data da última vez em que veio. */
+export function doUltimoRelatorio<T extends { alteradoEm?: string }>(lotes: T[]): T[] {
+  const em = lotes.map((x) => x.alteradoEm ?? '').sort().at(-1);
+  // os lotes de um relatório são gravados juntos, com diferença de milésimos
+  return em ? lotes.filter((x) => Date.parse(em) - Date.parse(x.alteradoEm ?? '') < 60_000) : lotes;
+}
 
 /** Quando chegou o último relatório do Multbovinos e quanto ele trouxe. */
 export function ultimoRelatorio(lotes: (LoteMultbovinos & { alteradoEm?: string })[], agora: number) {
   const em = lotes.map((x) => x.alteradoEm ?? '').sort().at(-1);
   if (!em) return undefined;
-  // lote que saiu do rebanho continua guardado com a data antiga: não conta
-  const dia = lotes.map((x) => x.retrato.em).sort().at(-1);
-  const atuais = lotes.filter((x) => x.retrato.em === dia);
+  const atuais = doUltimoRelatorio(lotes);
   return { em, lotes: atuais.length, animais: atuais.reduce((s, x) => s + x.retrato.cabecas, 0), velho: agora - Date.parse(em) > HORAS_VELHO * 3_600_000 };
 }
 
