@@ -10,6 +10,7 @@ import sql6 from '../../../supabase/migrations/0006_baias_recepcao.sql?raw';
 import sql5 from '../../../supabase/migrations/0005_gestor_ve_usuarios.sql?raw';
 import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
 import sql7 from '../../../supabase/migrations/0007_reimportar_arquivados.sql?raw';
+import sql8 from '../../../supabase/migrations/0008_pedido_ao_robo.sql?raw';
 import { BancoLocal } from './banco-local';
 import { excluirGTA } from './compra';
 import { abrirNegociacao } from './negociacoes';
@@ -73,6 +74,7 @@ beforeAll(async () => {
   await pg.exec(sql5);
   await pg.exec(sql6);
   await pg.exec(sql7);
+  await pg.exec(sql8);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -354,5 +356,39 @@ describe('plataforma de venda', () => {
     await sincronizar(b, servidor(financeiro));
     expect(await contarPendentes(a)).toBe(0);
     expect((await b.lotes.get('pl-lote-x'))?.cabecas).toBe(12);
+  });
+});
+
+describe('pedido ao robô do Multbovinos', () => {
+  const pedir = async (u: Usuario | null) => (await como<{ r: { situacao: string; ligado: boolean; quem: string; mensagem: string } }>(u, 'select pedir_relatorio() r'))[0].r;
+  const ver = async (u: Usuario | null) => (await como<{ r: { situacao: string; ligado: boolean; quem: string; mensagem: string } }>(u, 'select situacao_robo() r'))[0].r;
+  const robo = async (chave: string, s: string | null = null, m: string | null = null) => (await como<{ r: string }>(null, 'select robo_avisar($1, $2, $3) r', [chave, s, m]))[0].r;
+
+  it('o pedido chega ao robô e o resultado volta para o site', async () => {
+    await expect(robo('segredo')).rejects.toThrow(/inválida/); // sem chave cadastrada ninguém entra
+    await pg.exec("update robo set chave_sha256 = encode(sha256(convert_to('segredo', 'UTF8')), 'hex')");
+    expect((await pedir(financeiro))).toMatchObject({ situacao: 'pedido', ligado: false, quem: financeiro.nome });
+    expect(await robo('segredo')).toBe('pedido');
+    expect((await ver(recepcao)).ligado).toBe(true);
+    await robo('segredo', 'buscando');
+    expect((await pedir(gestor)).situacao).toBe('buscando'); // segundo clique não recomeça
+    await robo('segredo', 'erro', 'O login venceu.');
+    expect(await ver(financeiro)).toMatchObject({ situacao: 'erro', mensagem: 'O login venceu.' });
+    expect(await robo('segredo')).toBe('erro');
+    expect(await ver(financeiro)).toMatchObject({ mensagem: 'O login venceu.' }); // sinal de vida não apaga o motivo
+    expect((await pedir(gestor)).situacao).toBe('pedido');
+    await robo('segredo', 'buscando');
+    await pg.exec("update robo set visto_em = now() - interval '5 minutes'");
+    expect((await pedir(gestor)).situacao).toBe('pedido'); // computador caiu no meio: aceita de novo
+  });
+
+  it('só quem pode mexe no pedido', async () => {
+    await expect(robo('errada')).rejects.toThrow(/inválida/);
+    await expect(pedir(balanceiro)).rejects.toThrow(/perfil/);
+    await expect(pedir(null)).rejects.toThrow(/permission denied/);
+    await expect(ver(null)).rejects.toThrow(/permission denied/);
+    await expect(como(gestor, 'select * from robo')).rejects.toThrow(/permission denied/);
+    await expect(como(null, 'select * from robo')).rejects.toThrow(/permission denied/);
+    await expect(como(gestor, "select robo_avisar('segredo')")).rejects.toThrow(/permission denied/);
   });
 });

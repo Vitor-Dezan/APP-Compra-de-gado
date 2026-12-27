@@ -12,6 +12,7 @@ import { ListaLotes, TelaLote } from './telas/Lotes';
 import Caixa from './telas/Caixa';
 import Importar from './telas/Importar';
 import { AvisoRobo } from './telas/Robo';
+import { vigiarRobo } from './robo';
 
 function Nuvem() {
   const s = useSituacaoNuvem();
@@ -63,6 +64,7 @@ export default function App() {
     // duas pessoas alimentando ao mesmo tempo: atualiza a cada 10 segundos
     return iniciarSincronizacao(10_000);
   }, [liberado]);
+  useEffect(() => { if (liberado) return vigiarRobo(); }, [liberado]);
   useEffect(() => { conferirAcesso().then(() => setRecusado(''), (e: Error) => setRecusado(e.message)); }, []);
 
   if (!u.id) return <>{recusado && <p className="erros" role="alert">{recusado}</p>}<TelaLogin titulo="Venda de Gado" /></>;

@@ -18,6 +18,7 @@ import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMu
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { Encerramento } from './Encerramento';
 import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Titulo } from '../ui';
+import { BotaoRobo } from './Robo';
 
 type Linha = { l: Lote; c: ReturnType<typeof contaLote> };
 /** Frigorífico direto na lista: escolhe do cadastro e já grava. */
@@ -75,7 +76,7 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
   const meses = [...new Set(linhas.map((x) => x.c.dataEmbarque.slice(0, 7)))];
   return (
     <>
-      <Titulo titulo="Lotes e embarques" sub={`${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><Link className="btn-sec" to="/importar">Atualizar pelo Multbovinos</Link><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
+      <Titulo titulo="Lotes e embarques" sub={`${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><BotaoRobo /><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
       <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados'], ['semlote', `Compras sem lote (${semLote.length})`]] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
       {ver === 'semlote' ? <section className="painel">
         <h2>Compras sem lote finalidade</h2>

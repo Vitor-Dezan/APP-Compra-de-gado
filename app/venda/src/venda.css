@@ -141,5 +141,7 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .situacao-robo { margin: 14px 0 18px; padding: 12px 14px; border-radius: 10px; background: #eef4ec; }
 .situacao-robo p { margin: 0; }
 .situacao-robo p + p { margin-top: 4px; }
-.situacao-robo.atrasado { background: #fff4d6; }
+.situacao-robo .btn-sec { margin-top: 10px; }
+.aviso-robo.andando, .aviso-robo.ok { background: #e3efdf; color: #24471f; }
+.situacao-robo.velho { background: #fff4d6; }
 .aviso-robo { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: #fff4d6; color: #4a3608; }
