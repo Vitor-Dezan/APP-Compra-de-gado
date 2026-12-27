@@ -11,6 +11,8 @@ import { ListaTravas, TelaTrava } from './telas/Travas';
 import { ListaLotes, TelaLote } from './telas/Lotes';
 import Caixa from './telas/Caixa';
 import Importar from './telas/Importar';
+import { AvisoRobo } from './telas/Robo';
+import { vigiarArquivo } from './robo';
 
 function Nuvem() {
   const s = useSituacaoNuvem();
@@ -52,13 +54,16 @@ export default function App() {
   const [, setVersao] = useState(0);
   const pode = podeFazer(u, 'financeiro');
   const liberado = !!u.id && !u.trocarSenha && pode;
-  const buscar = () => { setFalha(''); baixarDadosDaEmpresa().then(() => setVersao((v) => v + 1), (e: Error) => setFalha(e.message)); };
+  const buscar = () => { setFalha(''); baixarDadosDaEmpresa().then(() => { setVersao((v) => v + 1); setProntas(true); }, (e: Error) => setFalha(e.message)); };
   useEffect(() => {
     if (!liberado) return;
     buscar();
     // duas pessoas alimentando ao mesmo tempo: atualiza a cada 10 segundos
     return iniciarSincronizacao(10_000);
   }, [liberado]);
+  const [prontas, setProntas] = useState(false);
+  // o relatório do robô só entra depois que os dados da empresa chegaram
+  useEffect(() => { if (liberado && prontas) return vigiarArquivo(u); }, [liberado, prontas, u.id]);
   useEffect(() => { conferirAcesso().then(() => setRecusado(''), (e: Error) => setRecusado(e.message)); }, []);
 
   if (!u.id) return <>{recusado && <p className="erros" role="alert">{recusado}</p>}<TelaLogin titulo="Venda de Gado" /></>;
@@ -88,7 +93,7 @@ export default function App() {
           <NavLink to="/importar">Importar dados</NavLink>
         </nav>
       </div>
-      <main><Conteudo /></main>
+      <main><AvisoRobo /><Conteudo /></main>
     </HashRouter>
   );
 }

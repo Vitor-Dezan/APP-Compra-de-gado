@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
@@ -11,6 +11,8 @@ import { animaisDoRelatorio, CAMPOS_MULTBOVINOS, resumirLotes, type CampoSisbov,
 import { dataBR, num } from '../../../src/ui/formato';
 import { fazendaDoMultbovinos, type DadosVenda } from '../dados';
 import { Erros, Escolha, Titulo } from '../ui';
+import { bancoRobo } from '../robo';
+import { PainelRobo } from './Robo';
 
 function Arquivo(p: { texto: string; aoLer: (f: File) => Promise<void> }) {
   const [lendo, setLendo] = useState(false);
@@ -24,6 +26,8 @@ export default function Importar({ d }: { d: DadosVenda }) {
   const [erroP, setErroP] = useState<string[]>([]);
   const [avisoP, setAvisoP] = useState('');
   const [sisbov, setSisbov] = useState<CampoSisbov>('Data Identificação SISBOV');
+  // a escolha guardada com o arquivo do robô continua valendo
+  useEffect(() => { void bancoRobo.ligacao.get('multbovinos').then((l) => l && setSisbov(l.sisbov)); }, []);
   const [mb, setMb] = useState<LoteMultbovinos[]>();
   const [resMb, setResMb] = useState<ResultadoMultbovinos>();
   const [erroM, setErroM] = useState<string[]>([]);
@@ -66,9 +70,10 @@ export default function Importar({ d }: { d: DadosVenda }) {
           <li>Clique em Gerar XLSX e escolha o arquivo aqui.</li>
         </ol>
         <div className="linha-pedido">
-          <Escolha r="A noventena conta a partir de" v={sisbov} m={(v) => setSisbov(v as CampoSisbov)} op={[{ id: 'Data Identificação SISBOV', nome: 'Data Identificação SISBOV' }, { id: 'Data Certificação SISBOV', nome: 'Data Certificação SISBOV' }]} />
+          <Escolha r="A noventena conta a partir de" v={sisbov} m={(v) => { setSisbov(v as CampoSisbov); void bancoRobo.ligacao.update('multbovinos', { sisbov: v as CampoSisbov }); }} op={[{ id: 'Data Identificação SISBOV', nome: 'Data Identificação SISBOV' }, { id: 'Data Certificação SISBOV', nome: 'Data Certificação SISBOV' }]} />
           <Arquivo texto="Escolher relatório" aoLer={lerMb} />
         </div>
+        <PainelRobo sisbov={sisbov} />
         <Erros e={erroM} />
         {mb && <><p className="info">{mb.length} lotes, {num(mb.reduce((s, x) => s + x.retrato.cabecas, 0), 0)} animais.</p>
           <div className="tabela-rolagem curta"><table><thead><tr><th>Lote</th><th className="n">Cab.</th><th>Local</th><th className="n">Último peso kg</th><th>SISBOV</th></tr></thead><tbody>{mb.map((x) => <tr key={x.nome}><td>{x.nome}</td><td className="n">{x.retrato.cabecas}</td><td>{x.retrato.local ?? '—'}</td><td className="n">{num(x.retrato.ultimoPesoKg, 1)}</td><td>{dataBR(x.retrato.dataSisbov)}</td></tr>)}</tbody></table></div>

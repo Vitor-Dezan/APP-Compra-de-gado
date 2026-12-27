@@ -136,3 +136,9 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .projetado { margin: 6px 0 16px; padding: 12px 14px; border-radius: 8px; background: #e1f4ff; }
 .grade-campos + .painel { margin-top: 14px; }
 [data-campo] { scroll-margin-top: 112px; }
+
+/* atualização automática pelo robô */
+.robo { margin-top: 18px; padding-top: 14px; border-top: 1px solid #dfe3e8; display: grid; gap: 8px; justify-items: start; }
+.robo h3, .robo p { margin: 0; }
+.robo .botoes { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.aviso-robo { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: #fff4d6; color: #4a3608; }
