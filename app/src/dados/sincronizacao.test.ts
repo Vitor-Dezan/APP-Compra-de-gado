@@ -9,16 +9,17 @@ import sql3 from '../../../supabase/migrations/0003_base_unica.sql?raw';
 import sql6 from '../../../supabase/migrations/0006_baias_recepcao.sql?raw';
 import sql5 from '../../../supabase/migrations/0005_gestor_ve_usuarios.sql?raw';
 import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
+import sql7 from '../../../supabase/migrations/0007_reimportar_arquivados.sql?raw';
 import { BancoLocal } from './banco-local';
 import { excluirGTA } from './compra';
 import { abrirNegociacao } from './negociacoes';
 import { anexarArquivo, criarOportunidade, novoItem, salvarOportunidade } from './oportunidades';
 import { concluirPesagem, registrarAnimais } from './pesagem';
 import { contarPendentes, igual, juntar, recomecarParceiros, sincronizar, type Servidor } from './sincronizacao';
-import { aplicarMultbovinos, excluirVenda, liquidarTrava, salvarVenda } from './venda';
+import { aplicarMultbovinos, excluirVenda, importarPlanilha, liquidarTrava, salvarVenda } from './venda';
 import { criarLocais } from './cadastros';
 import type { GTA, Perfil, Usuario } from '../dominio/compra/tipos';
-import type { Trava } from '../dominio/venda/plataforma';
+import type { Lote, Trava } from '../dominio/venda/plataforma';
 
 const pg = new PGlite({ extensions: { pgcrypto } });
 const uid = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
@@ -71,6 +72,7 @@ beforeAll(async () => {
   await pg.exec(sql4);
   await pg.exec(sql5);
   await pg.exec(sql6);
+  await pg.exec(sql7);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -333,5 +335,24 @@ describe('plataforma de venda', () => {
     await recomecarParceiros(a);
     await sincronizar(a, servidor(financeiro));
     expect(await a.travas.count()).toBeGreaterThan(0);
+  });
+
+  it('arquivado some dos aparelhos, edição atrasada não o traz de volta e a planilha pode ser importada de novo', async () => {
+    const [a, b] = [aparelho(), aparelho()];
+    const linha = { id: 'pl-lote-x', nome: 'X', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 10, engordaData: '2027-01-01', engordaPesoKg: 400, engordaGmd: 1, engordaDias: 100, rc: 0.55 } as Lote;
+    const planilha = { posicoes: [], travas: [], lotes: [linha], ignoradas: [] };
+    await importarPlanilha(a, financeiro, planilha);
+    await sincronizar(a, servidor(financeiro));
+    await sincronizar(b, servidor(financeiro));
+    await b.lotes.update('pl-lote-x', { cabecas: 99, sincronizado: 0 }); // sem internet na hora de arquivar
+    await pg.exec("update registro set excluido = true, rev = nextval('registro_rev_seq') where id = 'pl-lote-x'");
+    await sincronizar(a, servidor(financeiro));
+    await sincronizar(b, servidor(financeiro));
+    expect([await a.lotes.get('pl-lote-x'), await b.lotes.get('pl-lote-x')]).toEqual([undefined, undefined]);
+    await importarPlanilha(a, financeiro, { ...planilha, lotes: [{ ...linha, cabecas: 12 }] });
+    await sincronizar(a, servidor(financeiro));
+    await sincronizar(b, servidor(financeiro));
+    expect(await contarPendentes(a)).toBe(0);
+    expect((await b.lotes.get('pl-lote-x'))?.cabecas).toBe(12);
   });
 });
