@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Icone } from './Bloco';
+import { colunasVisiveis, guardarColunas } from './colunas-guardadas';
 
 export interface Coluna<T> {
   id: string;
@@ -36,9 +37,7 @@ export function TabelaPaginada<T>(props: {
   const [pagina, setPagina] = useState(1);
   const [verFiltros, setVerFiltros] = useState(false);
   const [verColunas, setVerColunas] = useState(false);
-  const [visiveis, setVisiveis] = useState(
-    () => new Set(props.colunas.filter((c) => c.visivel !== false).map((c) => c.id)),
-  );
+  const [visiveis, setVisiveis] = useState(() => colunasVisiveis(props.nomeExportacao, props.colunas));
   const [ordem, setOrdem] = useState<{ id: string; asc: boolean } | null>(null);
 
   const filtradas = useMemo(() => {
@@ -123,6 +122,7 @@ export function TabelaPaginada<T>(props: {
                   if (e.target.checked) s.add(c.id);
                   else if (s.size > 1) s.delete(c.id);
                   setVisiveis(s);
+                  guardarColunas(props.nomeExportacao, props.colunas, s);
                 }}
               />
               {c.titulo}
