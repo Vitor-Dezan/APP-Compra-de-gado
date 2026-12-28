@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { animaisDoRelatorio, resumirEmbarques, resumirLotes } from '../../integracoes/multbovinos-lotes';
+import { acertosDoRelatorio, animaisDoRelatorio, resumirEmbarques, resumirLotes } from '../../integracoes/multbovinos-lotes';
 import { avisosDoDia, diaMaisPerto, diaSemana, ID_DIAS, textoDias } from './dia-embarque';
-import { comEmbarques, comRelatorio, conferencias, contaLote, situacaoNoventena, type Lote, type Trava } from './plataforma';
+import { caixaPorMes, comEmbarques, comRelatorio, conferencias, contaLote, situacaoNoventena, type Lote, type Trava } from './plataforma';
 import { noventena } from './trava';
 
 const lote = (x: Partial<Lote> = {}): Lote => ({ id: 'l', nome: 'ROO-1', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 4, engordaData: '2026-09-01', engordaPesoKg: 400, engordaGmd: 1, engordaDias: 100, rc: 0.55, ...x });
@@ -77,6 +77,32 @@ describe('embarques', () => {
     const c = contaLote(lote(), [t]);
     expect(c.precoTravado).toBe(350);
     expect(c.precoDerivativo).toBeCloseTo(343, 9);
+  });
+});
+
+describe('acerto do frigorífico', () => {
+  const cab = ['Lote Finalidade', 'SISBOV', 'Data Peso Inicial', 'Peso Inicial', 'Data Venda', 'Peso Venda'];
+  const animais = (ids: string[]) => animaisDoRelatorio([{ nome: 'R', linhas: [cab, ...ids.map((s) => ['ROO-1', s, '01/03/2026', 300, '10/12/2026', 580])] }]);
+  const venda = (linhas: (string | number | null)[][]) => acertosDoRelatorio([{ nome: 'V', linhas: [['Vendas de Animais (Analítico)'], ['Data', 'Documento', 'Nº SISBOV', 'Peso', 'Peso frigorífico (KG)', 'Peso frigorífico (@)', 'Valor Animal', 'Valor Desconto', 'Valor Bonificação', 'Valor Líquido', 'Valor Líquido Venda'], ...linhas] }]);
+  const pago = (s: string, data = '10/12/2026') => [data, '22932', s, 584, 320, 21.333, 9653.16, 1158.38, 0, '8494.780', 99999];
+
+  it('soma o líquido por animal, pelo SISBOV e dia da venda; valor zerado ainda não é acerto', () => {
+    const [e] = resumirEmbarques(animais(['1', '2', '3']), venda([pago('1'), pago('2'), ['10/12/2026', '22932', '3', 584, 0, 0, null, 0, 0, null, 0], pago('3', '10/11/2025')])!);
+    expect(e.acerto).toEqual({ animais: 2, liquido: 16989.56, bruto: 19306.32, desconto: 2316.76, bonificacao: 0, arrobas: 42.666, carcacaKg: 640, pesoVivoKg: 1168, documento: '22932' });
+    // acerto pela metade aparece, mas o caixa segue no previsto
+    expect(comEmbarques([lote({ cabecas: 3 })], [e], [])[0].acerto).toBeUndefined();
+  });
+  it('com todos acertados, o caixa usa o valor do Multbovinos', () => {
+    const es = resumirEmbarques(animais(['1', '2']), venda([pago('1'), pago('2')])!);
+    const [l] = comEmbarques([lote({ cabecas: 2, precoVenda: 300 })], es, []);
+    expect(l.acerto).toBe(16989.56);
+    expect(caixaPorMes([l], [], '2026-12')).toMatchObject([{ mes: '2027-01', vendas: 16989.56 }]);
+  });
+  it('data e acerto digitados no lote não valem', () => {
+    expect(comEmbarques([lote({ embarcadoEm: '2027-04-07', acerto: 5 })], [], [])[0]).toMatchObject({ embarcadoEm: undefined, acerto: undefined, cabecas: 4 });
+  });
+  it('relatório de animais não é confundido com o do acerto', () => {
+    expect(acertosDoRelatorio([{ nome: 'R', linhas: [cab] }])).toBeNull();
   });
 });
 

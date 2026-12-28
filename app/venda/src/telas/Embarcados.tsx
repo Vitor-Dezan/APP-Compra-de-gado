@@ -2,14 +2,14 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { diasEntre } from '../../../src/dominio/compra/datas';
 import { diaSemana } from '../../../src/dominio/venda/dia-embarque';
-import { contaLote, normalizarLote, type ContaLote, type Lote } from '../../../src/dominio/venda/plataforma';
-import { dataBR, num } from '../../../src/ui/formato';
+import { contaLote, somarAcertos, type Acerto, type ContaLote, type Embarque, type Lote } from '../../../src/dominio/venda/plataforma';
+import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { fazendaDoMultbovinos, nomeFazenda, type DadosVenda } from '../dados';
 import { fFazenda, fMes, useFiltros, type Filtro } from '../filtros';
 import { Duplo, Numeros } from '../ui';
 
-interface Linha { id: string; nome: string; animal: string; fazenda?: string; data: string; cabecas: number; pesoKg?: number; frigorifico?: string; pesoInicialKg?: number; pesoEngordaKg?: number; dias?: number; gpd?: number; gpdEngorda?: number; l?: Lote; c?: ContaLote }
+interface Linha { id: string; nome: string; animal: string; fazenda?: string; data: string; cabecas: number; pesoKg?: number; frigorifico?: string; pesoInicialKg?: number; pesoEngordaKg?: number; dias?: number; gpd?: number; gpdEngorda?: number; acerto?: Acerto; l?: Lote; c?: ContaLote }
 
 const sinal = (n: number, casas = 0) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${num(Math.abs(n), casas)}`;
 export const textoDiasDe = (n: number) => (n === 0 ? 'No dia planejado' : `${num(Math.abs(n), 0)} ${Math.abs(n) === 1 ? 'dia' : 'dias'} ${n < 0 ? 'antes' : 'depois'}`);
@@ -24,6 +24,11 @@ const COLUNAS: Coluna<Linha>[] = [
   { id: 'peso', titulo: 'Peso embarque kg', numero: true, texto: (x) => num(x.pesoKg, 1), celula: (x) => <Duplo a={num(x.pesoKg, 1)} b={x.c && x.pesoKg && `plano ${num(x.c.plano.pesoKg, 1)} (${sinal(x.pesoKg - x.c.plano.pesoKg, 1)})`} /> },
   { id: 'gpd', titulo: 'GPD kg/dia', numero: true, texto: (x) => num(x.gpd, 3), celula: (x) => (x.gpd ? <Duplo a={num(x.gpd, 3)} b={x.c?.plano.gpd && `plano ${num(x.c.plano.gpd, 3)}`} /> : nada) },
   { id: 'gpde', titulo: 'GPD engorda', numero: true, texto: (x) => num(x.gpdEngorda, 3), celula: (x) => (x.gpdEngorda ? <Duplo a={num(x.gpdEngorda, 3)} b={x.l && `plano ${num(x.l.engordaGmd, 3)}`} /> : nada) },
+  { id: 'acerto', titulo: 'Acerto R$', numero: true, texto: (x) => (x.acerto ? num(x.acerto.liquido, 2) : 'A acertar'), celula: (x) => (x.acerto ? <Duplo a={brl(x.acerto.liquido)} b={`${brl(x.acerto.liquido / x.acerto.arrobas)}/@${x.acerto.animais < x.cabecas ? `, ${num(x.acerto.animais, 0)} de ${num(x.cabecas, 0)} animais` : ''}`} /> : <span className="apagado">A acertar</span>) },
+  { id: 'rc', titulo: 'RC %', numero: true, texto: (x) => (x.acerto?.pesoVivoKg ? num((x.acerto.carcacaKg / x.acerto.pesoVivoKg) * 100, 2) : '—'), visivel: false },
+  { id: 'bruto', titulo: 'Valor bruto R$', numero: true, texto: (x) => (x.acerto ? num(x.acerto.bruto, 2) : '—'), visivel: false },
+  { id: 'desconto', titulo: 'Desconto R$', numero: true, texto: (x) => (x.acerto ? num(x.acerto.desconto, 2) : '—'), visivel: false },
+  { id: 'documento', titulo: 'Documento', texto: (x) => x.acerto?.documento ?? '—', visivel: false },
   { id: 'dias', titulo: 'Dias na fazenda', numero: true, texto: (x) => num(x.dias, 0), visivel: false },
   { id: 'inicial', titulo: 'Peso recepção kg', numero: true, texto: (x) => num(x.pesoInicialKg, 1), visivel: false },
   { id: 'engorda', titulo: 'Peso entrada engorda kg', numero: true, texto: (x) => num(x.pesoEngordaKg, 1), visivel: false },
@@ -39,12 +44,12 @@ export function Embarcados({ d }: { d: DadosVenda }) {
   const linhas = useMemo(() => {
     const donos = new Map(d.lotes.flatMap((l) => (l.embarques ?? []).map((e) => [e.id, l] as const)));
     const doMb = d.embarques.map((e): Linha => { const l = donos.get(e.id); return { ...e, nome: e.lote, animal: `${e.sexo} ${e.raca}`, fazenda: l?.fazenda ?? fazendaDoMultbovinos(e), l, c: l && contaLote(l, d.travas) }; });
-    // embarque lançado à mão que o Multbovinos ainda não tem
-    const aMao = d.lotes.filter((l) => l.embarcadoEm && !l.embarques?.length).map((l): Linha => { const c = contaLote(l, d.travas); return { id: l.id, nome: normalizarLote(l.nome), animal: `${l.sexo} ${l.raca}`, fazenda: l.fazenda, data: l.embarcadoEm!, cabecas: c.cabecasVenda, frigorifico: l.frigorifico, l, c }; });
-    return [...doMb, ...aMao].sort((a, b) => b.data.localeCompare(a.data) || a.nome.localeCompare(b.nome));
+    return doMb.sort((a, b) => b.data.localeCompare(a.data) || a.nome.localeCompare(b.nome));
   }, [d]);
   const { filtradas, barra } = useFiltros('embarcados', linhas, FILTROS);
   const media = (f: (x: Linha) => number | undefined) => { const v = filtradas.filter((x) => f(x)); const q = v.reduce((s, x) => s + x.cabecas, 0); return q ? v.reduce((s, x) => s + f(x)! * x.cabecas, 0) / q : undefined; };
+  const acertado = somarAcertos(filtradas.flatMap((x) => (x.acerto ? [{ acerto: x.acerto } as Embarque] : [])));
+  const aAcertar = filtradas.filter((x) => !x.acerto).length;
   const comPlano = filtradas.filter((x) => x.c);
   const noPrazo = comPlano.filter((x) => Math.abs(diasEntre(x.c!.plano.data, x.data)) <= 7).length;
   return <>
@@ -55,6 +60,7 @@ export function Embarcados({ d }: { d: DadosVenda }) {
         ['Peso médio', `${num(media((x) => x.pesoKg), 1)} kg`],
         ['GPD médio', `${num(media((x) => x.gpd), 3)}`, 'kg por dia, da recepção ao embarque'],
         ['GPD na engorda', `${num(media((x) => x.gpdEngorda), 3)}`, 'kg por dia, da entrada ao embarque'],
+        ['Acerto', acertado ? brl(acertado.liquido) : '—', aAcertar ? `${aAcertar} ${aAcertar === 1 ? 'embarque' : 'embarques'} a acertar` : 'tudo acertado'],
         ['Perto do planejado', comPlano.length ? `${noPrazo} de ${comPlano.length}` : '—', comPlano.length ? 'até 7 dias da data' : 'nenhum tinha plano no site'],
       ]} />}
       <TabelaPaginada titulo="Embarques" linhas={filtradas} colunas={COLUNAS} chave={(x) => x.id} nomeExportacao="embarques" buscaPlaceholder="Lote ou frigorífico" vazio="Nenhum embarque com estes filtros." />
@@ -69,6 +75,7 @@ export function PlanejadoRealizado({ l, c }: { l: Lote; c: ContaLote }) {
   const q = es.reduce((s, e) => s + e.cabecas, 0);
   const m = (f: 'gpd' | 'pesoKg' | 'gpdEngorda') => { const v = es.filter((e) => e[f]); const n = v.reduce((s, e) => s + e.cabecas, 0); return n ? v.reduce((s, e) => s + e[f]! * e.cabecas, 0) / n : undefined; };
   const data = es.at(-1)!.data, peso = m('pesoKg'), gpd = m('gpd'), gpdE = m('gpdEngorda');
+  const a = somarAcertos(es);
   const dif = (a?: number, b?: number, casas = 0) => (a != null && b != null ? sinal(a - b, casas) : '—');
   const linhas: [string, string, string, string][] = [
     ['Data', `${dataBR(c.plano.data)}, ${diaSemana(c.plano.data)}`, `${dataBR(data)}, ${diaSemana(data)}`, textoDiasDe(diasEntre(c.plano.data, data))],
@@ -76,6 +83,11 @@ export function PlanejadoRealizado({ l, c }: { l: Lote; c: ContaLote }) {
     ['Peso médio (kg)', num(c.plano.pesoKg, 1), num(peso, 1), dif(peso, c.plano.pesoKg, 1)],
     ['GPD total (kg/dia)', num(c.plano.gpd, 3), num(gpd, 3), dif(gpd, c.plano.gpd, 3)],
     ['GPD na engorda (kg/dia)', num(l.engordaGmd, 3), num(gpdE, 3), dif(gpdE, l.engordaGmd, 3)],
+    ...(a ? [
+      ['RC (%)', num(l.rc * 100, 2), num((a.carcacaKg / a.pesoVivoKg) * 100, 2), dif((a.carcacaKg / a.pesoVivoKg) * 100, l.rc * 100, 2)],
+      ['Arrobas por cabeça', num(c.arrobasPorCabeca), num(a.arrobas / a.animais), dif(a.arrobas / a.animais, c.arrobasPorCabeca, 2)],
+      ['Preço líquido (R$/@)', brl(c.preco), brl(a.liquido / a.arrobas), dif(a.liquido / a.arrobas, c.preco, 2)],
+    ] as [string, string, string, string][] : []),
     ['Frigorífico', l.frigorifico ?? '—', [...new Set(es.flatMap((e) => e.frigorifico ?? []))].join(', ') || '—', ''],
   ];
   return <section className="painel" data-campo="realizado">

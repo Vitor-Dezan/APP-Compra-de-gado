@@ -19,7 +19,7 @@ export function useVenda() {
   const travas = useLiveQuery(() => banco.travas.toArray(), []);
   const gravados = useLiveQuery(() => banco.lotes.toArray(), []);
   const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray().then(doUltimoRelatorio), []);
-  const embarques = useLiveQuery(() => banco.embarques.toArray(), []);
+  const embarques = useLiveQuery(() => banco.embarques.toArray().then((e) => e.filter((x) => x.cabecas > 0)), []);
   const avisosEmbarque = useLiveQuery(() => banco.avisosEmbarque.toArray(), []);
   const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').sortBy('nome'), []);
   return useMemo(() => {

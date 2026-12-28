@@ -12,7 +12,7 @@ import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { NovoParceiro } from '../../../src/ui/NovoParceiro';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, entradasPossiveis, posicoesSemLote, precoFinalTrava, sisbovDoLote, situacaoNoventena, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
+import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, entradasPossiveis, posicoesSemLote, precoFinalTrava, sisbovDoLote, situacaoNoventena, somarAcertos, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
 import { ehCalculado, planoDaCalculadora } from '../../../src/dominio/venda/lote-calculado';
 import { avisosDoDia, diaMaisPerto, diaSemana, type AvisoEmbarque } from '../../../src/dominio/venda/dia-embarque';
 import { conferirMes, noventena } from '../../../src/dominio/venda/trava';
@@ -173,6 +173,9 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   // a data que veio da planilha é a mesma de uma pesagem: já está certa
   const confirmada = l.terminacaoConfirmada || (!!l.engordaData && pesagens.some((x) => x.ordem > 1 && x.data === l.engordaData));
   const doMb = achado?.retrato ?? mb;
+  const acerto = somarAcertos(l.embarques ?? []);
+  const embarcadas = (l.embarques ?? []).reduce((s, e) => s + e.cabecas, 0);
+  const acertoParcial = !!acerto && acerto.animais < embarcadas;
   const diaRuim = l.embarcadoEm ? [] : avisosDoDia(c.dataEmbarque, d.avisosEmbarque, l);
   const diaBom = diaRuim.length ? diaMaisPerto(c.dataEmbarque, d.avisosEmbarque, l, d.hoje) : undefined;
   const confirmar = (x: Partial<Lote>) => { const y = { ...x, terminacaoConfirmada: true }; if (inicial) void salvar({ ...l, ...y }, 'Terminação confirmada.'); else m(y); };
@@ -302,18 +305,22 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         <h3 ref={venda} data-campo="venda">Venda e recebimento</h3>
         <div className="projetado"><Numeros itens={[
           ['Embarque projetado', dataBR(c.embarqueProjetado), `${diaSemana(c.embarqueProjetado)}, ${num(l.engordaDias, 0)} dias de engorda`],
-          ['Peso projetado no embarque', `${num(c.pesoSaidaKg, 1)} kg`, `${num(c.arrobasPorCabeca)} @ por cabeça`],
+          [l.embarcadoEm ? 'Peso real no embarque' : 'Peso projetado no embarque', `${num(c.pesoSaidaKg, 1)} kg`, `${num(c.arrobasPorCabeca)} @ por cabeça`],
           ['Preço da trava', c.precoTravado ? `${brl(c.precoTravado)}/@` : '—', c.precoTravado ? `com bonificação: ${brl(c.precoDerivativo)}/@${abertas.length > 1 ? ', média das travas' : ''}` : planejado ? `sem trava. Planejado na compra: ${brl(planejado)}/@` : 'sem trava neste lote'],
+        ]} /></div>
+        <div className="projetado" data-campo="acerto"><Numeros itens={[
+          ['Embarque', l.embarcadoEm ? dataBR(l.embarcadoEm) : 'Ainda não embarcou', l.embarcadoEm ? `${diaSemana(l.embarcadoEm)}, informado pelo Multbovinos` : l.embarques ? `saíram ${num(l.embarques.reduce((s, e) => s + e.cabecas, 0), 0)} cabeças` : 'o Multbovinos informa quando embarcar'],
+          ['Acerto previsto', brl(c.faturamento), c.faturamento ? `${num(c.arrobas, 0)} @ a ${brl(c.preco)}` : 'falta o preço ou a trava'],
+          ['Acerto do frigorífico', acerto ? brl(acerto.liquido) : '—', acerto ? `${brl(acerto.liquido / acerto.arrobas)}/@ líquido, ${num(acerto.arrobas, 0)} @${acertoParcial ? `, só ${num(acerto.animais, 0)} de ${num(embarcadas, 0)} animais` : ''}` : l.embarques ? 'o frigorífico ainda não acertou' : 'vem do Multbovinos depois do embarque'],
+          ...(acerto && l.embarcadoEm && !acertoParcial && c.faturamento ? [['Diferença', brl(acerto.liquido - c.faturamento), 'do previsto para o acerto'] as [string, string, string]] : []),
         ]} /></div>
         <div className="grade-campos">
           <label>Frigorífico do abate<SelecaoFrigorifico l={l} lista={d.frigorificos} rotulo="Frigorífico do abate" aoEscolher={(bp) => { if (bp === '+') { setCadastrando(true); return; } const f = d.frigorificos.find((x) => x.numeroBP === bp); m({ frigorifico: f?.nome, frigorificoBP: f?.numeroBP }); }} />
             {l.frigorifico && !l.frigorificoBP && <small>Nome da planilha, sem BP. Escolha um do cadastro.</small>}</label>
           <Texto r="Data negociada com o frigorífico" tipo="date" v={l.embarqueNegociado} m={(v) => m({ embarqueNegociado: v })} dica={!l.embarqueNegociado ? 'Vazia usa a projetada.' : (diaSemana(l.embarqueNegociado) + '. ') + (dif ? `${num(Math.abs(dif), 0)} ${Math.abs(dif) === 1 ? 'dia' : 'dias'} ${dif < 0 ? 'antes' : 'depois'} da projetada: cerca de ${num(c.pesoSaidaKg + dif * l.engordaGmd, 1)} kg.` : 'Igual à projetada.')} />
-          <Texto r="Embarcado em" tipo="date" v={l.embarcadoEm} m={(v) => m({ embarcadoEm: v })} dica="Preencha só depois do embarque." />
           <Numero r="Preço de venda (R$/@)" v={l.precoVenda ?? c.precoDerivativo} m={(v) => m({ precoVenda: v })} dica={l.precoVenda != null ? (c.precoDerivativo ? `Digitado. O do derivativo é ${brl(c.precoDerivativo)}: apague para voltar a ele.` : 'Digitado.') : c.precoDerivativo ? 'Veio do derivativo.' : 'Virá do derivativo quando houver trava.'} />
           <Texto r="OV" v={l.ov} m={(v) => m({ ov: v })} />
           <Texto r="Recebimento previsto" tipo="date" v={l.recebimentoEm} m={(v) => m({ recebimentoEm: v })} />
-          <Numero r="Acerto do frigorífico (R$)" v={l.acerto} m={(v) => m({ acerto: v })} dica={l.acerto != null && c.faturamento ? `Diferença do previsto: ${brl(l.acerto - c.faturamento)}` : undefined} />
           <label className="check"><input type="checkbox" checked={!!l.balcao} onChange={(e) => m({ balcao: e.target.checked || undefined })} />Venda no balcão (preço do dia)</label>
           <label className="check"><input type="checkbox" checked={!!l.recebido} onChange={(e) => m({ recebido: e.target.checked || undefined })} />Pagamento recebido</label>
           <Texto largo r="Observação" v={l.observacao} m={(v) => m({ observacao: v })} />

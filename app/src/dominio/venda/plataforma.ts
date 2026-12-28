@@ -144,6 +144,20 @@ export interface Trava extends Partial<Carimbo> {
 
 export interface Pesagem { data: string; pesoKg: number; animais: number }
 
+/** O que o frigorífico pagou, somando os animais do embarque que já têm valor no Multbovinos. */
+export interface Acerto {
+  animais: number;
+  liquido: number;
+  bruto: number;
+  desconto: number;
+  bonificacao: number;
+  arrobas: number;
+  carcacaKg: number;
+  /** peso vivo dos mesmos animais, para o rendimento */
+  pesoVivoKg: number;
+  documento?: string;
+}
+
 /** Animais de um lote vendidos no mesmo dia, pelo Multbovinos. */
 export interface Embarque extends Partial<Carimbo> {
   id: string;
@@ -165,6 +179,8 @@ export interface Embarque extends Partial<Carimbo> {
   dias?: number;
   gpd?: number;
   gpdEngorda?: number;
+  /** vazio enquanto o frigorífico não acertou */
+  acerto?: Acerto;
 }
 
 /** Retrato do lote no Multbovinos, trazido pelo Gerador de Relatórios. */
@@ -222,7 +238,7 @@ export interface Lote extends Partial<Carimbo> {
   custoDiaRecria?: number;
   custoDiaEngorda?: number;
   valorCompraCab?: number;
-  /** embarque realizado */
+  /** embarque realizado: só o Multbovinos informa, ninguém digita */
   embarcadoEm?: string;
   /** o que o Multbovinos registrou na venda deste lote */
   embarques?: Embarque[];
@@ -230,7 +246,7 @@ export interface Lote extends Partial<Carimbo> {
   cabecasPlano?: number;
   ov?: string;
   recebimentoEm?: string;
-  /** acerto do frigorífico, R$ */
+  /** acerto do frigorífico (valor líquido, R$): vem do Multbovinos, depois que todos os animais têm valor */
   acerto?: number;
   recebido?: boolean;
   multbovinos?: RetratoMultbovinos;
@@ -563,20 +579,34 @@ export function situacaoNoventena(n: { liberadoEm: string; atende: boolean }, ho
 /**
  * Junta o que o Multbovinos registrou de venda. Saiu mais do que ficou na
  * fazenda: o lote embarcou, com a data e as cabeças de lá. Venda anterior à
- * entrada do lote é de outro lote com o mesmo nome.
+ * entrada do lote é de outro lote com o mesmo nome. Embarque e acerto gravados
+ * no lote são ignorados: só vale o que veio de lá.
  */
 export function comEmbarques(lotes: Lote[], embarques: Embarque[], lotesMb: LoteMultbovinos[]): Lote[] {
   const naFazenda = new Map(lotesMb.map((m) => [m.nome, m.retrato.cabecas]));
   const porLote = new Map<string, Embarque[]>();
   for (const e of embarques) porLote.set(e.lote, [...(porLote.get(e.lote) ?? []), e]);
-  return lotes.map((l) => {
+  return lotes.map((gravado) => {
+    const l: Lote = { ...gravado, embarcadoEm: undefined, embarques: undefined, acerto: undefined };
     const nome = normalizarLote(l.nome);
     const es = (porLote.get(nome) ?? []).filter((e) => e.data >= (l.recria?.data ?? l.engordaData ?? '')).sort((a, b) => a.data.localeCompare(b.data));
     if (!es.length) return l;
     const total = es.reduce((s, e) => s + e.cabecas, 0);
-    if (!l.embarcadoEm && total <= (naFazenda.get(nome) ?? 0)) return { ...l, embarques: es };
-    return { ...l, embarques: es, embarcadoEm: es.at(-1)!.data, cabecas: total, mortes: undefined, enfermos: undefined, cabecasPlano: l.cabecasPlano ?? cabecasDoLote(l) };
+    if (total <= (naFazenda.get(nome) ?? 0)) return { ...l, embarques: es };
+    return { ...l, embarques: es, embarcadoEm: es.at(-1)!.data, acerto: acertoCompleto(es), cabecas: total, mortes: undefined, enfermos: undefined, cabecasPlano: l.cabecasPlano ?? cabecasDoLote(l) };
   });
+}
+
+export function somarAcertos(es: Embarque[]): Acerto | undefined {
+  const a = es.flatMap((e) => e.acerto ?? []);
+  if (!a.length) return undefined;
+  const s = (k: Exclude<keyof Acerto, 'documento'>) => a.reduce((t, x) => t + x[k], 0);
+  return { animais: s('animais'), liquido: s('liquido'), bruto: s('bruto'), desconto: s('desconto'), bonificacao: s('bonificacao'), arrobas: s('arrobas'), carcacaKg: s('carcacaKg'), pesoVivoKg: s('pesoVivoKg'), documento: [...new Set(a.flatMap((x) => x.documento ?? []))].join(', ') || undefined };
+}
+/** Valor que entra no caixa: só com quase todos os animais acertados, para um acerto pela metade não derrubar o previsto. */
+function acertoCompleto(es: Embarque[]): number | undefined {
+  const a = somarAcertos(es);
+  return a && a.animais >= es.reduce((s, e) => s + e.cabecas, 0) * (1 - POUCOS_ANIMAIS) ? a.liquido : undefined;
 }
 
 /** Ganho de peso diário. */
@@ -765,7 +795,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
     }
     if (!l.frigorifico && c.dataEmbarque <= daqui(45)) a.push({ nivel: 'atencao', tipo: 'Frigorífico', rota: `/lotes/${l.id}`, texto: `${l.nome} embarca em ${br(c.dataEmbarque)} e está sem frigorífico.` });
     if (l.multbovinos && l.multbovinos.cabecas !== l.cabecas - (l.mortes ?? 0))
-      a.push({ nivel: 'atencao', tipo: 'Quantidade', rota: `/lotes/${l.id}`, texto: `${l.nome}: ${l.cabecas - (l.mortes ?? 0)} cabeças no plano e ${l.multbovinos.cabecas} no Multbovinos. Se já embarcou, registre o embarque.` });
+      a.push({ nivel: 'atencao', tipo: 'Quantidade', rota: `/lotes/${l.id}`, texto: `${l.nome}: ${l.cabecas - (l.mortes ?? 0)} cabeças no plano e ${l.multbovinos.cabecas} no Multbovinos. Se já embarcou, falta lançar a venda no Multbovinos.` });
   }
   for (const p of posicoes) {
     const c = contaPosicao(p, travas);

@@ -6,7 +6,7 @@
  */
 import { comCabecalho, dataISO, type Aba, type Celula } from '../dominio/venda/planilha';
 import { diasEntre } from '../dominio/compra/datas';
-import { gpdDe, normalizarLote, POUCOS_ANIMAIS, type Embarque, type Pesagem, type RetratoMultbovinos } from '../dominio/venda/plataforma';
+import { gpdDe, normalizarLote, POUCOS_ANIMAIS, type Acerto, type Embarque, type Pesagem, type RetratoMultbovinos } from '../dominio/venda/plataforma';
 
 export interface AnimalMultbovinos {
   lote: string; propriedade?: string; local?: string; sexo?: string; raca?: string; fornecedor?: string; sisbov?: string;
@@ -99,8 +99,39 @@ function sisbovDosAnimais(as: AnimalMultbovinos[]): Pick<RetratoMultbovinos, 'da
   return { dataSisbov: data, ...(depois.length && { sisbovDepois: { animais: depois.length, data: depois.at(-1)! } }) };
 }
 
+export interface AcertoAnimal { liquido: number; bruto: number; desconto: number; bonificacao: number; arrobas: number; carcacaKg: number; pesoVivoKg: number; documento?: string }
+/** nos relatórios de valor o ponto é decimal quando não há vírgula */
+const valor = (c: Celula) => {
+  const s = String(c ?? '').trim();
+  const x = typeof c === 'number' ? c : Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s);
+  return Number.isFinite(x) ? x : 0;
+};
+const chaveAcerto = (sisbov: string | undefined, data: string | undefined) => `${sisbov}|${data}`;
+
+/** Relatório Venda de Animais (Analítico): o valor pago por animal, pelo SISBOV e dia da venda. Outro arquivo devolve null. */
+export function acertosDoRelatorio(abas: Aba[]): Map<string, AcertoAnimal> | null {
+  for (const aba of abas) {
+    const c = comCabecalho(aba.linhas, ['Nº SISBOV', 'Valor Líquido']);
+    if (!c) continue;
+    const r = new Map<string, AcertoAnimal>();
+    for (const l of c.corpo) {
+      const v = (k: string) => l?.[c.col(k)];
+      const sisbov = t(v('Nº SISBOV')), liquido = valor(v('Valor Líquido')), arrobas = valor(v('Peso frigorífico (@)'));
+      if (!sisbov || !(liquido > 0) || !(arrobas > 0)) continue;
+      r.set(chaveAcerto(sisbov, dataISO(v('Data'))), { liquido, arrobas, bruto: valor(v('Valor Animal')), desconto: valor(v('Valor Desconto')), bonificacao: valor(v('Valor Bonificação')), carcacaKg: valor(v('Peso frigorífico (KG)')), pesoVivoKg: valor(v('Peso')), documento: t(v('Documento')) });
+    }
+    return r;
+  }
+  return null;
+}
+function somarAnimais(as: AcertoAnimal[]): Acerto | undefined {
+  if (!as.length) return undefined;
+  const s = (k: Exclude<keyof AcertoAnimal, 'documento'>, casas = 2) => Math.round(as.reduce((x, a) => x + a[k], 0) * 10 ** casas) / 10 ** casas;
+  return { animais: as.length, liquido: s('liquido'), bruto: s('bruto'), desconto: s('desconto'), bonificacao: s('bonificacao'), arrobas: s('arrobas', 3), carcacaKg: s('carcacaKg'), pesoVivoKg: s('pesoVivoKg'), documento: [...new Set(as.flatMap((a) => a.documento ?? []))].join(', ') || undefined };
+}
+
 /** Uma linha por animal vendido → um embarque por lote e dia. */
-export function resumirEmbarques(animais: AnimalMultbovinos[]): Embarque[] {
+export function resumirEmbarques(animais: AnimalMultbovinos[], acertos?: Map<string, AcertoAnimal>): Embarque[] {
   const g = new Map<string, AnimalMultbovinos[]>();
   for (const a of animais) if (a.dataVenda) { const k = a.dataVenda + '|' + normalizarLote(a.lote); g.set(k, [...(g.get(k) ?? []), a]); }
   return [...g].map(([k, as]) => {
@@ -112,7 +143,9 @@ export function resumirEmbarques(animais: AnimalMultbovinos[]): Embarque[] {
     const eng = as.map(engorda).filter((x): x is { data: string; pesoKg: number } => 'data' in x);
     const temEngorda = eng.length >= as.length / 2;
     const dias = media(as.map((a) => (a.dataPesoInicial ? diasEntre(a.dataPesoInicial, data) : undefined)));
+    const acerto = acertos && somarAnimais(as.flatMap((a) => acertos.get(chaveAcerto(a.sisbov, data)) ?? []));
     return {
+      ...(acerto && { acerto }),
       id: `${data}-${lote.replace(/[^A-Z0-9]+/g, '-')}`, lote, data, cabecas: as.length, sexo: nomeSexo(comum(as.map((a) => a.sexo))), raca: comum(as.map((a) => a.raca)) ?? '', propriedade: comum(as.map((a) => a.propriedade)),
       pesoKg: media(as.map((a) => saida(a).pesoKg)), frigorifico: comum(as.map((a) => a.cliente)), pesoInicialKg: media(as.map((a) => a.pesoInicialKg)), dataInicial: comum(as.map((a) => a.dataPesoInicial)),
       ...(temEngorda && { pesoEngordaKg: media(eng.map((x) => x.pesoKg)), dataEngorda: comum(eng.map((x) => x.data)), gpdEngorda: gpdMedio(as.map((a) => [engorda(a), saida(a)])) }),

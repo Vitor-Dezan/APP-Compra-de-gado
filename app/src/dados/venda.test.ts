@@ -135,6 +135,19 @@ describe('gravação da venda', () => {
     expect(await gravarEmbarques(db, u, [{ ...e }])).toBe(0);
     expect(await gravarEmbarques(db, u, [{ ...e, cabecas: 120 }])).toBe(1);
     expect(await db.embarques.get(e.id)).toMatchObject({ cabecas: 120, sincronizado: 0 });
+    // o relatório sem valores não apaga o acerto; a venda desfeita no Multbovinos some daqui
+    const acerto = { animais: 120, liquido: 10, bruto: 10, desconto: 0, bonificacao: 0, arrobas: 1, carcacaKg: 15, pesoVivoKg: 30 };
+    const outro = { ...e, id: '2026-12-15-ROO-2', lote: 'ROO-2', data: '2026-12-15' };
+    expect(await gravarEmbarques(db, u, [{ ...e, cabecas: 120, acerto }, outro])).toBe(2);
+    expect(await gravarEmbarques(db, u, [{ ...e, cabecas: 120 }])).toBe(1);
+    expect((await db.embarques.get(e.id))!.acerto).toEqual(acerto);
+    expect((await db.embarques.get(outro.id))!.cabecas).toBe(0);
+  });
+  it('embarque e acerto não ficam gravados no lote', async () => {
+    const db = novo();
+    await salvarVenda(db, u, 'lotes', { ...lote('a', 'ROO-1'), embarcadoEm: '2027-04-07', acerto: 5 });
+    expect(await db.lotes.get('a')).not.toHaveProperty('embarcadoEm');
+    expect(await db.lotes.get('a')).not.toHaveProperty('acerto');
   });
   it('Multbovinos atualiza o lote ativo e devolve o que falta cadastrar', async () => {
     const db = novo();

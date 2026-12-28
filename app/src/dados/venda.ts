@@ -25,7 +25,9 @@ export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usua
   const t = db.table(tabela);
   await db.transaction('rw', t, async () => {
     const antes = (await t.get(reg.id)) as Registros[K] | undefined;
-    const junto = base && antes ? juntar(base, reg, antes) : reg;
+    const junto = { ...(base && antes ? juntar(base, reg, antes) : reg) };
+    // embarque e acerto são só do Multbovinos: não ficam gravados no lote
+    if (tabela === 'lotes') for (const k of ['embarcadoEm', 'embarques', 'acerto'] as const) delete (junto as Partial<Lote>)[k];
     const carimbo = antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id };
     await t.put({ ...junto, ...carimbo, sincronizado: 0 });
   });
@@ -199,18 +201,29 @@ export async function aplicarMultbovinos(db: BancoLocal, u: Usuario, lotes: Lote
   return r;
 }
 
-/** Embarques do Multbovinos: grava só o que é novo ou mudou. */
+/**
+ * Embarques do Multbovinos: grava só o que é novo ou mudou. Relatório sem os
+ * valores não apaga o acerto que já tinha vindo. Venda que sumiu de lá (foi
+ * desfeita) fica com zero cabeças e deixa de aparecer.
+ */
 export async function gravarEmbarques(db: BancoLocal, u: Usuario, embarques: Embarque[]): Promise<number> {
   exigirPerfil(u);
   return db.transaction('rw', db.embarques, async () => {
-    const antes = await db.embarques.bulkGet(embarques.map((e) => e.id));
-    const mudou = embarques.flatMap((e, k) => {
-      const a = antes[k];
-      if (a) { const { sincronizado: _s, criadoEm: _c, criadoPor: _p, alteradoEm: _e, alteradoPor: _q, ...x } = a; if (igual(x, e)) return []; }
+    const gravados = await db.embarques.toArray();
+    const antes = new Map(gravados.map((g) => [g.id, g]));
+    const vieram = new Set(embarques.map((e) => e.id));
+    const desde = new Map<string | undefined, string>();
+    for (const e of embarques) if (e.data < (desde.get(e.propriedade) ?? '9')) desde.set(e.propriedade, e.data);
+    const desfeitos = gravados.filter((g) => g.cabecas && !vieram.has(g.id) && g.data > (desde.get(g.propriedade) ?? '9'))
+      .map((g) => ({ ...g, cabecas: 0, alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 as const }));
+    const mudou = embarques.flatMap((x) => {
+      const a = antes.get(x.id);
+      const e = !x.acerto && a?.acerto ? { ...x, acerto: a.acerto } : x;
+      if (a) { const { sincronizado: _s, criadoEm: _c, criadoPor: _p, alteradoEm: _e, alteradoPor: _q, ...ja } = a; if (igual(ja, e)) return []; }
       return [{ ...e, criadoEm: a?.criadoEm ?? agora(), criadoPor: a?.criadoPor ?? u.id, ...(a && { alteradoEm: agora(), alteradoPor: u.id }), sincronizado: 0 as const }];
     });
-    await db.embarques.bulkPut(mudou);
-    return mudou.length;
+    await db.embarques.bulkPut([...mudou, ...desfeitos]);
+    return mudou.length + desfeitos.length;
   });
 }
 
