@@ -10,12 +10,13 @@ import type { Embarque } from '../../../src/dominio/venda/plataforma';
 import { dataBR, num } from '../../../src/ui/formato';
 import type { DadosVenda } from '../dados';
 import { Erros, Escolha, Titulo } from '../ui';
+import { Frigorificos } from './Frigorificos';
 import { Inicio } from './Inicio';
 import { SituacaoRobo } from './Robo';
 
-function Arquivo(p: { texto: string; aoLer: (f: File, outros: File[]) => Promise<void>; varios?: boolean }) {
+function Arquivo(p: { texto: string; aoLer: (f: File, outros: File[]) => Promise<void>; varios?: boolean; tipos?: string }) {
   const [lendo, setLendo] = useState(false);
-  return <label className="btn arquivo">{lendo ? 'Lendo…' : p.texto}<input type="file" accept=".xlsx" multiple={p.varios} disabled={lendo} onChange={async (e) => { const [f, ...outros] = [...(e.target.files ?? [])]; e.target.value = ''; if (!f) return; setLendo(true); await p.aoLer(f, outros); setLendo(false); }} /></label>;
+  return <label className="btn arquivo">{lendo ? 'Lendo…' : p.texto}<input type="file" accept={p.tipos ?? '.xlsx'} multiple={p.varios} disabled={lendo} onChange={async (e) => { const [f, ...outros] = [...(e.target.files ?? [])]; e.target.value = ''; if (!f) return; setLendo(true); await p.aoLer(f, outros); setLendo(false); }} /></label>;
 }
 
 export default function Importar({ d }: { d: DadosVenda }) {
@@ -80,6 +81,7 @@ export default function Importar({ d }: { d: DadosVenda }) {
           {!!resMb.repetidos.length && <p className="info">Há mais de um lote ativo com o mesmo nome, por isso não atualizei: {resMb.repetidos.join(', ')}.</p>}
           {!!resMb.novos.length && <><p className="info">{resMb.novos.length} {resMb.novos.length === 1 ? 'lote entra' : 'lotes entram'} com o plano da calculadora. <Link to="/lotes">Ver lotes</Link></p></>}</>}
       </section>
+      <Frigorificos d={d} Arquivo={Arquivo} />
       <Inicio d={d} Arquivo={Arquivo} />
     </>
   );

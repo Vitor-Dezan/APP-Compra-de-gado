@@ -196,3 +196,7 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
   .segmentado { display: flex; flex-wrap: wrap; max-width: 100%; }
   .segmentado button { flex: 1 1 auto; }
 }
+.carga-bp > * + * { margin-top: 12px; }
+.carga-bp > h2 + .sub { margin-top: 0; }
+.carga-bp td, .carga-bp th { vertical-align: middle; }
+.carga-bp input[type=checkbox] { width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; display: block; }

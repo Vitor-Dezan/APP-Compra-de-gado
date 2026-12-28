@@ -27,6 +27,7 @@ import { Embarcados, PlanejadoRealizado } from './Embarcados';
 import { EntradaEngorda } from './Engorda';
 import { Encerramento } from './Encerramento';
 import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Titulo } from '../ui';
+import { rotuloFrigorifico } from '../../../src/dominio/venda/frigorificos';
 import { BotaoRobo } from './Robo';
 
 type Linha = { l: Lote; c: ReturnType<typeof contaLote> };
@@ -49,7 +50,7 @@ function SelecaoFrigorifico(p: { preso?: boolean; l: Lote; lista: ParceiroBP[]; 
   return <select disabled={p.preso} className={p.classe} aria-label={p.rotulo} value={antigo ? 'antigo' : l.frigorificoBP ?? ''} onChange={(e) => p.aoEscolher(e.target.value)}>
     <option value="">Definir</option>
     {antigo && <option value="antigo" disabled>{l.frigorificoBP ? `${l.frigorificoBP} – ${l.frigorifico}` : `${l.frigorifico} (sem BP)`}</option>}
-    {p.lista.map((x) => <option key={x.numeroBP} value={x.numeroBP}>{rotuloBP(x.numeroBP, x.nome)}</option>)}
+    {p.lista.map((x) => <option key={x.numeroBP} value={x.numeroBP}>{rotuloFrigorifico(x)}</option>)}
     <option value="+">Cadastrar frigorífico…</option>
   </select>;
 }

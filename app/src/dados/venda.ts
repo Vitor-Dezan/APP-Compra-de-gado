@@ -4,7 +4,8 @@ import { ErroDeRegra } from './compra';
 import { novoId } from './oportunidades';
 import { podeFazer } from './sessao';
 import { igual, juntar } from './sincronizacao';
-import type { Usuario } from '../dominio/compra/tipos';
+import type { ParceiroBP, Usuario } from '../dominio/compra/tipos';
+import type { FrigorificoLido } from '../dominio/venda/frigorificos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
 import { mudancasCongeladas, type Congelados } from '../dominio/congelar';
@@ -217,6 +218,39 @@ export async function trocarFrigorifico(db: BancoLocal, u: Usuario, nomeAntigo: 
   const lotes = await db.lotes.filter((l) => !l.frigorificoBP && l.frigorifico === nomeAntigo && l.id !== menos).toArray();
   for (const l of lotes) await gravar(db, u, 'lotes', { ...l, frigorifico: novo.nome, frigorificoBP: novo.numeroBP }, l);
   return lotes.length;
+}
+
+/**
+ * Carga dos BPs de frigorífico e cliente. Quem já existe ganha o tipo e os dados do SAP, sem perder banco nem
+ * os outros tipos. Se o nome mudou no SAP, os lotes e avisos desse BP acompanham.
+ */
+export async function importarFrigorificos(db: BancoLocal, u: Usuario, lidos: FrigorificoLido[]): Promise<{ novos: number; atualizados: number }> {
+  exigirPerfil(u);
+  return db.transaction('rw', db.parceiros, db.lotes, db.avisosEmbarque, async () => {
+    let novos = 0;
+    for (const f of lidos) {
+      const antes = await db.parceiros.get(f.numeroBP);
+      if (!antes) novos++;
+      const p: ParceiroBP = { ...antes, ...f, tipos: [...new Set([...(antes?.tipos ?? []), 'frigorifico' as const])], origem: 'sap', atualizadoEm: agora() };
+      await db.parceiros.put(p);
+      if (!antes || antes.nome === f.nome) continue;
+      for (const l of await db.lotes.filter((x) => x.frigorificoBP === f.numeroBP).toArray()) await gravar(db, u, 'lotes', { ...l, frigorifico: f.nome }, l);
+      for (const a of await db.avisosEmbarque.filter((x) => x.frigorifico === antes.nome).toArray()) await gravar(db, u, 'avisosEmbarque', { ...a, frigorifico: f.nome }, a);
+    }
+    return { novos, atualizados: lidos.length - novos };
+  });
+}
+
+/** Sai da lista de frigoríficos. O cadastro do BP continua, para quem também é fornecedor. */
+export async function tirarFrigorifico(db: BancoLocal, u: Usuario, numeroBP: string): Promise<void> {
+  exigirPerfil(u);
+  await db.transaction('rw', db.parceiros, db.lotes, async () => {
+    const p = await db.parceiros.get(numeroBP);
+    if (!p) return;
+    const lotes = (await db.lotes.filter((l) => l.frigorificoBP === numeroBP).toArray()).map((l) => l.nome);
+    if (lotes.length) throw new ErroDeRegra([`${p.nome} está em ${lotes.length === 1 ? 'um lote' : `${lotes.length} lotes`}: ${lotes.slice(0, 5).join(', ')}${lotes.length > 5 ? '…' : ''}. Troque antes o frigorífico.`]);
+    await db.parceiros.put({ ...p, tipos: p.tipos.filter((t) => t !== 'frigorifico'), atualizadoEm: agora() });
+  });
 }
 
 /** Lote novo: grava e já liga ao aparte ou à compra de onde nasceu. */

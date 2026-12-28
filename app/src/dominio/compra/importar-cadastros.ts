@@ -37,6 +37,14 @@ function dividir(linha: string, sep: string): string[] {
   return out;
 }
 
+/** CSV em linhas de células, como vem de uma aba do Excel. */
+export function linhasCSV(texto: string): string[][] {
+  const brutas = texto.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
+  // o relatório pode ter um título antes do cabeçalho: vale o separador que mais aparece
+  const sep = separador(brutas.slice(0, 20).join(' '));
+  return brutas.map((l) => dividir(l, sep));
+}
+
 /** Lê a planilha em linhas de objetos indexados pelo nome normalizado da coluna. */
 function lerTabela(texto: string): { linhas: Record<string, string>[]; colunas: string[] } {
   const brutas = texto.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
