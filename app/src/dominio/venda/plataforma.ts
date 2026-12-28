@@ -790,9 +790,20 @@ export function rotaEncerrar(t: Trava, lotes: Lote[]): string {
 }
 
 /** A "Conferência entre as etapas" do processo, feita sozinha. */
+/** a liquidação da trava é avisada a partir de um dia antes do embarque programado */
+export const DIAS_AVISO_LIQUIDAR = 1;
+
 export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string, avisosEmbarque: AvisoEmbarque[] = []): Aviso[] {
   const a: Aviso[] = [];
   const daqui = (dias: number) => somarDias(hoje, dias);
+  const liquidar = (l: Lote, ligadas: Trava[], quando: string) => {
+    for (const t of ligadas) {
+      const q = Math.round(contratosDoLote(t, l.nome));
+      if (!q || venceu(t, hoje)) continue;
+      const n = nomesDeLote(t.lote).length;
+      a.push({ nivel: 'grave', tipo: 'Liquidar trava', rota: `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`, texto: `${l.nome} ${quando} e a trava (${nomeFerramenta(t.ferramenta)}) ainda tem ${q} ${q === 1 ? 'contrato' : 'contratos'} em aberto${n > 1 && !partesDaTrava(t) ? `, dividindo por igual entre ${n} lotes` : ''}.` });
+    }
+  };
   for (const t of travas) {
     if (venceu(t, hoje))
       a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${textoLotes(t) || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${contratosAbertos(t)} contratos.` });
@@ -800,14 +811,18 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
   for (const l of lotes) {
     if (l.embarcadoEm) {
       const c = contaLote(l, travas);
-      for (const t of c.travas) if (l.embarques?.length && (nomesDeLote(t.lote).length === 1 || partesDaTrava(t)) && Math.round(contratosDoLote(t, l.nome)) && !venceu(t, hoje))
-        a.push({ nivel: 'grave', tipo: 'Liquidar trava', rota: `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarcou em ${br(l.embarcadoEm)} e a trava (${nomeFerramenta(t.ferramenta)}) ainda tem ${Math.round(contratosDoLote(t, l.nome))} contratos em aberto.` });
+      if (l.embarques?.length) liquidar(l, c.travas, `embarcou em ${br(l.embarcadoEm)}`);
       if (l.ov && !l.recebido && l.acerto == null && c.dataRecebimento < hoje)
         a.push({ nivel: 'atencao', tipo: 'Recebimento', rota: `/lotes/${l.id}`, texto: `${l.nome}: recebimento previsto para ${br(c.dataRecebimento)} ainda sem acerto.` });
       continue;
     }
     const c = contaLote(l, travas);
     if (c.dataEmbarque < hoje) a.push({ nivel: 'grave', tipo: 'Embarque atrasado', rota: `/lotes/${l.id}`, texto: `${l.nome}: embarque era ${br(c.dataEmbarque)}. Registre o embarque ou ajuste os dias.` });
+    if (c.dataEmbarque <= daqui(DIAS_AVISO_LIQUIDAR)) {
+      const dia = `${br(c.dataEmbarque)} (${diaSemana(c.dataEmbarque)})`;
+      liquidar(l, c.travas.filter((t) => conferirMes(t.mesVencimento, c.dataEmbarque) !== 'rolar'),
+        c.dataEmbarque < hoje ? `tinha embarque programado para ${dia}` : `embarca ${c.dataEmbarque === hoje ? 'hoje' : 'amanhã'}, ${dia},`);
+    }
     for (const t of c.travas) {
       if (contratosAbertos(t) && !venceu(t, hoje) && conferirMes(t.mesVencimento, c.dataEmbarque) === 'rolar')
         a.push({ nivel: 'grave', tipo: 'Rolar trava', rota: `/lotes/${l.id}?rolar=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });

@@ -18,7 +18,7 @@ import { ehCalculado, planoDaCalculadora } from '../../../src/dominio/venda/lote
 import { avisosDoDia, diaMaisPerto, diaSemana, type AvisoEmbarque } from '../../../src/dominio/venda/dia-embarque';
 import { conferirMes, noventena } from '../../../src/dominio/venda/trava';
 import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMultbovinos, type DadosVenda } from '../dados';
-import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
+import { fFazenda, fDia, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { AvisosEmbarque } from './AvisosEmbarque';
 import { Embarcados, PlanejadoRealizado } from './Embarcados';
 import { Encerramento } from './Encerramento';
@@ -75,7 +75,7 @@ const colunas = (frigorificos: ParceiroBP[], avisos: AvisoEmbarque[], hoje: stri
   { id: 'gpd', titulo: 'GPD kg/dia', numero: true, texto: ({ l }) => num(l.multbovinos?.gpd, 3), visivel: false },
 ];
 const FILTROS: Filtro<Linha>[] = [
-  fMes('Mês do embarque', ({ c }) => c.dataEmbarque), fFazenda(({ l }) => l.fazenda), fTipo(({ c }) => c.travas.map((t) => t.ferramenta)),
+  fMes('Mês do embarque', ({ c }) => c.dataEmbarque), fDia('Dia do embarque', ({ c }) => c.dataEmbarque), fFazenda(({ l }) => l.fazenda), fTipo(({ c }) => c.travas.map((t) => t.ferramenta)),
   { id: 'frigorifico', r: 'Frigorífico', de: ({ l }) => [l.frigorifico], sem: 'A definir' }, { id: 'lote', r: 'Lote', de: ({ l }) => [l.nome] },
 ];
 

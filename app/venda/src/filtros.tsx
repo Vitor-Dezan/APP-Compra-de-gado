@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { mesCurto, nomeFazenda } from './dados';
+import { diaSemana } from '../../src/dominio/venda/dia-embarque';
 import { nomeFerramenta, type Ferramenta } from '../../src/dominio/venda/plataforma';
 
 export interface Filtro<T> {
@@ -72,8 +73,8 @@ export function useFiltros<T>(chave: string, linhas: T[], defs: Filtro<T>[]) {
         // o que foi marcado ou tirado continua na lista, para poder voltar atrás
         for (const v of m ? ('so' in m ? m.so : m.fora) : []) if (!conta.has(v)) conta.set(v, 0);
         const nome = (v: string) => (v === SEM ? (d.sem ?? 'Sem informação') : d.nome ? d.nome(v) : v);
-        // mês em ordem de data; o resto em ordem alfabética; "sem informação" no fim
-        const op = [...conta].sort(([a], [b]) => (a === SEM ? 1 : b === SEM ? -1 : d.id === 'mes' ? a.localeCompare(b) : nome(a).localeCompare(nome(b), 'pt-BR', { numeric: true })));
+        // mês e dia em ordem de data; o resto em ordem alfabética; "sem informação" no fim
+        const op = [...conta].sort(([a], [b]) => (a === SEM ? 1 : b === SEM ? -1 : d.id === 'mes' || d.id === 'dia' ? a.localeCompare(b) : nome(a).localeCompare(nome(b), 'pt-BR', { numeric: true })));
         return <Lista key={d.id} r={d.r} op={op} nome={nome} m={m} mudar={(x) => { const n = { ...f }; if (x) n[d.id] = x; else delete n[d.id]; mudar(n); }} />;
       })}
       <button type="button" className="btn-sec" disabled={!ativos} onClick={() => mudar({})}>Limpar{ativos ? ` (${ativos})` : ''}</button>
@@ -85,5 +86,7 @@ export function useFiltros<T>(chave: string, linhas: T[], defs: Filtro<T>[]) {
 }
 
 export const fMes = <T,>(r: string, de: (l: T) => string | undefined): Filtro<T> => ({ id: 'mes', r, de: (l) => [de(l)?.slice(0, 7)], nome: mesCurto });
+/** com o dia da semana no nome, para dar para procurar por "sexta" */
+export const fDia = <T,>(r: string, de: (l: T) => string | undefined): Filtro<T> => ({ id: 'dia', r, de: (l) => [de(l)?.slice(0, 10)], nome: (v) => `${v.split('-').reverse().join('/')} ${diaSemana(v)}` });
 export const fFazenda = <T,>(de: (l: T) => string | undefined): Filtro<T> => ({ id: 'fazenda', r: 'Fazenda', de: (l) => [de(l)], nome: nomeFazenda });
 export const fTipo = <T,>(de: (l: T) => (Ferramenta | undefined)[]): Filtro<T> => ({ id: 'tipo', r: 'Tipo de trava', de, nome: (v) => nomeFerramenta(v as Ferramenta), sem: 'Sem trava definida' });

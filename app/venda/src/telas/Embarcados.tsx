@@ -7,7 +7,7 @@ import { desdeOInicio, INICIO } from '../../../src/dominio/venda/inicio';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { fazendaDoMultbovinos, nomeFazenda, type DadosVenda } from '../dados';
-import { fFazenda, fMes, useFiltros, type Filtro } from '../filtros';
+import { fFazenda, fDia, fMes, useFiltros, type Filtro } from '../filtros';
 import { Duplo, Numeros } from '../ui';
 
 interface Linha { id: string; nome: string; animal: string; fazenda?: string; data: string; cabecas: number; pesoKg?: number; frigorifico?: string; pesoInicialKg?: number; pesoEngordaKg?: number; dias?: number; gpd?: number; gpdEngorda?: number; acerto?: Acerto; l?: Lote; c?: ContaLote }
@@ -36,7 +36,7 @@ const COLUNAS: Coluna<Linha>[] = [
   { id: 'frigorifico', titulo: 'Frigorífico', texto: (x) => x.frigorifico ?? '—', celula: (x) => <Duplo a={x.frigorifico ?? '—'} b={x.l?.frigorifico && x.l.frigorifico !== x.frigorifico && `plano ${x.l.frigorifico}`} /> },
 ];
 const FILTROS: Filtro<Linha>[] = [
-  fMes('Mês do embarque', (x) => x.data), fFazenda((x) => x.fazenda),
+  fMes('Mês do embarque', (x) => x.data), fDia('Dia do embarque', (x) => x.data), fFazenda((x) => x.fazenda),
   { id: 'frigorifico', r: 'Frigorífico', de: (x) => [x.frigorifico], sem: 'Sem informação' }, { id: 'lote', r: 'Lote', de: (x) => [x.nome] },
 ];
 

@@ -81,6 +81,26 @@ describe('embarques', () => {
   });
 });
 
+describe('liquidar trava um dia antes do embarque programado', () => {
+  const t: Trava = { id: 't', data: '2026-10-01', mesVencimento: '2027-01', ferramenta: 'ndf', contraparte: 'X', contratos: 6, valorTravado: 350, liquidacoes: [], lote: 'ROO-1' };
+  const l: Lote = { ...lote(), embarcadoEm: undefined, embarques: undefined, embarqueNegociado: '2027-01-15' };
+  const avisos = (hoje: string, x = t, y = l) => conferencias([], [y], [x], hoje).filter((a) => a.tipo === 'Liquidar trava').map((a) => a.texto);
+  it('aparece na véspera, não antes, e fica até liquidar', () => {
+    expect(avisos('2027-01-13')).toEqual([]);
+    expect(avisos('2027-01-14')).toEqual(['ROO-1 embarca amanhã, 15/01/2027 (sexta), e a trava (NDF) ainda tem 6 contratos em aberto.']);
+    expect(avisos('2027-01-15')[0]).toContain('embarca hoje');
+    expect(avisos('2027-01-16')[0]).toContain('tinha embarque programado para 15/01/2027');
+    expect(avisos('2027-01-14', { ...t, liquidacoes: [{ id: 'q', data: '2027-01-14', contratos: 6, preco: 340, tipo: 'liquidacao' }] })).toEqual([]);
+  });
+  it('trava que vence antes do embarque é de rolar, não de liquidar', () => {
+    expect(avisos('2026-12-31', { ...t, mesVencimento: '2026-12' }, { ...l, embarqueNegociado: '2027-01-01' })).toEqual([]);
+  });
+  it('trava com vários lotes mostra a parte deste', () => {
+    expect(avisos('2027-01-14', { ...t, lote: 'ROO-1 / ROO-2', porLote: { 'ROO-1': 4, 'ROO-2': 2 } })[0]).toContain('tem 4 contratos em aberto.');
+    expect(avisos('2027-01-14', { ...t, lote: 'ROO-1 / ROO-2' })[0]).toContain('tem 3 contratos em aberto, dividindo por igual entre 2 lotes.');
+  });
+});
+
 describe('acerto do frigorífico', () => {
   const cab = ['Lote Finalidade', 'SISBOV', 'Data Peso Inicial', 'Peso Inicial', 'Data Venda', 'Peso Venda'];
   const animais = (ids: string[]) => animaisDoRelatorio([{ nome: 'R', linhas: [cab, ...ids.map((s) => ['ROO-1', s, '01/03/2026', 300, '10/12/2026', 580])] }]);
