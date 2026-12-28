@@ -192,3 +192,7 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .engorda-meses tr > th:first-child { text-align: left; position: sticky; left: 0; background: #fff; color: var(--rotulo); }
 .engorda-meses .total td, .engorda-meses .total th { font-weight: 700; color: var(--texto); border-bottom: 0; }
 .topo-aparte + .programacao { margin-top: 20px; }
+@media (max-width: 640px) {
+  .segmentado { display: flex; flex-wrap: wrap; max-width: 100%; }
+  .segmentado button { flex: 1 1 auto; }
+}
