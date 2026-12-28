@@ -1,32 +1,37 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CampoNumero } from '../../src/ui/CampoNumero';
+import { useCongelado } from '../../src/ui/Congelado';
 import { num } from '../../src/ui/formato';
 import { FERRAMENTAS, type Ferramenta, type MesExposicao } from '../../src/dominio/venda/plataforma';
 import { mesCurto } from './dados';
 
-export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => void; tipo?: string; lista?: string[]; largo?: boolean; dica?: string; travado?: boolean }) {
+export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => void; tipo?: string; lista?: string[]; largo?: boolean; dica?: string; travado?: boolean; c?: string }) {
+  const preso = useCongelado(p.c);
   const id = 'l-' + p.r.replace(/\W+/g, '');
   return (
     <label className={p.largo ? 'largo' : ''}>{p.r}
-      <input type={p.tipo ?? 'text'} value={p.v ?? ''} list={p.lista ? id : undefined} disabled={p.travado} onChange={(e) => p.m(e.target.value || undefined)} />
+      <input type={p.tipo ?? 'text'} value={p.v ?? ''} list={p.lista ? id : undefined} disabled={p.travado || !!preso} title={preso && `Congelado: ${preso.motivo}`} onChange={(e) => p.m(e.target.value || undefined)} />
       {p.lista && <datalist id={id}>{p.lista.map((x) => <option key={x} value={x} />)}</datalist>}
       {p.dica && <small>{p.dica}</small>}
     </label>
   );
 }
-export function Numero(p: { r: string; v?: number; m: (v: number | undefined) => void; casas?: number; inteiro?: boolean; pct?: boolean; dica?: string }) {
-  return <label>{p.r}<CampoNumero rotulo={p.r} valor={p.v} aoMudar={p.m} casas={p.casas} inteiro={p.inteiro} escala={p.pct ? 100 : 1} />{p.dica && <small>{p.dica}</small>}</label>;
+export function Numero(p: { r: string; v?: number; m: (v: number | undefined) => void; casas?: number; inteiro?: boolean; pct?: boolean; dica?: string; c?: string }) {
+  const preso = useCongelado(p.c);
+  return <label title={preso && `Congelado: ${preso.motivo}`}>{p.r}<CampoNumero somenteLeitura={!!preso} rotulo={p.r} valor={p.v} aoMudar={p.m} casas={p.casas} inteiro={p.inteiro} escala={p.pct ? 100 : 1} />{p.dica && <small>{p.dica}</small>}</label>;
 }
-export function Escolha(p: { r: string; v?: string; m: (v: string) => void; op: { id: string; nome: string }[]; vazio?: string }) {
-  return <label>{p.r}<select value={p.v ?? ''} onChange={(e) => p.m(e.target.value)}>{p.vazio != null && <option value="">{p.vazio}</option>}{p.op.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}</select></label>;
+export function Escolha(p: { r: string; v?: string; m: (v: string) => void; op: { id: string; nome: string }[]; vazio?: string; c?: string; travado?: boolean }) {
+  const preso = useCongelado(p.c);
+  return <label title={preso && `Congelado: ${preso.motivo}`}>{p.r}<select disabled={p.travado || !!preso} value={p.v ?? ''} onChange={(e) => p.m(e.target.value)}>{p.vazio != null && <option value="">{p.vazio}</option>}{p.op.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}</select></label>;
 }
 /** Lista de bancos à vista, com a opção de escrever um que ainda não foi usado. No termo pode ficar para depois. */
-export function EscolhaBanco(p: { r: string; v: string; m: (v: string) => void; bancos: string[]; termo?: boolean }) {
+export function EscolhaBanco(p: { r: string; v: string; m: (v: string) => void; bancos: string[]; termo?: boolean; c?: string }) {
+  const preso = useCongelado(p.c);
   const [outro, setOutro] = useState(false);
   const r = p.termo ? `${p.r} ou frigorífico` : p.r;
   if (outro) return <label>{r}<input autoFocus aria-label={r} value={p.v} placeholder="Escreva o nome" onChange={(e) => p.m(e.target.value)} /><button type="button" className="link" onClick={() => { setOutro(false); if (!p.bancos.includes(p.v)) p.m(''); }}>Voltar para a lista</button></label>;
-  return <label>{r}<select value={p.v} onChange={(e) => { if (e.target.value === '+') { p.m(''); setOutro(true); } else p.m(e.target.value); }}>
+  return <label title={preso && `Congelado: ${preso.motivo}`}>{r}<select disabled={!!preso} value={p.v} onChange={(e) => { if (e.target.value === '+') { p.m(''); setOutro(true); } else p.m(e.target.value); }}>
     <option value="">{p.termo ? 'Definir depois' : 'Escolha o banco'}</option>
     {[...new Set([...p.bancos, p.v])].filter(Boolean).map((x) => <option key={x} value={x}>{x}</option>)}
     <option value="+">Outro banco…</option></select>{p.termo && <small>O frigorífico é escolhido em Lotes e embarques.</small>}</label>;

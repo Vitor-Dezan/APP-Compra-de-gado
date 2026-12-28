@@ -2,6 +2,8 @@
  * Repositório das oportunidades (banco local). As telas só falam com estas
  * funções; quando o Supabase entrar, troca-se a implementação aqui.
  */
+import { mudancasCongeladas } from '../dominio/congelar';
+import { congeladosItem, congeladosOportunidade, negociacaoFechada } from '../dominio/compra/congelar';
 import type { BancoLocal } from './banco-local';
 import { juntar } from './sincronizacao';
 import type {
@@ -78,6 +80,7 @@ const CAMPOS_AUDITADOS_ITEM: (keyof ItemOportunidade)[] = [
 ];
 const CAMPOS_AUDITADOS_OP: (keyof Oportunidade)[] = [
   'comissaoTipo', 'comissaoTotal', 'comissaoPorCabeca', 'comissaoPercentual', 'comissaoPorArroba', 'freteTotal', 'outrosCustos', 'compraNegociada', 'status', 'fornecedorBP',
+  'fazendaId', 'corretorBP', 'transportadorBP', 'condicaoPagamento', 'formaPagamento', 'tipoCompra', 'precoB3', 'distanciaKm',
 ];
 
 /** Diferenças auditadas entre duas versões (valores negociados, quantidades, status...). */
@@ -100,11 +103,31 @@ export function diferencas(u: Usuario, antes: Oportunidade, depois: Oportunidade
   return regs;
 }
 
-/** `base` = versão que a tela abriu: preserva o que outra pessoa gravou no meio tempo. */
-export async function salvarOportunidade(db: BancoLocal, u: Usuario, editada: Oportunidade, base?: Oportunidade): Promise<Oportunidade> {
+/**
+ * `base` = versão que a tela abriu: preserva o que outra pessoa gravou no meio
+ * tempo. Campo de etapa concluída é recusado; `correcao` é o Gestor corrigindo
+ * a compra negociada (a negociação finalizada precisa ser reaberta).
+ */
+export async function salvarOportunidade(db: BancoLocal, u: Usuario, editada: Oportunidade, base?: Oportunidade, correcao = false): Promise<Oportunidade> {
+  return gravarOportunidade(db, u, editada, base, (antes, depois) => {
+    if (correcao && u.perfis.includes('gestor') && !negociacaoFechada(antes)) return [];
+    return [
+      ...mudancasCongeladas(congeladosOportunidade(antes), antes, depois),
+      ...(negociacaoFechada(antes) ? [] : antes.itens.flatMap((i) => {
+        const d = depois.itens.find((x) => x.id === i.id);
+        return d ? mudancasCongeladas(congeladosItem(antes, i.id), i, d) : [];
+      })),
+    ];
+  });
+}
+
+/** Gravação do próprio sistema (pesagem e status), sem a conferência dos campos congelados. */
+export async function gravarOportunidade(db: BancoLocal, u: Usuario, editada: Oportunidade, base?: Oportunidade, conferir?: (antes: Oportunidade, depois: Oportunidade) => string[]): Promise<Oportunidade> {
   return db.transaction('rw', db.oportunidades, db.auditoria, async () => {
     const antes = await db.oportunidades.get(editada.id);
     const op = base && antes ? juntar(base, editada, antes) : editada;
+    const erros = antes && conferir ? conferir(antes, op) : [];
+    if (erros.length) throw new Error([...new Set(erros)].join(' '));
     const depois: Oportunidade = { ...op, alteradoEm: new Date().toISOString(), alteradoPor: u.id };
     await db.oportunidades.put({ ...depois, sincronizado: 0 });
     if (antes) {

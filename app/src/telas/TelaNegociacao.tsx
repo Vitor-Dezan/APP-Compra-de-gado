@@ -5,6 +5,8 @@ import { banco } from '../dados/banco-local';
 import { aprovarNegociacao, negociacaoDaOportunidade, reabrirNegociacao, salvarNegociacao } from '../dados/negociacoes';
 import { abrirAnexo, ANEXOS_ACEITOS, anexarArquivo } from '../dados/oportunidades';
 import { podeFazer, useUsuario } from '../dados/sessao';
+import { congeladosNegociacao } from '../dominio/compra/congelar';
+import { AvisoCongelado } from '../ui/Congelado';
 import { conferirNegociacao, parcelasDaNegociacao, resumoNegociacao, situacaoNegociacao } from '../dominio/compra/negociacao';
 import { cabecasDaGTA } from '../dominio/compra/gta';
 import { tipoComissao } from '../dominio/compra/calculos';
@@ -112,7 +114,13 @@ export default function TelaNegociacao() {
 
   async function salvar() {
     if (!carretasOk()) return false;
-    const s = await salvarNegociacao(banco, u, { ...neg!, parcelas }, aberta.current);
+    let s: Negociacao;
+    try {
+      s = await salvarNegociacao(banco, u, { ...neg!, parcelas }, aberta.current);
+    } catch (e) {
+      setErros([{ mensagem: (e as Error).message }]);
+      return false;
+    }
     aberta.current = s;
     setNeg(s);
     setAlterado(false);
@@ -199,6 +207,8 @@ export default function TelaNegociacao() {
         <Card titulo="Valor Total da Arroba" valor={brl(r.valorTotalArroba)} sub="custo total real ÷ total de @" destaque />
       </section>
 
+      <AvisoCongelado campos={congeladosNegociacao(neg, op)} gestor={false} dica={finalizada ? 'Para corrigir, o Gestor reabre a compra em Pedido SAP e fechamento.' : op.numeroPedidoSAP ? 'Para mudar as carretas, apague antes o nº do pedido SAP.' : 'Para corrigir, o Gestor reabre a negociação.'} />
+
       <nav className="abas" role="tablist" aria-label="Abas da negociação">
         {ABAS.map((a) => (
           <button key={a} role="tab" aria-selected={aba === a} className={aba === a ? 'ativa' : ''} onClick={() => setAba(a)}>
@@ -267,7 +277,7 @@ export default function TelaNegociacao() {
             </label>
           </fieldset>
           <div data-campo="carretas"><AbaCarretas
-            op={op} carretas={neg.carretas ?? []} podeEditar={podeEmbarque} descCat={descCat}
+            op={op} carretas={neg.carretas ?? []} podeEditar={podeEmbarque && !op.numeroPedidoSAP} descCat={descCat}
             cabPorCarreta={r.pesoMedioInicialKg ? cabecasPadrao(BASE_PADRAO, r.pesoMedioInicialKg / BASE_PADRAO.geral.kgArroba) : 0}
             aoMudar={(carretas) => mudar({ carretas })}
           /></div>

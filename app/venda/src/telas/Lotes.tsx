@@ -9,6 +9,9 @@ import { criarLote, excluirVenda, salvarVenda, trocarFrigorifico } from '../../.
 import { rotuloBP } from '../../../src/dominio/compra/cadastros-padrao';
 import { diasEntre } from '../../../src/dominio/compra/datas';
 import type { ParceiroBP } from '../../../src/dominio/compra/tipos';
+import type { Congelados } from '../../../src/dominio/congelar';
+import { congeladosLote } from '../../../src/dominio/venda/congelar';
+import { AvisoCongelado, CamposCongelados } from '../../../src/ui/Congelado';
 import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { NovoParceiro } from '../../../src/ui/NovoParceiro';
@@ -37,13 +40,13 @@ function Frigorifico({ l, lista }: { l: Lote; lista: ParceiroBP[] }) {
     const f = lista.find((x) => x.numeroBP === bp);
     try { await salvarVenda(banco, u, 'lotes', { ...l, frigorifico: f?.nome, frigorificoBP: f?.numeroBP }, l); setErro(''); } catch (e) { setErro(errosDe(e).join(' ')); }
   }
-  return <span onClick={(e) => e.stopPropagation()}><SelecaoFrigorifico l={l} lista={lista} classe="na-lista" rotulo={`Frigorífico do lote ${l.nome}`} aoEscolher={(bp) => void gravar(bp)} />{erro && <small className="negativo">{erro}</small>}</span>;
+  return <span onClick={(e) => e.stopPropagation()}><SelecaoFrigorifico preso={!!l.embarcadoEm && !!l.frigorificoBP} l={l} lista={lista} classe="na-lista" rotulo={`Frigorífico do lote ${l.nome}`} aoEscolher={(bp) => void gravar(bp)} />{erro && <small className="negativo">{erro}</small>}</span>;
 }
 /** Só o que está no cadastro. O nome antigo, da planilha, continua aparecendo até ganhar o nº BP. */
-function SelecaoFrigorifico(p: { l: Lote; lista: ParceiroBP[]; aoEscolher: (bp: string) => void; classe?: string; rotulo: string }) {
+function SelecaoFrigorifico(p: { preso?: boolean; l: Lote; lista: ParceiroBP[]; aoEscolher: (bp: string) => void; classe?: string; rotulo: string }) {
   const { l } = p;
   const antigo = l.frigorifico && !p.lista.some((x) => x.numeroBP === l.frigorificoBP);
-  return <select className={p.classe} aria-label={p.rotulo} value={antigo ? 'antigo' : l.frigorificoBP ?? ''} onChange={(e) => p.aoEscolher(e.target.value)}>
+  return <select disabled={p.preso} className={p.classe} aria-label={p.rotulo} value={antigo ? 'antigo' : l.frigorificoBP ?? ''} onChange={(e) => p.aoEscolher(e.target.value)}>
     <option value="">Definir</option>
     {antigo && <option value="antigo" disabled>{l.frigorificoBP ? `${l.frigorificoBP} – ${l.frigorifico}` : `${l.frigorifico} (sem BP)`}</option>}
     {p.lista.map((x) => <option key={x.numeroBP} value={x.numeroBP}>{rotuloBP(x.numeroBP, x.nome)}</option>)}
@@ -144,6 +147,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
   const [rolada, setRolada] = useState('');
+  const [corrigindo, setCorrigindo] = useState(false);
   const [outra, setOutra] = useState<{ data?: string; pesoKg?: number }>();
   const [cadastrando, setCadastrando] = useState(!!novoFrigorifico);
   const encerrar = useRef<HTMLElement>(null);
@@ -168,6 +172,9 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const planejado = origem?.nivel ?? origem?.precoPrevisto;
   const rec = l.recria;
   const calculado = !!inicial && ehCalculado(inicial);
+  // lote que o sistema calculou e ninguém salvou ainda não congela
+  const presos = calculado ? {} : congeladosLote(inicial, d.travas);
+  const campos: Congelados = corrigindo ? {} : presos;
   // entrada na engorda: a digitada (ou da planilha) enquanto ninguém confirmou, senão a projetada pela recria
   const entrada = l.engordaData && l.engordaPesoKg ? { data: l.engordaData, pesoKg: l.engordaPesoKg } : c.engordaProjetada;
   const pesagens = entrada && !l.embarcadoEm && !l.terminacaoConfirmada ? entradasPossiveis(achado?.retrato ?? mb, entrada.data) : [];
@@ -195,15 +202,15 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
     setErros(e);
     if (e.length) return;
     try {
-      if (inicial) await salvarVenda(banco, u, 'lotes', x, editado ? base : inicial);
+      if (inicial) await salvarVenda(banco, u, 'lotes', x, editado ? base : inicial, corrigindo);
       else await criarLote(banco, u, { ...x, nome: x.nome.trim().toUpperCase() });
-      if (inicial) { setEditado(null); setAviso(ok); }
+      if (inicial) { setEditado(null); setCorrigindo(false); setAviso(ok); }
       else ir(`/lotes/${x.id}`, { replace: true });
     } catch (y) { setErros(errosDe(y)); }
   }
 
   return (
-    <>
+    <CamposCongelados.Provider value={campos}>
       <Titulo voltar={['/lotes', 'Lotes e embarques']} titulo={inicial ? `Lote ${l.nome}` : 'Novo lote finalidade'} sub={inicial && `${nomeFazenda(l.fazenda)} · ${l.sexo} ${l.raca}`} acoes={inicial && !l.embarcadoEm && <Link className="btn" to={`/travas/nova?lote=${l.id}`}>Lançar trava</Link>} />
       <section className="painel">
         <ol className="linha-tempo">
@@ -249,35 +256,36 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
       </section>}
       <section className="painel">
         <h2>Planejamento</h2>
+        <AvisoCongelado campos={presos} gestor={u.perfis.includes('gestor')} corrigindo={corrigindo} aoCorrigir={() => { setCorrigindo(true); setAviso(''); }} dica={l.embarcadoEm ? 'A OV, o recebimento, a observação e o que está em branco ainda podem ser preenchidos. Só o Gestor corrige.' : presos.engordaData ? 'O frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.' : 'A entrada na engorda, o frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.'} />
         {calculado && <p className="info">Plano feito pela calculadora com a fazenda, a raça, o sexo e o peso de chegada. O fim da recria sai do último peso do Multbovinos e se ajusta a cada relatório; por isso o GMD da recria é a média desde a entrada. Ao salvar uma mudança, o plano fica como você deixou.</p>}
-        {recalculo && <button type="button" className="btn-sec" onClick={() => m(recalculo)}>Refazer pela calculadora</button>}
+        {recalculo && !campos.engordaGmd && !campos.engordaData && <button type="button" className="btn-sec" onClick={() => m(recalculo)}>Refazer pela calculadora</button>}
         {origem && <p className="info">Compra {[origem.pedido, origem.fornecedor, nomeAparte(origem)].filter(Boolean).join(' · ')}.{premissas && <> A calculadora usou GMD de {premissas.diasRecria > 0 && <>{num(premissas.gmdRecria, 3)} na recria ({premissas.diasRecria} dias) e </>}{num(premissas.gmdEngorda, 3)} na engorda ({premissas.diasEngorda} dias).</>}</p>}
         <div className="grade-campos">
-          <Texto r="Lote finalidade" v={l.nome} m={(v) => m({ nome: v ?? '' })} lista={nomesParaLote(d)} />
+          <Texto c="nome" r="Lote finalidade" v={l.nome} m={(v) => m({ nome: v ?? '' })} lista={nomesParaLote(d)} />
           {!inicial && <Escolha r="Compra ou aparte" v={l.posicaoId} vazio="Sem compra ligada" m={(v) => { const p = d.posicoes.find((x) => x.id === v); m(p ? { ...(p.premissas && { recria: undefined, engordaData: undefined, engordaPesoKg: undefined }), ...loteDaPosicao(p), nome: l.nome || loteDaPosicao(p).nome } : { posicaoId: undefined }); }} op={d.posicoes.filter((p) => p.id === l.posicaoId || contaPosicao(p, []).dataVenda >= d.hoje).map((p) => ({ id: p.id, nome: [p.pedido, p.fornecedor, nomeAparte(p), `${p.cabecas} cab.`].filter(Boolean).join(' · ') }))} />}
-          <Escolha r="Fazenda" v={l.fazenda} m={(v) => m({ fazenda: v })} op={FAZENDAS_VENDA.map((f) => ({ id: f, nome: nomeFazenda(f) }))} />
-          <Escolha r="Sexo" v={l.sexo} m={(v) => m({ sexo: v })} op={[...new Set(['Macho', 'Fêmea', l.sexo])].filter(Boolean).map((x) => ({ id: x, nome: x }))} />
-          <Texto r="Raça" v={l.raca} m={(v) => m({ raca: v ?? '' })} />
-          <Numero r="Cabeças" inteiro v={l.cabecas} m={(v) => m({ cabecas: v ?? 0 })} />
-          <Numero r="Mortes" inteiro v={l.mortes} m={(v) => m({ mortes: v })} />
-          <Numero r="Enfermos" inteiro v={l.enfermos} m={(v) => m({ enfermos: v })} />
-          <Texto r="Certificação no SISBOV" tipo="date" v={l.dataSisbov} m={(v) => m({ dataSisbov: v })} travado={!!mb && !!sisbovDoLote(mb)} dica={mb && sisbovDoLote(mb) ? 'Vem do Multbovinos.' : undefined} />
+          <Escolha c="fazenda" r="Fazenda" v={l.fazenda} m={(v) => m({ fazenda: v })} op={FAZENDAS_VENDA.map((f) => ({ id: f, nome: nomeFazenda(f) }))} />
+          <Escolha c="sexo" r="Sexo" v={l.sexo} m={(v) => m({ sexo: v })} op={[...new Set(['Macho', 'Fêmea', l.sexo])].filter(Boolean).map((x) => ({ id: x, nome: x }))} />
+          <Texto c="raca" r="Raça" v={l.raca} m={(v) => m({ raca: v ?? '' })} />
+          <Numero c="cabecas" r="Cabeças" inteiro v={l.cabecas} m={(v) => m({ cabecas: v ?? 0 })} />
+          <Numero c="mortes" r="Mortes" inteiro v={l.mortes} m={(v) => m({ mortes: v })} />
+          <Numero c="enfermos" r="Enfermos" inteiro v={l.enfermos} m={(v) => m({ enfermos: v })} />
+          <Texto c="dataSisbov" r="Certificação no SISBOV" tipo="date" v={l.dataSisbov} m={(v) => m({ dataSisbov: v })} travado={!!mb && !!sisbovDoLote(mb)} dica={mb && sisbovDoLote(mb) ? 'Vem do Multbovinos.' : undefined} />
         </div>
         {!l.embarcadoEm && (achado && l.multbovinos?.em !== achado.retrato.em ? <div className="planejado">
           <div><b>{achado.nome} está no Multbovinos: {num(achado.retrato.cabecas, 0)} cabeças{achado.retrato.local ? `, ${achado.retrato.local}` : ''}</b><span>{achado.retrato.pesoInicialKg ? `Peso de entrada ${num(achado.retrato.pesoInicialKg, 1)} kg, já com a quebra de viagem. ` : ''}Relatório de {dataBR(achado.retrato.em)}.</span></div>
           <button type="button" className="btn-sec" onClick={() => m(comMultbovinos(l, achado, fazendaDoMultbovinos(achado)))}>Usar estes dados</button>
         </div> : !achado && l.nome && !mb && <p className="sub">{d.lotesMb.length ? `${l.nome} não está no último relatório do Multbovinos. ` : 'A lista de lotes do Multbovinos ainda não foi trazida. '}<Link to="/importar">Trazer do Multbovinos</Link></p>)}
-        <label className="check"><input type="checkbox" checked={!!rec} onChange={(e) => m({ recria: e.target.checked ? { data: d.hoje, pesoKg: 0, gmd: 0, dias: 0 } : undefined })} />O lote passa pela recria</label>
+        <label className="check"><input type="checkbox" checked={!!rec} disabled={!!(campos['recria.data'] ?? campos.engordaData ?? campos.engordaGmd)} onChange={(e) => m({ recria: e.target.checked ? { data: d.hoje, pesoKg: 0, gmd: 0, dias: 0 } : undefined })} />O lote passa pela recria</label>
         {rec && <div className="grade-campos fase">
-          <Texto r="Pasto" v={rec.pasto} m={(v) => m({ recria: { ...rec, pasto: v } })} />
-          <Texto r="Entrada na recria" tipo="date" v={rec.data} m={(v) => m({ recria: { ...rec, data: v ?? '' } })} />
-          <Numero r="Peso de entrada na recria (kg)" v={rec.pesoKg} m={(v) => m({ recria: { ...rec, pesoKg: v ?? 0 } })} dica="Peso na chegada, já com a quebra de viagem (é o do Multbovinos)." />
-          <Numero r="GMD da recria (kg/dia)" v={rec.gmd} m={(v) => m({ recria: { ...rec, gmd: v ?? 0 } })} />
-          <Numero r="Dias de recria" inteiro v={rec.dias} m={(v) => m({ recria: { ...rec, dias: v ?? 0 } })} />
-          <Numero r="Custo da recria (R$/dia)" v={l.custoDiaRecria} m={(v) => m({ custoDiaRecria: v })} />
+          <Texto c="recria.pasto" r="Pasto" v={rec.pasto} m={(v) => m({ recria: { ...rec, pasto: v } })} />
+          <Texto c="recria.data" r="Entrada na recria" tipo="date" v={rec.data} m={(v) => m({ recria: { ...rec, data: v ?? '' } })} />
+          <Numero c="recria.pesoKg" r="Peso de entrada na recria (kg)" v={rec.pesoKg} m={(v) => m({ recria: { ...rec, pesoKg: v ?? 0 } })} dica="Peso na chegada, já com a quebra de viagem (é o do Multbovinos)." />
+          <Numero c="recria.gmd" r="GMD da recria (kg/dia)" v={rec.gmd} m={(v) => m({ recria: { ...rec, gmd: v ?? 0 } })} />
+          <Numero c="recria.dias" r="Dias de recria" inteiro v={rec.dias} m={(v) => m({ recria: { ...rec, dias: v ?? 0 } })} />
+          <Numero c="custoDiaRecria" r="Custo da recria (R$/dia)" v={l.custoDiaRecria} m={(v) => m({ custoDiaRecria: v })} />
         </div>}
         <h3>Engorda</h3>
-        {entrada && !l.embarcadoEm && (confirmada ? <p className="sub"><b>Terminação confirmada</b> desde {dataBR(entrada.data)}, com {num(entrada.pesoKg, 1)} kg. <button type="button" className="link" onClick={() => m({ terminacaoConfirmada: undefined, ...(rec && { engordaData: undefined, engordaPesoKg: undefined }) })}>Desfazer</button></p>
+        {entrada && !l.embarcadoEm && (confirmada ? <p className="sub"><b>Terminação confirmada</b> desde {dataBR(entrada.data)}, com {num(entrada.pesoKg, 1)} kg.{!campos.engordaData && <> <button type="button" className="link" onClick={() => m({ terminacaoConfirmada: undefined, ...(rec && { engordaData: undefined, engordaPesoKg: undefined }) })}>Desfazer</button></>}</p>
           : <div className="entrada-engorda" data-campo="terminacao">
             <b>Qual é a entrada na engorda?</b>
             <span>{!pesagens.length ? 'O Multbovinos ainda não tem pesagem deste lote.' : sugerida ? 'A terceira pesagem é a sugerida.' : pesagens.length > 2 ? 'A terceira pesagem está a mais de 90 dias do planejado: confira antes de usar.' : 'O lote ainda não tem a terceira pesagem, que costuma ser a entrada na engorda.'} Planejado: {dataBR(entrada.data)}, {num(entrada.pesoKg, 1)} kg.</span>
@@ -295,14 +303,14 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
             </div> : <div className="botoes"><button type="button" className="btn-sec" onClick={() => setOutra({ data: l.engordaData, pesoKg: l.engordaPesoKg })}>Outra data</button>{l.engordaData && l.engordaPesoKg && <button type="button" className="btn-sec" onClick={() => confirmar({})}>Manter {dataBR(l.engordaData)}</button>}</div>}
           </div>)}
         <div className="grade-campos">
-          <Texto r="Baia" v={l.baia} m={(v) => m({ baia: v })} />
-          <Texto r={rec ? 'Entrada real na engorda' : 'Entrada na engorda'} tipo="date" v={l.engordaData} m={(v) => m({ engordaData: v })} dica={c.engordaProjetada && `Projetada: ${dataBR(c.engordaProjetada.data)}`} />
-          <Numero r={rec ? 'Peso real de entrada (kg)' : 'Peso de entrada (kg)'} v={l.engordaPesoKg} m={(v) => m({ engordaPesoKg: v })} dica={c.engordaProjetada && `Projetado: ${num(c.engordaProjetada.pesoKg, 1)} kg. Ao preencher o real, o embarque se ajusta sozinho.`} />
-          <Numero r="GMD da engorda (kg/dia)" v={l.engordaGmd} m={(v) => m({ engordaGmd: v ?? 0 })} />
-          <Numero r="Dias de engorda" inteiro v={l.engordaDias} m={(v) => m({ engordaDias: v ?? 0 })} />
-          <Numero r="RC (%)" pct v={l.rc} m={(v) => m({ rc: v ?? 0 })} />
-          <Numero r="Custo da engorda (R$/dia)" v={l.custoDiaEngorda} m={(v) => m({ custoDiaEngorda: v })} />
-          <Numero r="Valor de compra (R$/cab)" v={l.valorCompraCab} m={(v) => m({ valorCompraCab: v })} />
+          <Texto c="baia" r="Baia" v={l.baia} m={(v) => m({ baia: v })} />
+          <Texto c="engordaData" r={rec ? 'Entrada real na engorda' : 'Entrada na engorda'} tipo="date" v={l.engordaData} m={(v) => m({ engordaData: v })} dica={c.engordaProjetada && `Projetada: ${dataBR(c.engordaProjetada.data)}`} />
+          <Numero c="engordaPesoKg" r={rec ? 'Peso real de entrada (kg)' : 'Peso de entrada (kg)'} v={l.engordaPesoKg} m={(v) => m({ engordaPesoKg: v })} dica={c.engordaProjetada && `Projetado: ${num(c.engordaProjetada.pesoKg, 1)} kg. Ao preencher o real, o embarque se ajusta sozinho.`} />
+          <Numero c="engordaGmd" r="GMD da engorda (kg/dia)" v={l.engordaGmd} m={(v) => m({ engordaGmd: v ?? 0 })} />
+          <Numero c="engordaDias" r="Dias de engorda" inteiro v={l.engordaDias} m={(v) => m({ engordaDias: v ?? 0 })} />
+          <Numero c="rc" r="RC (%)" pct v={l.rc} m={(v) => m({ rc: v ?? 0 })} />
+          <Numero c="custoDiaEngorda" r="Custo da engorda (R$/dia)" v={l.custoDiaEngorda} m={(v) => m({ custoDiaEngorda: v })} />
+          <Numero c="valorCompraCab" r="Valor de compra (R$/cab)" v={l.valorCompraCab} m={(v) => m({ valorCompraCab: v })} />
         </div>
         <h3 ref={venda} data-campo="venda">Venda e recebimento</h3>
         <div className="projetado"><Numeros itens={[
@@ -317,14 +325,14 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
           ...(acerto && l.embarcadoEm && !acertoParcial && c.faturamento ? [['Diferença', brl(acerto.liquido - c.faturamento), 'do previsto para o acerto'] as [string, string, string]] : []),
         ]} /></div>
         <div className="grade-campos">
-          <label>Frigorífico do abate<SelecaoFrigorifico l={l} lista={d.frigorificos} rotulo="Frigorífico do abate" aoEscolher={(bp) => { if (bp === '+') { setCadastrando(true); return; } const f = d.frigorificos.find((x) => x.numeroBP === bp); m({ frigorifico: f?.nome, frigorificoBP: f?.numeroBP }); }} />
+          <label>Frigorífico do abate<SelecaoFrigorifico preso={!!campos.frigorificoBP} l={l} lista={d.frigorificos} rotulo="Frigorífico do abate" aoEscolher={(bp) => { if (bp === '+') { setCadastrando(true); return; } const f = d.frigorificos.find((x) => x.numeroBP === bp); m({ frigorifico: f?.nome, frigorificoBP: f?.numeroBP }); }} />
             {l.frigorifico && !l.frigorificoBP && <small>Nome da planilha, sem BP. Escolha um do cadastro.</small>}</label>
-          <Texto r="Data negociada com o frigorífico" tipo="date" v={l.embarqueNegociado} m={(v) => m({ embarqueNegociado: v })} dica={!l.embarqueNegociado ? 'Vazia usa a projetada.' : (diaSemana(l.embarqueNegociado) + '. ') + (dif ? `${num(Math.abs(dif), 0)} ${Math.abs(dif) === 1 ? 'dia' : 'dias'} ${dif < 0 ? 'antes' : 'depois'} da projetada: cerca de ${num(c.pesoSaidaKg + dif * l.engordaGmd, 1)} kg.` : 'Igual à projetada.')} />
-          <Numero r="Preço de venda (R$/@)" v={l.precoVenda ?? c.precoDerivativo} m={(v) => m({ precoVenda: v })} dica={l.precoVenda != null ? (c.precoDerivativo ? `Digitado. O do derivativo é ${brl(c.precoDerivativo)}: apague para voltar a ele.` : 'Digitado.') : c.precoDerivativo ? 'Veio do derivativo.' : 'Virá do derivativo quando houver trava.'} />
-          <Texto r="OV" v={l.ov} m={(v) => m({ ov: v })} />
-          <Texto r="Recebimento previsto" tipo="date" v={l.recebimentoEm} m={(v) => m({ recebimentoEm: v })} />
-          <label className="check"><input type="checkbox" checked={!!l.balcao} onChange={(e) => m({ balcao: e.target.checked || undefined })} />Venda no balcão (preço do dia)</label>
-          <label className="check"><input type="checkbox" checked={!!l.recebido} onChange={(e) => m({ recebido: e.target.checked || undefined })} />Pagamento recebido</label>
+          <Texto c="embarqueNegociado" r="Data negociada com o frigorífico" tipo="date" v={l.embarqueNegociado} m={(v) => m({ embarqueNegociado: v })} dica={!l.embarqueNegociado ? 'Vazia usa a projetada.' : (diaSemana(l.embarqueNegociado) + '. ') + (dif ? `${num(Math.abs(dif), 0)} ${Math.abs(dif) === 1 ? 'dia' : 'dias'} ${dif < 0 ? 'antes' : 'depois'} da projetada: cerca de ${num(c.pesoSaidaKg + dif * l.engordaGmd, 1)} kg.` : 'Igual à projetada.')} />
+          <Numero c="precoVenda" r="Preço de venda (R$/@)" v={l.precoVenda ?? c.precoDerivativo} m={(v) => m({ precoVenda: v })} dica={l.precoVenda != null ? (c.precoDerivativo ? `Digitado. O do derivativo é ${brl(c.precoDerivativo)}: apague para voltar a ele.` : 'Digitado.') : c.precoDerivativo ? 'Veio do derivativo.' : 'Virá do derivativo quando houver trava.'} />
+          <Texto c="ov" r="OV" v={l.ov} m={(v) => m({ ov: v })} />
+          <Texto c="recebimentoEm" r="Recebimento previsto" tipo="date" v={l.recebimentoEm} m={(v) => m({ recebimentoEm: v })} />
+          <label className="check"><input type="checkbox" checked={!!l.balcao} disabled={!!campos.balcao} onChange={(e) => m({ balcao: e.target.checked || undefined })} />Venda no balcão (preço do dia)</label>
+          <label className="check"><input type="checkbox" checked={!!l.recebido} disabled={!!campos.recebido} onChange={(e) => m({ recebido: e.target.checked || undefined })} />Pagamento recebido</label>
           <Texto largo r="Observação" v={l.observacao} m={(v) => m({ observacao: v })} />
         </div>
         {cadastrando && <NovoParceiro tipo="frigorifico" nome={l.frigorificoBP ? undefined : l.frigorifico} aoCancelar={() => setCadastrando(false)} aoCriar={(b) => { setCadastrando(false); m({ frigorifico: b.nome, frigorificoBP: b.numeroBP }); }} />}
@@ -334,10 +342,10 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         {aviso && <p className="ok" role="status">{aviso}</p>}
         <div className="acoes-rodape">
           <button type="button" className="btn" disabled={!editado} onClick={() => void salvar()}>Salvar lote</button>
-          {editado && inicial && <button type="button" className="btn-sec" onClick={() => { setEditado(null); setErros([]); }}>Desfazer</button>}
+          {editado && inicial && <button type="button" className="btn-sec" onClick={() => { setEditado(null); setErros([]); setCorrigindo(false); }}>Desfazer</button>}
           {inicial && !editado && !calculado && <button type="button" className="btn-sec perigo" onClick={() => { if (confirm(`Excluir o lote ${l.nome}?`)) void excluirVenda(banco, u, 'lotes', l.id).then(() => ir('/lotes')); }}>Excluir lote</button>}
         </div>
       </section>
-    </>
+    </CamposCongelados.Provider>
   );
 }

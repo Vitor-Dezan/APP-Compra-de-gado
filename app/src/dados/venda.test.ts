@@ -7,6 +7,7 @@ import type { Usuario } from '../dominio/compra/tipos';
 import { contaLote, contratosAbertos, contratosDoLote, rotaEncerrar, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
+const gestor: Usuario = { ...u, id: 'g', perfis: ['gestor'] };
 let n = 0;
 const novo = () => new BancoLocal('venda-' + n++);
 const trava: Trava = { id: 't', data: '2026-12-08', mesVencimento: '2027-06', ferramenta: 'ndf', contraparte: 'X', contratos: 9, valorTravado: 402, lote: 'ROO-1', posicaoId: 'p', liquidacoes: [] };
@@ -24,7 +25,9 @@ describe('gravação da venda', () => {
     expect(await db.posicoes.count()).toBe(1);
     await salvarVenda(db, u, 'travas', { ...trava, posicaoId: 'op-z-Macho-NE-3' });
     await expect(escolherApartes(db, u, compra, 2)).rejects.toThrow('trava');
-    await escolherApartes(db, u, compra, 4);
+    await expect(escolherApartes(db, u, compra, 4)).rejects.toThrow('Gestor');
+    await expect(escolherApartes(db, gestor, compra, 2, true)).rejects.toThrow('outro aparte');
+    await escolherApartes(db, gestor, compra, 4, true);
   });
   it('trava dividida: rola só um lote, mantém a bonificação e dá para desfazer', async () => {
     const db = novo();

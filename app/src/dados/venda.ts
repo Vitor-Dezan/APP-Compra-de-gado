@@ -7,7 +7,9 @@ import { igual, juntar } from './sincronizacao';
 import type { Usuario } from '../dominio/compra/tipos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
-import { contratosAbertos, contratosDoLote, partesDaTrava, repartir, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, travasSemLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { mudancasCongeladas, type Congelados } from '../dominio/congelar';
+import { congeladosLote, congeladosPosicao, congeladosTrava, soMultbovinos, temTrava } from '../dominio/venda/congelar';
+import { comEmbarques, contratosAbertos, contratosDoLote, partesDaTrava, repartir, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, travasSemLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
 import type { AvisoEmbarque } from '../dominio/venda/dia-embarque';
 import { vencimentoTrava } from '../dominio/venda/trava';
 
@@ -19,9 +21,32 @@ function exigirPerfil(u: Usuario) {
   if (!podeFazer(u, 'financeiro')) throw new ErroDeRegra(['A plataforma de venda é só para Gestor e Financeiro.']);
 }
 
-/** `base` = versão que a tela abriu: preserva o que a outra pessoa gravou no meio tempo. */
-export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela: K, reg: Registros[K], base?: Registros[K]): Promise<void> {
+/** Campos já congelados do registro, como está gravado agora. */
+async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: string }): Promise<{ campos: Congelados; livre?: (depois: Lote) => boolean }> {
+  if (tabela === 'travas') return { campos: congeladosTrava(await db.travas.get(reg.id)) };
+  if (tabela === 'posicoes') {
+    const antes = (await db.posicoes.get(reg.id)) ?? { id: reg.id, origem: (reg as PosicaoGravada).origem };
+    return { campos: congeladosPosicao(antes, await db.travas.toArray(), await db.lotes.toArray()) };
+  }
+  if (tabela !== 'lotes') return { campos: {} };
+  const gravado = await db.lotes.get(reg.id);
+  const antes = gravado && comEmbarques([gravado], await db.embarques.toArray(), await db.lotesMultbovinos.toArray())[0];
+  return { campos: congeladosLote(antes, await db.travas.toArray()), livre: antes && ((depois) => soMultbovinos({ ...gravado!, embarcadoEm: antes.embarcadoEm }, depois)) };
+}
+
+/**
+ * `base` = versão que a tela abriu: preserva o que a outra pessoa gravou no
+ * meio tempo. Campo de etapa concluída é recusado, a não ser na `correcao` do Gestor.
+ */
+export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela: K, reg: Registros[K], base?: Registros[K], correcao = false): Promise<void> {
   exigirPerfil(u);
+  if (correcao && u.perfis.includes('gestor')) return gravar(db, u, tabela, reg, base);
+  const { campos, livre } = await congeladosDe(db, tabela, reg);
+  return gravar(db, u, tabela, reg, base, (antes, depois) => (livre?.(depois as Lote) ? [] : mudancasCongeladas(campos, antes, depois)));
+}
+
+/** Gravação do próprio sistema (ligar trava ao lote, trocar o nome antigo), sem a conferência dos campos congelados. */
+async function gravar<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela: K, reg: Registros[K], base?: Registros[K], conferir?: (antes: unknown, depois: unknown) => string[]): Promise<void> {
   const t = db.table(tabela);
   await db.transaction('rw', t, async () => {
     const antes = (await t.get(reg.id)) as Registros[K] | undefined;
@@ -30,6 +55,9 @@ export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usua
     if (tabela === 'posicoes' && !antes && p.origem !== 'compra' && !(p.separadaDe && (await db.posicoes.get(p.separadaDe))))
       throw new ErroDeRegra(['Compra de gado entra só pelo aplicativo de compra.']);
     const junto = { ...(base && antes ? juntar(base, reg, antes) : reg) };
+    // compra do app sem nada gravado também congela: o que chega aqui já é mudança
+    const erros = conferir && (antes || tabela === 'posicoes') ? conferir(antes ?? {}, junto) : [];
+    if (erros.length) throw new ErroDeRegra(erros);
     // embarque e acerto são só do Multbovinos: não ficam gravados no lote
     if (tabela === 'lotes') for (const k of ['embarcadoEm', 'embarques', 'acerto'] as const) delete (junto as Partial<Lote>)[k];
     const carimbo = antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id };
@@ -39,27 +67,51 @@ export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usua
 
 export async function excluirVenda(db: BancoLocal, u: Usuario, tabela: TabelaVenda, id: string): Promise<void> {
   exigirPerfil(u);
+  const erro = await impedeExcluir(db, u, tabela, id);
+  if (erro) throw new ErroDeRegra([erro]);
   await db.transaction('rw', db.table(tabela), db.exclusoes, async () => {
     await db.table(tabela).delete(id);
     await db.exclusoes.put({ chave: `${tabela}|${id}`, colecao: tabela, id });
   });
 }
 
+/** Excluir no meio do processo perderia a informação: desfaz antes a etapa seguinte. */
+async function impedeExcluir(db: BancoLocal, u: Usuario, tabela: TabelaVenda, id: string): Promise<string | undefined> {
+  const gestor = u.perfis.includes('gestor');
+  if (tabela === 'posicoes' && (await db.travas.filter((t) => t.posicaoId === id).count())) return 'Exclua antes as travas desta compra.';
+  if (tabela === 'travas') {
+    const t = await db.travas.get(id);
+    if (t?.liquidacoes.length) return 'Esta trava já tem contrato liquidado ou rolado. Desfaça antes esse lançamento.';
+    if (t && !gestor && (t.lote || t.rolagemDe)) return 'Esta trava já está no lote. Só o Gestor exclui.';
+  }
+  if (tabela === 'lotes' && !gestor) {
+    const l = await db.lotes.get(id);
+    if (l && temTrava(l, await db.travas.toArray())) return 'Este lote já tem trava. Só o Gestor exclui.';
+  }
+  return undefined;
+}
+
 /**
  * Em quantos apartes vender uma compra que veio do app. Não deixa sumir linha
  * que já tem trava.
  */
-export async function escolherApartes(db: BancoLocal, u: Usuario, compra: CompraDoApp, n: number): Promise<void> {
+export async function escolherApartes(db: BancoLocal, u: Usuario, compra: CompraDoApp, n: number, correcao = false): Promise<void> {
   exigirPerfil(u);
   if (!Number.isInteger(n) || n < 1 || n > 20) throw new ErroDeRegra(['Informe de 1 a 20 apartes.']);
   const id = idEscolhaAparte(compra.op.id);
-  await db.transaction('rw', db.posicoes, db.travas, async () => {
+  await db.transaction('rw', db.posicoes, db.travas, db.lotes, async () => {
     const gravadas = await db.posicoes.toArray();
     const linhas = (lista: PosicaoGravada[]) => juntarPosicoes([compra], lista.filter((g) => g.origem === 'compra')).map((p) => p.id);
     const antes = gravadas.find((g) => g.id === id);
     const registro: PosicaoGravada = { ...antes, id, origem: 'compra', oportunidadeId: compra.op.id, apartesEscolhidos: n };
+    const atuais = linhas(gravadas);
+    if (!(correcao && u.perfis.includes('gestor'))) {
+      const presa = (x: { posicaoId?: string }) => !!x.posicaoId && atuais.includes(x.posicaoId);
+      if (await db.travas.filter(presa).count()) throw new ErroDeRegra(['Um aparte desta compra já tem trava. Só o Gestor muda a quantidade de apartes.']);
+      if (await db.lotes.filter(presa).count()) throw new ErroDeRegra(['Um aparte desta compra já virou lote. Só o Gestor muda a quantidade de apartes.']);
+    }
     const depois = new Set(linhas([...gravadas.filter((g) => g.id !== id), registro]));
-    const somem = linhas(gravadas).filter((x) => !depois.has(x));
+    const somem = atuais.filter((x) => !depois.has(x));
     if (await db.travas.filter((t) => !!t.posicaoId && somem.includes(t.posicaoId)).count()) throw new ErroDeRegra(['Já existe trava em um aparte que sairia da lista. Ligue essa trava a outro aparte antes de diminuir.']);
     await db.posicoes.put({ ...registro, ...(antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id }), sincronizado: 0 });
   });
@@ -157,13 +209,13 @@ export async function importarPlanilha(db: BancoLocal, u: Usuario, imp: Pick<Imp
 export async function ligarTravasAoLote(db: BancoLocal, u: Usuario, posicaoId: string, antes: string | undefined, lote: string | undefined): Promise<void> {
   if (!lote || lote === antes) return;
   for (const t of await db.travas.filter((x) => x.posicaoId === posicaoId && (!x.lote || x.lote === antes)).toArray())
-    await salvarVenda(db, u, 'travas', { ...t, lote });
+    await gravar(db, u, 'travas', { ...t, lote });
 }
 
 /** Lotes da planilha com o nome antigo do frigorífico passam para o do cadastro, com nº BP. */
 export async function trocarFrigorifico(db: BancoLocal, u: Usuario, nomeAntigo: string, novo: { numeroBP: string; nome: string }, menos?: string): Promise<number> {
   const lotes = await db.lotes.filter((l) => !l.frigorificoBP && l.frigorifico === nomeAntigo && l.id !== menos).toArray();
-  for (const l of lotes) await salvarVenda(db, u, 'lotes', { ...l, frigorifico: novo.nome, frigorificoBP: novo.numeroBP }, l);
+  for (const l of lotes) await gravar(db, u, 'lotes', { ...l, frigorifico: novo.nome, frigorificoBP: novo.numeroBP }, l);
   return lotes.length;
 }
 
@@ -171,15 +223,15 @@ export async function trocarFrigorifico(db: BancoLocal, u: Usuario, nomeAntigo: 
 export async function criarLote(db: BancoLocal, u: Usuario, lote: Lote): Promise<void> {
   await db.transaction('rw', db.lotes, db.posicoes, db.travas, async () => {
     const soltas = travasSemLote(lote.posicaoId, await db.travas.toArray(), await db.lotes.toArray());
-    await salvarVenda(db, u, 'lotes', lote);
+    await gravar(db, u, 'lotes', lote);
     if (!lote.posicaoId) return;
     // o valor travado acompanha o lote, mesmo que ele nasça com outro nome
-    for (const t of soltas) await salvarVenda(db, u, 'travas', { ...t, lote: normalizarLote(lote.nome) });
+    for (const t of soltas) await gravar(db, u, 'travas', { ...t, lote: normalizarLote(lote.nome) });
     const g = await db.posicoes.get(lote.posicaoId);
     const nomes = (g?.lote ?? '').split(/[/;,]/).map((x) => x.trim()).filter(Boolean);
     if (nomes.some((x) => normalizarLote(x) === normalizarLote(lote.nome))) return;
     // compra do app sem nada gravado ainda: nasce só o registro do lote
-    await salvarVenda(db, u, 'posicoes', { ...(g ?? { id: lote.posicaoId, origem: 'compra' as const }), lote: [...nomes, lote.nome].join(' / ') });
+    await gravar(db, u, 'posicoes', { ...(g ?? { id: lote.posicaoId, origem: 'compra' as const }), lote: [...nomes, lote.nome].join(' / ') });
     await ligarTravasAoLote(db, u, lote.posicaoId, g?.lote, [...nomes, lote.nome].join(' / '));
   });
 }

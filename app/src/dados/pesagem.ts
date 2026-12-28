@@ -3,8 +3,9 @@
  * Cada animal é gravado na hora em que é pesado; data, hora e usuário são do
  * sistema. Correções e exclusões vão para o log de auditoria.
  */
+import { pesagemCongelada } from '../dominio/compra/congelar';
 import type { BancoLocal } from './banco-local';
-import { novoId, salvarOportunidade } from './oportunidades';
+import { novoId, gravarOportunidade } from './oportunidades';
 import { animaisAtivos } from '../dominio/compra/calculos';
 import { ajustarCategorias, categoriasExcedidas, linhasPelaPesagem, quantidadePorCategoria } from '../dominio/compra/pesagem';
 import { validarLinhasContraPesagem } from '../dominio/compra/validacoes';
@@ -79,15 +80,23 @@ async function sincronizarLinhas(db: BancoLocal, u: Usuario, opId: string) {
   // guarda a quantidade criada na oportunidade antes de as linhas seguirem o mapa
   const previstoPorCategoria = op.previstoPorCategoria ?? quantidadePorCategoria(op.itens);
   if (op.previstoPorCategoria && status === op.status && JSON.stringify(itens) === JSON.stringify(op.itens)) return;
-  await salvarOportunidade(db, u, { ...op, itens, status, previstoPorCategoria });
+  await gravarOportunidade(db, u, { ...op, itens, status, previstoPorCategoria });
 }
 
-export type NovoAnimal =Pick<AnimalPesado, 'idUsual' | 'categoriaGTA' | 'pesoVivoKg' | 'carga'> &
+/** Compra negociada com a pesagem concluída: os pesos só mudam pelo Gestor. */
+async function exigirPesagemAberta(db: BancoLocal, u: Usuario, opId: string) {
+  const op = await db.oportunidades.get(opId);
+  if (op && !u.perfis.includes('gestor') && pesagemCongelada(op, await mapaDaOportunidade(db, opId)))
+    throw new Error('A compra já foi negociada com esta pesagem. Só o Gestor corrige os pesos.');
+}
+
+export type NovoAnimal = Pick<AnimalPesado, 'idUsual' | 'categoriaGTA' | 'pesoVivoKg' | 'carga'> &
   Partial<Pick<AnimalPesado, 'sexo' | 'observacao' | 'origemPeso'>>;
 
 /** Grava um animal (ou vários, na importação) numa transação só. */
 export async function registrarAnimais(db: BancoLocal, u: Usuario, opId: string, novos: NovoAnimal[]): Promise<AnimalPesado[]> {
   return db.transaction('rw', [db.mapas, db.animais, db.oportunidades, db.auditoria], async () => {
+    await exigirPesagemAberta(db, u, opId);
     const mapa = await garantirMapa(db, u, opId);
     // horário estritamente crescente: a ordem de pesagem (e o próximo ID sugerido)
     // não pode depender de dois animais caírem no mesmo milissegundo
@@ -117,6 +126,7 @@ export async function corrigirAnimal(db: BancoLocal, u: Usuario, id: string, p: 
   return db.transaction('rw', [db.mapas, db.animais, db.oportunidades, db.auditoria], async () => {
     const a = await db.animais.get(id);
     if (!a) return;
+    await exigirPesagemAberta(db, u, await opDoMapa(db, a.mapaId));
     const novo = { ...a, ...p, idUsual: (p.idUsual ?? a.idUsual).trim(), sincronizado: 0 as const };
     const regs = CAMPOS_ANIMAL.filter((c) => a[c] !== novo[c]).map((c) => auditoria(u, 'animal', id, 'alterar', c, a[c], novo[c]));
     if (!regs.length) return;
@@ -131,6 +141,7 @@ export async function excluirAnimal(db: BancoLocal, u: Usuario, id: string) {
   return db.transaction('rw', [db.mapas, db.animais, db.oportunidades, db.auditoria], async () => {
     const a = await db.animais.get(id);
     if (!a || a.excluido) return;
+    await exigirPesagemAberta(db, u, await opDoMapa(db, a.mapaId));
     await db.animais.put({ ...a, excluido: true, sincronizado: 0 });
     await db.auditoria.add(auditoria(u, 'animal', id, 'excluir', undefined, { idUsual: a.idUsual, pesoVivoKg: a.pesoVivoKg }, undefined));
     await sincronizarLinhas(db, u, await opDoMapa(db, a.mapaId));

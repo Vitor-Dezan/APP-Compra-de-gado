@@ -13,6 +13,9 @@ import {
 import { abrirNegociacao, negociacaoDaOportunidade } from '../dados/negociacoes';
 import { itensAjustados, podePesar } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
+import type { Congelados } from '../dominio/congelar';
+import { congeladosItem, congeladosOportunidade, negociacaoFechada } from '../dominio/compra/congelar';
+import { AvisoCongelado } from '../ui/Congelado';
 import { validarLinhasContraPesagem, type ErroValidacao } from '../dominio/compra/validacoes';
 import { previstoXPesado } from '../dominio/compra/pesagem';
 import { acharFornecedor, oportunidadeDaCotacao, previstoXRealizado } from '../dominio/compra/cotacao';
@@ -75,6 +78,7 @@ export default function TelaOportunidade() {
   const aberta = useRef<Oportunidade | undefined>(undefined);
   const [erros, setErros] = useState<ErroValidacao[]>([]);
   const [aviso, setAviso] = useState('');
+  const [corrigindo, setCorrigindo] = useState(false);
   useCampoRecebido();
 
   // aviso trazido de outra tela (ex.: "Pesagem concluída" ao voltar do mapa)
@@ -87,6 +91,7 @@ export default function TelaOportunidade() {
     setErros([]);
     setAviso(avisoRecebido);
     setCadastrando(null);
+    setCorrigindo(false);
     tratada.current = '';
   }, [id, nova, avisoRecebido]);
 
@@ -118,7 +123,11 @@ export default function TelaOportunidade() {
 
   const v = useMemo(() => (op ? visaoOportunidade(op, animais) : null), [op, animais]);
   const pesados = animais.filter((a) => !a.excluido).length;
-  const podeEditar = podeFazer(u, 'originador') && op?.status !== 'compra_finalizada';
+  const podeAnexar = podeFazer(u, 'originador') && op?.status !== 'compra_finalizada';
+  const podeEditar = podeAnexar && !(salva && negociacaoFechada(salva));
+  // o que já estava gravado quando a etapa fechou; o que ficou em branco ainda se completa
+  const presos = congeladosOportunidade(salva ?? undefined);
+  const campos: Congelados = corrigindo ? {} : presos;
   const ehGestor = u.perfis.includes('gestor');
 
   if (!nova && salva === undefined && !op) return <section className="painel"><p>Carregando…</p></section>;
@@ -155,11 +164,17 @@ export default function TelaOportunidade() {
       setAlterado(false);
       nav('/oportunidades/' + criada.id, { replace: true });
     } else {
-      const s = await salvarOportunidade(banco, u, alvo, aberta.current);
-      aberta.current = s;
-      setOp(s);
-      setAlterado(false);
-      setAviso('Salvo.');
+      try {
+        // só o Gestor chega aqui mudando "Compra Negociada" depois do Sim
+        const s = await salvarOportunidade(banco, u, alvo, aberta.current, corrigindo || prox?.compraNegociada !== undefined);
+        aberta.current = s;
+        setOp(s);
+        setAlterado(false);
+        setCorrigindo(false);
+        setAviso('Salvo.');
+      } catch (e) {
+        setErros([{ mensagem: (e as Error).message }]);
+      }
     }
   }
 
@@ -261,7 +276,7 @@ export default function TelaOportunidade() {
                 Negociação{negociacao.aprovadaEm ? ' (finalizada)' : ''} ›
               </Link>
             )}
-            {podeEditar && (
+            {podeAnexar && (
               <button className="btn" onClick={() => salvar()} disabled={!alterado && !nova}>
                 {nova ? 'Criar oportunidade' : 'Salvar'}
               </button>
@@ -270,9 +285,9 @@ export default function TelaOportunidade() {
         </div>
         <ListaErros erros={erros} />
         {aviso && <p className="ok" role="status">{aviso}</p>}
-        {op.compraNegociada === true && (
-          <p className="info">{negociacao?.aprovadaEm ? 'Negociação finalizada: os itens ficam travados.' : 'Compra negociada: fornecedor e fazenda ficam travados. As eras e quantidades ainda podem mudar até finalizar a negociação.'}</p>
-        )}
+        <AvisoCongelado campos={presos} gestor={ehGestor} corrigindo={corrigindo} aoCorrigir={podeEditar ? () => { setCorrigindo(true); setAviso(''); } : undefined}
+          dica={podeEditar ? 'As eras e as quantidades seguem a pesagem até finalizar a negociação, e o que está em branco ainda pode ser preenchido. Só o Gestor corrige.'
+            : op.status === 'compra_finalizada' ? 'Para corrigir, o Gestor reabre a compra em Pedido SAP e fechamento.' : 'Para corrigir, o Gestor reabre a negociação.'} />
 
         {nova && op.cotacaoId && cotacao && (
           <p className="info">Base de cálculo: {cotacao.fornecedorNome ?? 'sem fornecedor'}, {dataBR(cotacao.criadoEm)}, máximo de {brl(cotacao.valorMaximo)}/@.</p>
@@ -295,42 +310,42 @@ export default function TelaOportunidade() {
           </label>
           <label>
             Corretor
-            <select value={op.corretorBP ?? ''} onChange={(e) => mudar({ corretorBP: e.target.value || undefined })}>
+            <select value={op.corretorBP ?? ''} disabled={!!campos.corretorBP} onChange={(e) => mudar({ corretorBP: e.target.value || undefined })}>
               <option value="">Sem corretor</option>
               {cad.corretores.map((p) => <option key={p.numeroBP} value={p.numeroBP}>{p.numeroBP} – {p.nome}</option>)}
             </select>
           </label>
           <label data-campo="transportadorBP">
             Transportador
-            <select value={op.transportadorBP ?? ''} onChange={(e) => mudar({ transportadorBP: e.target.value || undefined })}>
+            <select value={op.transportadorBP ?? ''} disabled={!!campos.transportadorBP} onChange={(e) => mudar({ transportadorBP: e.target.value || undefined })}>
               <option value="">—</option>
               {cad.transportadores.map((p) => <option key={p.numeroBP} value={p.numeroBP}>{p.numeroBP} – {p.nome}</option>)}
             </select>
           </label>
           <label>
             Responsável técnico
-            <select value={op.responsavelTecnicoId} onChange={(e) => mudar({ responsavelTecnicoId: e.target.value })}>
+            <select value={op.responsavelTecnicoId} disabled={!!campos.responsavelTecnicoId} onChange={(e) => mudar({ responsavelTecnicoId: e.target.value })}>
               <option value="">—</option>
               {cad.responsaveis.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
             </select>
           </label>
           <label data-campo="condicaoPagamento">
             Condição de pagamento
-            <select value={op.condicaoPagamento ?? ''} onChange={(e) => mudar({ condicaoPagamento: e.target.value || undefined })}>
+            <select value={op.condicaoPagamento ?? ''} disabled={!!campos.condicaoPagamento} onChange={(e) => mudar({ condicaoPagamento: e.target.value || undefined })}>
               <option value="">—</option>
               {cad.condicoes.map((c) => <option key={c.codigo} value={c.codigo}>{c.descricao}</option>)}
             </select>
           </label>
           <label data-campo="formaPagamento">
             Forma de pagamento
-            <select value={op.formaPagamento ?? ''} onChange={(e) => mudar({ formaPagamento: e.target.value || undefined })}>
+            <select value={op.formaPagamento ?? ''} disabled={!!campos.formaPagamento} onChange={(e) => mudar({ formaPagamento: e.target.value || undefined })}>
               <option value="">—</option>
               {cad.formas.map((f) => <option key={f.codigo} value={f.codigo}>{f.descricao}</option>)}
             </select>
           </label>
           <label>
             Tipo da compra
-            <select value={op.tipoCompra} onChange={(e) => mudar({ tipoCompra: e.target.value as Oportunidade['tipoCompra'] })}>
+            <select value={op.tipoCompra} disabled={travado} onChange={(e) => mudar({ tipoCompra: e.target.value as Oportunidade['tipoCompra'] })}>
               <option value="normal">Compra</option>
               <option value="boitel">Boitel</option>
             </select>
@@ -345,7 +360,7 @@ export default function TelaOportunidade() {
           <div className="campo-comissao" data-campo="comissao">
             <label>
               Comissão
-              <select value={tipoCom} onChange={(e) => {
+              <select value={tipoCom} disabled={!!campos.comissaoTipo} onChange={(e) => {
                 const t = e.target.value as TipoComissao;
                 // sem limpar o R$/@, o total vazio voltaria a valer como 'por @'
                 mudar({ comissaoTipo: t, ...(t === 'total' && { comissaoPorArroba: undefined }) });
@@ -359,13 +374,13 @@ export default function TelaOportunidade() {
             <label>
               {{ total: 'R$ total', cabeca: 'R$ por cabeça', arroba: 'R$ por @', percentual: '% do valor' }[tipoCom]}
               {tipoCom === 'cabeca' ? (
-                <CampoNumero rotulo="Comissão por cabeça" valor={op.comissaoPorCabeca} aoMudar={(n) => mudar({ comissaoPorCabeca: n })} placeholder="0,00" />
+                <CampoNumero somenteLeitura={!!campos.comissaoTipo} rotulo="Comissão por cabeça" valor={op.comissaoPorCabeca} aoMudar={(n) => mudar({ comissaoPorCabeca: n })} placeholder="0,00" />
               ) : tipoCom === 'arroba' ? (
-                <CampoNumero rotulo="Comissão por @" valor={op.comissaoPorArroba} aoMudar={(n) => mudar({ comissaoTipo: 'arroba', comissaoPorArroba: n })} placeholder="0,00" />
+                <CampoNumero somenteLeitura={!!campos.comissaoTipo} rotulo="Comissão por @" valor={op.comissaoPorArroba} aoMudar={(n) => mudar({ comissaoTipo: 'arroba', comissaoPorArroba: n })} placeholder="0,00" />
               ) : tipoCom === 'percentual' ? (
-                <CampoNumero rotulo="Comissão em %" valor={op.comissaoPercentual} escala={100} aoMudar={(n) => mudar({ comissaoPercentual: n })} placeholder="0,00" />
+                <CampoNumero somenteLeitura={!!campos.comissaoTipo} rotulo="Comissão em %" valor={op.comissaoPercentual} escala={100} aoMudar={(n) => mudar({ comissaoPercentual: n })} placeholder="0,00" />
               ) : (
-                <CampoNumero rotulo="Comissão total" valor={op.comissaoTotal} aoMudar={(n) => mudar({ comissaoTotal: n })} placeholder="0,00" />
+                <CampoNumero somenteLeitura={!!campos.comissaoTipo} rotulo="Comissão total" valor={op.comissaoTotal} aoMudar={(n) => mudar({ comissaoTotal: n })} placeholder="0,00" />
               )}
             </label>
             {tipoCom !== 'total' && (
@@ -374,19 +389,19 @@ export default function TelaOportunidade() {
           </div>
           <label data-campo="freteTotal">
             Frete total (R$)
-            <CampoNumero valor={op.freteTotal} aoMudar={(n) => mudar({ freteTotal: n })} placeholder="0,00" />
+            <CampoNumero somenteLeitura={!!campos.freteTotal} valor={op.freteTotal} aoMudar={(n) => mudar({ freteTotal: n })} placeholder="0,00" />
           </label>
           <label>
             Outros custos (R$)
-            <CampoNumero valor={op.outrosCustos} aoMudar={(n) => mudar({ outrosCustos: n })} placeholder="0,00" />
+            <CampoNumero somenteLeitura={!!campos.outrosCustos} valor={op.outrosCustos} aoMudar={(n) => mudar({ outrosCustos: n })} placeholder="0,00" />
           </label>
           <label data-campo="precoB3">
             Preço da @ na B3 (R$)
-            <CampoNumero valor={op.precoB3} aoMudar={(n) => mudar({ precoB3: n })} placeholder="Vencimento do mês de abate" />
+            <CampoNumero somenteLeitura={!!campos.precoB3} valor={op.precoB3} aoMudar={(n) => mudar({ precoB3: n })} placeholder="Vencimento do mês de abate" />
           </label>
           <label>
             Distância origem → fazenda (km)
-            <CampoNumero valor={op.distanciaKm} aoMudar={(n) => mudar({ distanciaKm: n })} casas={0} placeholder="0" />
+            <CampoNumero somenteLeitura={!!campos.distanciaKm} valor={op.distanciaKm} aoMudar={(n) => mudar({ distanciaKm: n })} casas={0} placeholder="0" />
           </label>
         </fieldset>
       </section>
@@ -446,6 +461,7 @@ export default function TelaOportunidade() {
               {op.itens.map((it, k) => {
                 const l = v.linhas[k];
                 const cat = cad.categorias.find((c) => c.codigo === it.categoriaGTA);
+                const preso: Congelados = corrigindo ? {} : congeladosItem(salva ?? undefined, it.id);
                 return (
                   <tr key={it.id} className={l.cotacao.acimaDoMaximo ? 'acima' : ''}>
                     <td>
@@ -460,7 +476,7 @@ export default function TelaOportunidade() {
                       )}
                     </td>
                     <td>
-                      <select value={it.raca} disabled={itensTravados} onChange={(e) => mudarItem(k, { raca: e.target.value })}>
+                      <select value={it.raca} disabled={itensTravados || !!preso.raca} onChange={(e) => mudarItem(k, { raca: e.target.value })}>
                         {cad.racas.map((r) => <option key={r.codigo} value={r.codigo}>{r.descricao}</option>)}
                       </select>
                     </td>
@@ -472,7 +488,7 @@ export default function TelaOportunidade() {
                     </td>
                     <td data-campo={`itens.${k}.quantidade`}><CampoNumero rotulo="Quantidade" inteiro valor={it.quantidade} aoMudar={(n) => mudarItem(k, { quantidade: n ?? 0 })} somenteLeitura={itensTravados} className="curto" /></td>
                     <td><CampoNumero rotulo="Carga" inteiro valor={it.carga} aoMudar={(n) => mudarItem(k, { carga: n })} somenteLeitura={itensTravados} className="curto" /></td>
-                    <td data-campo={`itens.${k}.rc`}><CampoNumero rotulo="RC" valor={it.rc} escala={100} casas={1} aoMudar={(n) => mudarItem(k, { rc: n ?? 0 })} somenteLeitura={itensTravados} className="curto" /></td>
+                    <td data-campo={`itens.${k}.rc`}><CampoNumero rotulo="RC" valor={it.rc} escala={100} casas={1} aoMudar={(n) => mudarItem(k, { rc: n ?? 0 })} somenteLeitura={itensTravados || !!preso.rc} className="curto" /></td>
                     <td>
                       {l.calculo.pesado ? (
                         <span className="calc">{num(l.calculo.pesoMedioKg)}</span>
@@ -480,8 +496,8 @@ export default function TelaOportunidade() {
                         <CampoNumero rotulo="Peso médio estimado" valor={it.pesoMedioEstimadoKg} aoMudar={(n) => mudarItem(k, { pesoMedioEstimadoKg: n })} somenteLeitura={itensTravados} />
                       )}
                     </td>
-                    <td><CampoNumero rotulo="R$/@ B3" valor={it.valorArrobaReferencia} aoMudar={(n) => mudarItem(k, { valorArrobaReferencia: n })} somenteLeitura={itensTravados} /></td>
-                    <td data-campo={`itens.${k}.valorArrobaNegociado`}><CampoNumero rotulo="R$/@ negociado" valor={it.valorArrobaNegociado} aoMudar={(n) => mudarItem(k, { valorArrobaNegociado: n })} somenteLeitura={itensTravados} className="forte" /></td>
+                    <td><CampoNumero rotulo="R$/@ B3" valor={it.valorArrobaReferencia} aoMudar={(n) => mudarItem(k, { valorArrobaReferencia: n })} somenteLeitura={itensTravados || !!preso.valorArrobaReferencia} /></td>
+                    <td data-campo={`itens.${k}.valorArrobaNegociado`}><CampoNumero rotulo="R$/@ negociado" valor={it.valorArrobaNegociado} aoMudar={(n) => mudarItem(k, { valorArrobaNegociado: n })} somenteLeitura={itensTravados || !!preso.valorArrobaNegociado} className="forte" /></td>
                     <td className="n calc">{num(l.calculo.arrobas)}</td>
                     <td className="n calc">{brl(l.calculo.valor)}</td>
                     <td className="n calc">{brl(l.calculo.senar)}</td>
@@ -495,7 +511,7 @@ export default function TelaOportunidade() {
                       {l.cotacao.resultado && <small>meta {pct(l.cotacao.resultado.margem)}</small>}
                     </td>
                     <td>
-                      {!itensTravados && op.itens.length > 1 && (
+                      {!itensTravados && !preso.valorArrobaNegociado && op.itens.length > 1 && (
                         <button className="btn-icone" aria-label={`Remover linha ${k + 1}`} onClick={() => mudar({ itens: op.itens.filter((_, j) => j !== k) })}>×</button>
                       )}
                     </td>
@@ -528,7 +544,7 @@ export default function TelaOportunidade() {
               role="radio"
               aria-checked={op.compraNegociada === val}
               className={op.compraNegociada === val ? 'ativo' : ''}
-              disabled={!podeEditar || nova}
+              disabled={!podeEditar || nova || (op.compraNegociada === true && !ehGestor)}
               onClick={() => marcarNegociada(val)}
             >
               {rot}
@@ -536,6 +552,7 @@ export default function TelaOportunidade() {
           ))}
         </div>
         {nova && <p className="sub">Crie a oportunidade antes de marcar a negociação.</p>}
+        {!nova && op.compraNegociada === null && <p className="sub">Ao marcar Sim, o que já está preenchido congela: preço, custos, partes e condição de pagamento.</p>}
         {op.compraNegociada !== true && (
           <label data-campo="motivoReprovacao">
             Motivo de não ter negociado
@@ -552,12 +569,12 @@ export default function TelaOportunidade() {
             <li key={a.id}>
               <button className="link" onClick={() => abrirAnexo(banco, a)}>{a.nome}</button>
               <span>{tamanhoArquivo(a.tamanho)} · {dataHoraBR(a.enviadoEm)}</span>
-              {podeEditar && <button className="btn-icone" aria-label={`Remover ${a.nome}`} onClick={() => mudar({ anexos: op.anexos.filter((x) => x.id !== a.id) })}>×</button>}
+              {podeAnexar && (op.compraNegociada !== true || corrigindo || !salva?.anexos.some((x) => x.id === a.id)) && <button className="btn-icone" aria-label={`Remover ${a.nome}`} onClick={() => mudar({ anexos: op.anexos.filter((x) => x.id !== a.id) })}>×</button>}
             </li>
           ))}
           {!op.anexos.length && <li className="sub">Nenhum anexo.</li>}
         </ul>
-        {podeEditar && (
+        {podeAnexar && (
           <label className="btn-sec arquivo">
             + Anexar arquivo
             <input type="file" multiple accept={ANEXOS_ACEITOS} onChange={(e) => { void anexar(e.target.files); e.target.value = ''; }} />
@@ -565,7 +582,7 @@ export default function TelaOportunidade() {
         )}
       </section>
 
-      {podeEditar && alterado && (
+      {podeAnexar && alterado && (
         <div className="barra-salvar">
           <span>Alterações não salvas</span>
           <button className="btn" onClick={() => salvar()}>{nova ? 'Criar oportunidade' : 'Salvar'}</button>

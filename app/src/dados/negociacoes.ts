@@ -6,6 +6,8 @@ import type { BancoLocal } from './banco-local';
 import { novoId, salvarOportunidade } from './oportunidades';
 import { statusPelosFatos } from './compra';
 import { juntar } from './sincronizacao';
+import { mudancasCongeladas } from '../dominio/congelar';
+import { congeladosNegociacao } from '../dominio/compra/congelar';
 import type { Negociacao, Oportunidade, RegistroAuditoria, Usuario } from '../dominio/compra/tipos';
 
 const agora = () => new Date().toISOString();
@@ -51,9 +53,16 @@ const CAMPOS_AUDITADOS = [
 
 /** `base` = versão que a tela abriu: preserva o que outra pessoa gravou no meio tempo. */
 export async function salvarNegociacao(db: BancoLocal, u: Usuario, editada: Negociacao, base?: Negociacao): Promise<Negociacao> {
+  const op = await db.oportunidades.get(editada.oportunidadeId);
+  return gravarNegociacao(db, u, editada, base, (antes, depois) => mudancasCongeladas(congeladosNegociacao(antes, op), antes, depois));
+}
+
+async function gravarNegociacao(db: BancoLocal, u: Usuario, editada: Negociacao, base?: Negociacao, conferir?: (antes: Negociacao, depois: Negociacao) => string[]): Promise<Negociacao> {
   return db.transaction('rw', db.negociacoes, db.auditoria, async () => {
     const antes = await db.negociacoes.get(editada.id);
     const neg = base && antes ? juntar(base, editada, antes) : editada;
+    const erros = antes && conferir ? conferir(antes, neg) : [];
+    if (erros.length) throw new Error(erros.join(' '));
     const depois: Negociacao = { ...neg, alteradoEm: agora(), alteradoPor: u.id };
     await db.negociacoes.put({ ...depois, sincronizado: 0 });
     if (antes) {
@@ -69,7 +78,7 @@ export async function salvarNegociacao(db: BancoLocal, u: Usuario, editada: Nego
 /** Finaliza a negociação: grava quem e quando. As GTAs podem já existir ou vir depois. */
 export async function aprovarNegociacao(db: BancoLocal, u: Usuario, neg: Negociacao, op: Oportunidade) {
   return db.transaction('rw', [db.negociacoes, db.oportunidades, db.gtas, db.auditoria], async () => {
-    const salva = await salvarNegociacao(db, u, { ...neg, aprovadaEm: agora(), aprovadaPor: u.id });
+    const salva = await gravarNegociacao(db, u, { ...neg, aprovadaEm: agora(), aprovadaPor: u.id });
     const gtas = await db.gtas.where('negociacaoId').equals(neg.id).toArray();
     await salvarOportunidade(db, u, { ...op, status: statusPelosFatos({ op, gtas }) });
     return salva;
@@ -80,7 +89,7 @@ export async function aprovarNegociacao(db: BancoLocal, u: Usuario, neg: Negocia
 export async function reabrirNegociacao(db: BancoLocal, u: Usuario, neg: Negociacao, op: Oportunidade) {
   return db.transaction('rw', [db.negociacoes, db.oportunidades, db.auditoria], async () => {
     if (op.status === 'compra_finalizada') throw new Error('A compra já está finalizada. Reabra a compra antes.');
-    const salva = await salvarNegociacao(db, u, { ...neg, aprovadaEm: undefined, aprovadaPor: undefined });
+    const salva = await gravarNegociacao(db, u, { ...neg, aprovadaEm: undefined, aprovadaPor: undefined });
     await salvarOportunidade(db, u, { ...op, status: 'compra_negociada' });
     return salva;
   });

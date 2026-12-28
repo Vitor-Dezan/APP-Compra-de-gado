@@ -53,7 +53,8 @@ export default function TelaGTA() {
 
   const { op, gtas, desembarques } = compra;
   const desembarcada = desembarques.some((d) => d.gtaId === g.id);
-  const pode = podeFazer(u, 'financeiro') && !desembarcada && op.status !== 'compra_finalizada';
+  const comPedido = !nova && !!op.numeroPedidoSAP;
+  const pode = podeFazer(u, 'financeiro') && !desembarcada && !comPedido && op.status !== 'compra_finalizada';
   const avisos = avisosGTA(op.itens, [...gtas.filter((x) => x.id !== g.id), g], cad.categorias);
   const mudar = (p: Partial<GTA>) => { setG({ ...g, ...p }); setErros([]); };
   const mudarLinha = (k: number, p: Partial<LinhaGTA>) => mudar({ linhas: g.linhas.map((l, j) => (j === k ? { ...l, ...p } : l)) });
@@ -93,6 +94,7 @@ export default function TelaGTA() {
           </div>
         </div>
         <ListaErros erros={erros} />
+        {comPedido && !desembarcada && <p className="info">GTA congelada: o pedido SAP já foi informado. {op.status === 'compra_finalizada' ? 'Para corrigir, o Gestor reabre a compra.' : 'Para corrigir, apague antes o nº do pedido em Pedido SAP e fechamento.'}</p>}
         {desembarcada && <p className="info">Esta GTA já foi desembarcada e não pode mais ser alterada.</p>}
         <fieldset className="grade-campos" disabled={!pode}>
           <label>Fazenda<input readOnly tabIndex={-1} value={cad.nomeFazenda(g.fazendaId)} /></label>

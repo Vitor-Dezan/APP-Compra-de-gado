@@ -13,6 +13,8 @@ import {
   type NovoAnimal,
 } from '../dados/pesagem';
 import { podeFazer, useUsuario } from '../dados/sessao';
+import { pesagemCongelada } from '../dominio/compra/congelar';
+import { AvisoCongelado } from '../ui/Congelado';
 import { animaisAtivos, proximoIdUsual } from '../dominio/compra/calculos';
 import { lerArquivoBalanca, pesoMedioDaCategoria, previstoXPesado, resumoPesagem, type LeituraBalanca } from '../dominio/compra/pesagem';
 import { ROTULO_STATUS } from '../dominio/compra/status';
@@ -41,6 +43,7 @@ export default function TelaPesagem() {
   const pxp = useMemo(() => previstoXPesado(op ?? { itens: [] }, animais), [op, animais]);
 
   // as categorias das linhas da oportunidade; "Outra era" abre a lista toda (a linha nasce sozinha)
+  const [corrigindo, setCorrigindo] = useState(false);
   const [todasEras, setTodasEras] = useState(false);
   const categorias = useMemo(() => {
     const daOp = new Set(op?.itens.map((i) => i.categoriaGTA));
@@ -87,7 +90,9 @@ export default function TelaPesagem() {
   if (op === undefined) return <section className="painel"><p>Carregando…</p></section>;
   if (!op || !resumo || !ultima) return <section className="painel"><p>Oportunidade não encontrada. <Link to="/oportunidades">Voltar</Link></p></section>;
 
-  const pode = podeFazer(u, 'balanceiro') && podePesar(op);
+  // negociada com a pesagem concluída: os pesos só mudam na correção do Gestor
+  const presa = podePesar(op) && pesagemCongelada(op, mapa ?? undefined);
+  const pode = podeFazer(u, 'balanceiro') && podePesar(op) && (!presa || corrigindo);
   const cat = cad.categorias.find((c) => c.codigo === ultima.categoriaGTA);
   const sexo: Sexo = ultima.sexo ?? cat?.sexo ?? 'M';
   const descCat = (cod: string) => cad.categorias.find((c) => c.codigo === cod)?.descricao ?? cod;
@@ -234,7 +239,8 @@ export default function TelaPesagem() {
           {cad.nomeBP(op.fornecedorBP)} · <span className={'chip st-' + op.status}>{ROTULO_STATUS[op.status]}</span>
           {mapa?.concluidoEm && <> · concluída em {dataHoraBR(mapa.concluidoEm)}</>}
         </p>
-        {!pode && (
+        {presa && <AvisoCongelado campos={{ pesos: { rotulo: 'Pesos', motivo: 'a compra já foi negociada com esta pesagem' } }} gestor={u.perfis.includes('gestor')} corrigindo={corrigindo} aoCorrigir={() => setCorrigindo(true)} dica="Só o Gestor corrige os pesos." />}
+        {!pode && !presa && (
           <p className="info">
             {podePesar(op) ? 'Só o perfil Balanceiro (ou Gestor) pesa. Troque o perfil no topo.' : 'Esta oportunidade não aceita mais pesagem.'}
           </p>

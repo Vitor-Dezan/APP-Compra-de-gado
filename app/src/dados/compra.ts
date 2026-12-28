@@ -12,6 +12,7 @@ import { validarDesembarque, validarNumeroPedidoSAP, type ErroValidacao } from '
 import type { AnimalPesado, Desembarque, GTA, MapaPesagem, Negociacao, Oportunidade, RegistroAuditoria, StatusCompra, Usuario } from '../dominio/compra/tipos';
 
 const agora = () => new Date().toISOString();
+const COM_PEDIDO = 'O pedido SAP já foi informado, e a GTA ficou congelada. Para corrigir, apague antes o nº do pedido.';
 const FINALIZADA = 'A compra já está finalizada. O Gestor precisa reabrir antes de alterar.';
 
 export class ErroDeRegra extends Error {
@@ -92,6 +93,7 @@ export async function salvarGTA(db: BancoLocal, u: Usuario, g: GTA): Promise<GTA
     const antes = await db.gtas.get(g.id);
     if (antes && (await db.desembarques.where('gtaId').equals(g.id).count()))
       exigir(['Esta GTA já foi desembarcada e não pode mais ser alterada.']);
+    if (antes && c.op.numeroPedidoSAP) exigir([COM_PEDIDO]);
     const nova: GTA = antes
       ? { ...g, criadoEm: antes.criadoEm, criadoPor: antes.criadoPor, alteradoEm: agora(), alteradoPor: u.id }
       : { ...g, criadoEm: agora(), criadoPor: u.id };
@@ -108,6 +110,7 @@ export async function excluirGTA(db: BancoLocal, u: Usuario, id: string) {
     if (!g) return;
     const c = await compraDaNegociacao(db, g.negociacaoId);
     if (await db.desembarques.where('gtaId').equals(id).count()) exigir(['Esta GTA já foi desembarcada e não pode ser excluída.']);
+    if (c.op.numeroPedidoSAP) exigir([COM_PEDIDO]);
     await db.gtas.delete(id);
     await db.exclusoes.put({ chave: 'gtas|' + id, colecao: 'gtas', id });
     await db.auditoria.add(auditoria(u, 'gta', id, 'excluir', undefined, g));
