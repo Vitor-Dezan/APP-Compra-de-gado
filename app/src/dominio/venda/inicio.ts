@@ -8,11 +8,10 @@ import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import { diasEntre } from '../compra/datas';
 import { idLoteCalculado } from './lote-calculado';
 import type { Importacao } from './planilha';
-import { contratosAbertos, contratosLiquidados, normalizarLote, sisbovDoLote, type Lote, type Posicao, type Trava } from './plataforma';
+import { contratosAbertos, contratosLiquidados, INICIO, normalizarLote, sisbovDoLote, type Lote, type Posicao, type Trava } from './plataforma';
 import { vencimentoTrava } from './trava';
 
-/** Também é o primeiro dia que aparece em Embarcados; o que saiu antes só mantém o lote fora da fazenda. */
-export const INICIO = '2026-12-28';
+export { INICIO };
 export const desdeOInicio = <T extends { data: string }>(embarques: T[]) => embarques.filter((e) => e.data >= INICIO);
 
 export interface CargaInicial {

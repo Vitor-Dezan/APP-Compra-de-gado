@@ -3,21 +3,9 @@ import { Link } from 'react-router-dom';
 import { dataBR, num } from '../../../src/ui/formato';
 import { caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, posicoesSemLote, venceu } from '../../../src/dominio/venda/plataforma';
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
-import { mesCurto, nomeFazenda, URL_COMPRA, type DadosVenda } from '../dados';
+import { mesCurto, nomeFazenda, type DadosVenda } from '../dados';
 import { GraficoExposicao, Titulo } from '../ui';
 import { Bloco } from '../../../src/ui/Bloco';
-
-const SISTEMAS = (
-  <div>
-    <h2 className="grupo">Dados e sistemas</h2>
-    <div className="blocos">
-      <Bloco para="/importar" icone="upload" titulo="Importar dados" sub="Planilha e Multbovinos" />
-      <Bloco site={URL_COMPRA + '/'} icone="compra" titulo="Compra de Gado" sub="Oportunidade ao desembarque" />
-      <Bloco site="https://jotabasso.multbovinos.com/" icone="multbovinos" titulo="Multbovinos" sub="Lotes e animais" />
-      <Bloco site="https://fiori.hec.jotabasso.com.br/sap/bc/ui2/flp#Shell-home" icone="fiori" titulo="SAP Fiori" sub="Portal da Jotabasso" />
-    </div>
-  </div>
-);
 
 export default function Painel({ d }: { d: DadosVenda }) {
   const [fazenda, setFazenda] = useState('');
@@ -99,7 +87,6 @@ export default function Painel({ d }: { d: DadosVenda }) {
         <ul className="avisos">{filtrados.slice(0, todos ? undefined : 8).map((a, i) => <li key={i} className={a.nivel}><Link to={a.rota}><b>{a.nivel === 'grave' ? '▲' : '●'} {a.tipo}</b><span>{a.texto}</span></Link></li>)}</ul>
         {filtrados.length > 8 && <button type="button" className="btn-sec" onClick={() => setTodos(!todos)}>{todos ? 'Mostrar menos' : `Mostrar os ${filtrados.length}`}</button>}
       </section>
-      {SISTEMAS}
     </>
   );
 }

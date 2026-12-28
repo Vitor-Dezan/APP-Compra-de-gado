@@ -74,7 +74,13 @@ describe('embarques', () => {
   });
   it('avisa trava em aberto de lote que já embarcou', () => {
     const t: Trava = { id: 't', data: '2026-10-01', mesVencimento: '2027-01', ferramenta: 'ndf', contraparte: 'X', contratos: 2, valorTravado: 350, base: -0.02, liquidacoes: [], lote: 'ROO-1' };
-    expect(conferencias([], comEmbarques([lote()], es, []), [t], '2026-12-27').map((a) => a.tipo)).toContain('Liquidar trava');
+    const saiu = (data: string) => conferencias([], [{ ...comEmbarques([lote()], es, [])[0], embarcadoEm: data }], [t], '2026-12-29').map((a) => a.tipo);
+    expect(saiu('2026-12-28')).toContain('Liquidar trava');
+    // antes do início da plataforma nada é cobrado
+    expect(saiu('2026-12-27')).toEqual([]);
+    const programado = (data: string) => conferencias([], [{ ...lote(), embarcadoEm: undefined, embarqueNegociado: data }], [t], '2026-12-29').map((a) => a.tipo);
+    expect(programado('2026-12-28')).toEqual(expect.arrayContaining(['Embarque atrasado', 'Liquidar trava']));
+    expect(programado('2026-12-27')).toEqual([]);
     const c = contaLote(lote(), [t]);
     expect(c.precoTravado).toBe(350);
     expect(c.precoDerivativo).toBeCloseTo(343, 9);

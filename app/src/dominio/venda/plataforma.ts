@@ -789,10 +789,13 @@ export function rotaEncerrar(t: Trava, lotes: Lote[]): string {
   return l ? `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}` : `/travas/${t.id}`;
 }
 
-/** A "Conferência entre as etapas" do processo, feita sozinha. */
+/** Primeiro dia da plataforma: Embarcados e a Conferência só olham desta data em diante. */
+export const INICIO = '2026-12-28';
+
 /** a liquidação da trava é avisada a partir de um dia antes do embarque programado */
 export const DIAS_AVISO_LIQUIDAR = 1;
 
+/** A "Conferência entre as etapas" do processo, feita sozinha. */
 export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string, avisosEmbarque: AvisoEmbarque[] = []): Aviso[] {
   const a: Aviso[] = [];
   const daqui = (dias: number) => somarDias(hoje, dias);
@@ -805,18 +808,19 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
     }
   };
   for (const t of travas) {
-    if (venceu(t, hoje))
+    if (venceu(t, hoje) && vencimentoTrava(t.mesVencimento) >= INICIO)
       a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${textoLotes(t) || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${contratosAbertos(t)} contratos.` });
   }
   for (const l of lotes) {
+    const c = contaLote(l, travas);
+    // embarque de antes do início, feito ou só programado, não é cobrado
+    if (c.dataEmbarque < INICIO) continue;
     if (l.embarcadoEm) {
-      const c = contaLote(l, travas);
       if (l.embarques?.length) liquidar(l, c.travas, `embarcou em ${br(l.embarcadoEm)}`);
       if (l.ov && !l.recebido && l.acerto == null && c.dataRecebimento < hoje)
         a.push({ nivel: 'atencao', tipo: 'Recebimento', rota: `/lotes/${l.id}`, texto: `${l.nome}: recebimento previsto para ${br(c.dataRecebimento)} ainda sem acerto.` });
       continue;
     }
-    const c = contaLote(l, travas);
     if (c.dataEmbarque < hoje) a.push({ nivel: 'grave', tipo: 'Embarque atrasado', rota: `/lotes/${l.id}`, texto: `${l.nome}: embarque era ${br(c.dataEmbarque)}. Registre o embarque ou ajuste os dias.` });
     if (c.dataEmbarque <= daqui(DIAS_AVISO_LIQUIDAR)) {
       const dia = `${br(c.dataEmbarque)} (${diaSemana(c.dataEmbarque)})`;
