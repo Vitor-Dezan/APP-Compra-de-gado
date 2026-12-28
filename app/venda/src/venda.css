@@ -103,17 +103,18 @@ i.sem { background: repeating-linear-gradient(135deg, #c3cad2 0 3px, #eff1f2 3px
 /* apartes de uma compra */
 .topo-aparte { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; align-items: flex-end; }
 .topo-aparte label { margin: 0; min-width: 190px; }
-.lista-apartes, .partes { list-style: none; margin: 10px 0 0; padding: 0; }
+.lista-apartes, .lotes-trava { list-style: none; margin: 10px 0 0; padding: 0; }
 .lista-apartes li { display: grid; grid-template-columns: 78px minmax(0, 1fr) 160px 140px 120px; gap: 8px 18px; align-items: center; padding: 12px 10px; border-top: 1px solid var(--linha); }
 .lista-apartes li.atual { background: var(--selecao); border-radius: 8px; border-color: transparent; }
 .lista-apartes .mes { font-size: 17px; font-weight: 700; color: var(--destaque); }
 .lista-apartes li > .btn-sec, .lista-apartes li > .chip { justify-self: end; }
-.partes li { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 150px; gap: 10px 16px; align-items: end; padding: 12px 0; border-top: 1px solid var(--linha); }
-.partes label { margin: 0; min-width: 0; }
+.lotes-trava li { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 200px) auto; gap: 10px 16px; align-items: start; justify-content: start; padding: 0 0 12px; }
+.lotes-trava label { margin: 0; min-width: 0; }
+.lotes-trava .link { margin-top: 30px; }
 @media (max-width: 760px) {
   .lista-apartes li { grid-template-columns: 70px minmax(0, 1fr); }
   .lista-apartes li > .btn-sec, .lista-apartes li > .chip { justify-self: start; }
-  .partes li { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lotes-trava li { grid-template-columns: minmax(0, 1fr) 110px auto; }
 }
 
 /* ---- valor planejado, dados do Multbovinos e compras sem lote ---- */

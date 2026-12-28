@@ -7,7 +7,7 @@ import { igual, juntar } from './sincronizacao';
 import type { Usuario } from '../dominio/compra/tipos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
-import { contratosAbertos, contratosDoLote, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, travasSemLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { contratosAbertos, contratosDoLote, partesDaTrava, repartir, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, travasSemLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
 import type { AvisoEmbarque } from '../dominio/venda/dia-embarque';
 import { vencimentoTrava } from '../dominio/venda/trava';
 
@@ -71,6 +71,8 @@ function validarLiquidacao(t: Trava, l: Omit<Liquidacao, 'id'>) {
   else if (t.mesVencimento && l.data > vencimentoTrava(t.mesVencimento)) erros.push(`Esta trava termina em ${vencimentoTrava(t.mesVencimento).split('-').reverse().join('/')}. A data não pode ser depois disso.`);
   if (!(l.contratos > 0)) erros.push('Informe quantos contratos.');
   else if (l.contratos > contratosAbertos(t)) erros.push(`A trava tem só ${contratosAbertos(t)} contratos em aberto.`);
+  else if (l.lote && partesDaTrava(t) && nomesDeLote(t.lote).includes(normalizarLote(l.lote)) && l.contratos > Math.ceil(contratosDoLote(t, l.lote)))
+    erros.push(`O lote ${l.lote} tem só ${Math.ceil(contratosDoLote(t, l.lote))} contratos em aberto nesta trava.`);
   if (t.ferramenta !== 'termo' && !(l.preco && l.preco > 0)) erros.push('Informe o preço de liquidação.');
   if (erros.length) throw new ErroDeRegra(erros);
 }
@@ -114,12 +116,15 @@ export async function rolarTrava(
     const rolado = p.soLote && nomes.length > 1 && nomes.includes(normalizarLote(p.soLote)) ? normalizarLote(p.soLote) : undefined;
     // o lote só sai da trava antiga quando a parte dele foi rolada inteira
     const sai = rolado && p.contratos >= Math.floor(contratosDoLote(t, rolado));
-    await liquidarTrava(db, u, id, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem', ...(sai && { loteRolado: rolado }) });
+    await liquidarTrava(db, u, id, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem', ...(rolado && { lote: rolado }), ...(sai && { loteRolado: rolado }) });
     if (sai) await db.travas.update(id, { lote: nomes.filter((x) => x !== rolado).join(' / ') });
+    // rolou a trava toda: a nova leva a divisão entre os lotes
+    const partes = !rolado && nomes.length > 1 && partesDaTrava(t) ? repartir(nomes.map((n) => contratosDoLote(t, n)), p.contratos) : undefined;
+    const levam = nomes.filter((_, k) => !partes || partes[k] > 0);
     const novo = novoId();
     await db.travas.add({
       ...p.nova, id: novo, data: p.data, contratos: p.contratos, liquidacoes: [], rolagemDe: id,
-      posicaoId: t.posicaoId, pedido: t.pedido, lote: rolado ?? t.lote, fazenda: t.fazenda, sexoRaca: t.sexoRaca, cabecas: rolado ? undefined : t.cabecas,
+      posicaoId: t.posicaoId, pedido: t.pedido, lote: rolado ?? (partes ? levam.join(' / ') : t.lote), ...(partes && levam.length > 1 && { porLote: Object.fromEntries(nomes.flatMap((n, k) => (partes[k] > 0 ? [[n, partes[k]]] : []))) }), fazenda: t.fazenda, sexoRaca: t.sexoRaca, cabecas: rolado ? undefined : t.cabecas,
       criadoEm: agora(), criadoPor: u.id, sincronizado: 0,
     });
     return novo;

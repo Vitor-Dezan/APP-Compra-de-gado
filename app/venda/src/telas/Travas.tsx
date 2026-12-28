@@ -7,7 +7,8 @@ import { useUsuario } from '../../../src/dados/sessao';
 import { excluirVenda, salvarVenda } from '../../../src/dados/venda';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, venceu, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
+import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, contratosADividir, partesDaTrava, textoLotes, venceu, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
+import { comLotes, dividirPorIgual, linhasDaTrava, type LinhaLote } from '../../../src/dominio/venda/rateio';
 import { ARROBAS_POR_CONTRATO, conferirMes, vencimentoTrava } from '../../../src/dominio/venda/trava';
 import { bancosUsados, fazendaDaTrava, mesBR, mesCurto, nomeFazenda, nomesParaLote, type DadosVenda } from '../dados';
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
@@ -25,7 +26,7 @@ type Linha = { t: Trava; fazenda?: string; hoje: string };
 const COLUNAS: Coluna<Linha>[] = [
   { id: 'trava', titulo: 'Trava', texto: ({ t }) => `${nomeFerramenta(t.ferramenta)} ${t.contraparte}`, celula: ({ t }) => <Duplo forte a={t.contraparte || '—'} b={<Tipo f={t.ferramenta} />} /> },
   { id: 'venc', titulo: 'Vencimento', texto: ({ t }) => t.mesVencimento, celula: ({ t }) => dataBR(vencimentoTrava(t.mesVencimento)) },
-  { id: 'lote', titulo: 'Lote', texto: ({ t }) => [t.lote, t.pedido].filter(Boolean).join(' · ') || '—', celula: ({ t }) => <Duplo a={t.lote ?? '—'} b={t.pedido} /> },
+  { id: 'lote', titulo: 'Lote', texto: ({ t }) => [textoLotes(t), t.pedido].filter(Boolean).join(' · ') || '—', celula: ({ t }) => <Duplo a={textoLotes(t) ?? '—'} b={t.pedido} /> },
   { id: 'fazenda', titulo: 'Fazenda', texto: ({ fazenda }) => nomeFazenda(fazenda), visivel: false },
   { id: 'data', titulo: 'Negociada em', texto: ({ t }) => t.data, celula: ({ t }) => dataBR(t.data) },
   { id: 'contratos', titulo: 'Contratos', numero: true, texto: ({ t }) => num(t.contratos, 0) },
@@ -71,12 +72,12 @@ function nova(d: DadosVenda, posicaoId?: string, loteId?: string): Trava {
   const p = d.posicoes.find((x) => x.id === posicaoId);
   if (p) {
     const c = contaPosicao(p, d.travas);
-    Object.assign(t, { posicaoId: p.id, pedido: p.pedido, lote: p.lote, fazenda: p.fazenda, sexoRaca: `${p.sexo} ${p.raca}`, cabecas: p.cabecas, mesVencimento: c.mesTrava, contratos: Math.max(0, -c.pendentes), ferramenta: p.ferramenta ?? 'ndf', valorTravado: p.nivel ?? p.precoPrevisto ?? 0 });
+    Object.assign(t, { posicaoId: p.id, pedido: p.pedido, lote: p.lote, fazenda: p.fazenda, sexoRaca: `${p.sexo} ${p.raca}`, mesVencimento: c.mesTrava, contratos: Math.max(0, -c.pendentes), ferramenta: p.ferramenta ?? 'ndf', valorTravado: p.nivel ?? p.precoPrevisto ?? 0 });
   }
   const l = d.lotes.find((x) => x.id === loteId);
   if (l) {
     const c = contaLote(l, d.travas);
-    Object.assign(t, { lote: l.nome, fazenda: l.fazenda, sexoRaca: `${l.sexo} ${l.raca}`, cabecas: c.cabecasVenda, mesVencimento: c.dataEmbarque.slice(0, 7), contratos: Math.max(0, Math.round(c.contratos * 0.8 - c.contratosTravados)) });
+    Object.assign(t, { lote: l.nome, fazenda: l.fazenda, sexoRaca: `${l.sexo} ${l.raca}`, mesVencimento: c.dataEmbarque.slice(0, 7), contratos: Math.max(0, Math.round(c.contratos * 0.8 - c.contratosTravados)) });
   }
   return t;
 }
@@ -89,12 +90,16 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
   const t = editada ?? inicial!;
+  // lotes em digitação; vazio = os que estão na trava
+  const [linhas, setLinhas] = useState<LinhaLote[] | null>(null);
+  const lotesDaTela = linhas ?? linhasDaTrava(t);
+  const nomesDaTela = lotesDaTela.flatMap((l) => nomesDeLote(l.lote));
   const m = (x: Partial<Trava>) => { if (!editada) setBase(inicial); setEditada({ ...t, ...x }); setAviso(''); };
   const posicao = d.posicoes.find((p) => p.id === t.posicaoId);
   const final = precoFinalTrava(t);
   const irmaos = posicao && !inicial ? apartesDaCompra(posicao, d.posicoes) : [];
   const planejado = posicao?.precoPrevisto;
-  const lotes = d.lotes.filter((l) => !l.embarcadoEm && nomesDeLote(t.lote).includes(normalizarLote(l.nome)));
+  const lotes = d.lotes.filter((l) => !l.embarcadoEm && nomesDaTela.includes(normalizarLote(l.nome)));
   const abertas = d.posicoes.filter((p) => p.id === t.posicaoId || contaPosicao(p, d.travas).dataVenda >= d.hoje);
   const anterior = d.travas.find((x) => x.id === t.rolagemDe);
   const seguintes = d.travas.filter((x) => x.rolagemDe === t.id);
@@ -111,10 +116,14 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
     if (!(t.contratos > 0)) e.push('Informe a quantidade de contratos.');
     if (t.contratos < t.liquidacoes.reduce((s, l) => s + l.contratos, 0)) e.push('A quantidade não pode ser menor que os contratos já liquidados.');
     if (!(t.valorTravado > 0)) e.push('Informe o valor travado.');
+    // trava antiga, dividida por igual, só pede a divisão se alguém mexer nos lotes
+    const r = linhas || !inicial || partesDaTrava(t) ? comLotes(t, lotesDaTela) : { trava: t, erros: [] };
+    e.push(...r.erros);
     setErros(e);
     if (e.length) return;
     if (posicao?.equilibrio != null && final < posicao.equilibrio && !confirm('Esta trava fica abaixo do ponto de equilíbrio da compra. Gravar mesmo assim?')) return;
-    if (await tentar(() => salvarVenda(banco, u, 'travas', t, base), 'Trava salva.')) {
+    if (await tentar(() => salvarVenda(banco, u, 'travas', r.trava, base), 'Trava salva.')) {
+      setLinhas(null);
       if (inicial) setEditada(null);
       else ir(`/travas/${t.id}`, { replace: true });
     }
@@ -138,7 +147,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
       <section className="painel">
         <h2>Negociação</h2>
         {irmaos.length > 1 && <><p className="sub">Escolha o aparte desta trava. Cada um tem o seu mês e a sua ferramenta.</p>
-          <div className="segmentado" role="radiogroup" aria-label="Aparte">{irmaos.map((x) => { const c = contaPosicao(x, d.travas); return <button key={x.id} type="button" role="radio" aria-checked={x.id === t.posicaoId} className={x.id === t.posicaoId ? 'ativo' : ''} onClick={() => setEditada({ ...nova(d, x.id), id: t.id, data: t.data, contraparte: t.contraparte })}>Aparte {x.aparte} · {mesCurto(c.mesTrava)}{c.pendentes < 0 ? ` · faltam ${num(-c.pendentes, 0)}` : ' · completa'}</button>; })}</div></>}
+          <div className="segmentado" role="radiogroup" aria-label="Aparte">{irmaos.map((x) => { const c = contaPosicao(x, d.travas); return <button key={x.id} type="button" role="radio" aria-checked={x.id === t.posicaoId} className={x.id === t.posicaoId ? 'ativo' : ''} onClick={() => { setLinhas(null); setEditada({ ...nova(d, x.id), id: t.id, data: t.data, contraparte: t.contraparte }); }}>Aparte {x.aparte} · {mesCurto(c.mesTrava)}{c.pendentes < 0 ? ` · faltam ${num(-c.pendentes, 0)}` : ' · completa'}</button>; })}</div></>}
         <p className="sub">{nomeFerramenta(t.ferramenta)}: {PONTOS[t.ferramenta]}</p>
         {planejado != null && <div className="planejado">
           <div><b>Planejado na calculadora: {brl(planejado)}/@</b><span>Preço de venda usado para calcular a compra. O gestor decide se continua com ele.</span></div>
@@ -152,7 +161,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
           <EscolhaBanco r="Banco" v={t.contraparte} m={(v) => m({ contraparte: v })} bancos={bancosUsados(d.travas)} termo={t.ferramenta === 'termo'} />
           <Texto r="Data da negociação" tipo="date" v={t.data} m={(v) => m({ data: v ?? '' })} />
           <Texto r="Mês de vencimento" tipo="month" v={t.mesVencimento} m={(v) => m({ mesVencimento: v ?? '' })} dica={t.mesVencimento ? `Termina em ${dataBR(vencimentoTrava(t.mesVencimento))}, último dia do mês.` : undefined} />
-          <Numero r="Contratos (330 @ cada)" inteiro v={t.contratos} m={(v) => m({ contratos: v ?? 0 })} />
+          <Numero r="Contratos (330 @ cada)" inteiro v={t.contratos} m={(v) => { if (linhas?.length === 1) setLinhas([{ lote: linhas[0].lote }]); m({ contratos: v ?? 0 }); }} />
           <Numero r="Valor travado (R$/@)" v={t.valorTravado || undefined} m={(v) => m({ valorTravado: v ?? 0 })} />
           <Numero r="Base (%)" pct v={t.base} m={(v) => m({ base: v })} />
           <Numero r="Bonificação Angus (%)" pct v={t.angus} m={(v) => m({ angus: v })} />
@@ -161,12 +170,11 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
           {(t.ferramenta === 'acumulador' || t.ferramenta === 'knockin' || t.descricao) && <Texto largo r="Nível, gatilho ou barreira" v={t.descricao} m={(v) => m({ descricao: v })} />}
           {t.ferramenta === 'knockin' && <label className="check"><input type="checkbox" checked={!!t.tocouBarreira} onChange={(e) => m({ tocouBarreira: e.target.checked })} />O mercado tocou a barreira</label>}
         </div>
+        <LotesDaTrava d={d} t={{ ...t, lote: nomesDaTela.join(' / ') }} linhas={lotesDaTela} porIgual={!linhas && !!inicial && !partesDaTrava(t)} aoMudar={(x) => { m({}); setLinhas(x); }} />
         <h3>Vínculos</h3>
         <div className="grade-campos">
-          <Escolha r="Compra" v={t.posicaoId} vazio="Sem compra ligada" m={(v) => { const p = d.posicoes.find((x) => x.id === v); m({ posicaoId: v || undefined, ...(p && { pedido: p.pedido, fazenda: p.fazenda, lote: t.lote ?? p.lote, valorTravado: t.valorTravado || p.nivel || p.precoPrevisto || 0 }) }); }}
+          <Escolha r="Compra" v={t.posicaoId} vazio="Sem compra ligada" m={(v) => { const p = d.posicoes.find((x) => x.id === v); const semLote = !nomesDaTela.length; if (semLote) setLinhas(null); m({ posicaoId: v || undefined, ...(p && { pedido: p.pedido, fazenda: p.fazenda, ...(semLote && { lote: p.lote }), valorTravado: t.valorTravado || p.nivel || p.precoPrevisto || 0 }) }); }}
             op={abertas.map((p) => ({ id: p.id, nome: [p.pedido ?? 'sem pedido', p.fornecedor, nomeAparte(p), p.apartes && mesCurto(contaPosicao(p, []).mesTrava), p.lote].filter(Boolean).join(' · ') }))} />
-          <Texto r="Lote finalidade" v={t.lote} m={(v) => m({ lote: v })} lista={nomesParaLote(d)} />
-          <Numero r="Cabeças contratadas" inteiro v={t.cabecas} m={(v) => m({ cabecas: v })} />
           <Texto r="Número do contrato" v={t.numeroContrato} m={(v) => m({ numeroContrato: v })} />
           <label className="check"><input type="checkbox" checked={!!t.assinado} onChange={(e) => m({ assinado: e.target.checked })} />Contrato assinado</label>
           {t.ferramenta === 'termo' && inicial && <><Numero r="@ entregues" v={t.arrobasEntregues} m={(v) => m({ arrobasEntregues: v })} dica={t.arrobasEntregues != null ? `Diferença: ${num(t.arrobasEntregues - t.contratos * ARROBAS_POR_CONTRATO, 0)} @` : undefined} /><Numero r="Cabeças entregues" inteiro v={t.cabecasEntregues} m={(v) => m({ cabecasEntregues: v })} /></>}
@@ -176,13 +184,44 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
         {aviso && <p className="ok" role="status">{aviso}</p>}
         <div className="acoes-rodape">
           <button type="button" className="btn" disabled={!editada} onClick={() => void salvar()}>Salvar trava</button>
-          {editada && inicial && <button type="button" className="btn-sec" onClick={() => { setEditada(null); setErros([]); }}>Desfazer</button>}
+          {editada && inicial && <button type="button" className="btn-sec" onClick={() => { setEditada(null); setLinhas(null); setErros([]); }}>Desfazer</button>}
           {inicial && !editada && <button type="button" className="btn-sec perigo" disabled={!!seguintes.length} onClick={() => { if (confirm('Excluir esta trava?')) void tentar(() => excluirVenda(banco, u, 'travas', t.id), '').then((ok) => ok && ir('/travas')); }}>Excluir trava</button>}
         </div>
       </section>
       {inicial && !editada && <OndeEncerrar d={d} t={t} />}
     </>
   );
+}
+
+/** Um lote finalidade por linha, com os contratos que vão para ele. */
+function LotesDaTrava(p: { d: DadosVenda; t: Trava; linhas: LinhaLote[]; porIgual: boolean; aoMudar: (l: LinhaLote[]) => void }) {
+  const { d, t, linhas } = p;
+  const total = contratosADividir(t);
+  const varios = linhas.length > 1;
+  const falta = total - linhas.reduce((s, l) => s + (l.contratos ?? 0), 0);
+  const muda = (k: number, x: Partial<LinhaLote>) => p.aoMudar(linhas.map((l, j) => (j === k ? { ...l, ...x } : l)));
+  const outras = d.travas.filter((x) => x.id !== t.id);
+  const pede = (nome: string) => {
+    const l = d.lotes.find((x) => !x.embarcadoEm && normalizarLote(x.nome) === normalizarLote(nome));
+    if (!l) return undefined;
+    const c = contaLote(l, outras);
+    return `O lote tem ${num(c.contratos, 1)} contratos a vender${c.contratosTravados ? `, ${num(c.contratosTravados, 1)} já em outras travas` : ''}.`;
+  };
+  const restam = linhas.some((l) => l.contratos) && falta > 0 ? falta : undefined;
+  return <div data-campo="lotes">
+    <h3>Lotes finalidade</h3>
+    <ol className="lotes-trava">{linhas.map((l, k) => <li key={k}>
+      <Texto r="Lote finalidade" v={l.lote} m={(v) => muda(k, { lote: v ?? '' })} lista={nomesParaLote(d)} dica={pede(l.lote)} />
+      <Numero r="Contratos" inteiro v={varios ? l.contratos : l.contratos ?? (l.lote ? total || undefined : undefined)} m={(v) => muda(k, { contratos: v })} />
+      {(varios || l.lote) && <button type="button" className="link" aria-label={`Tirar o lote ${l.lote || k + 1}`} onClick={() => p.aoMudar(varios ? linhas.filter((_, j) => j !== k) : [{ lote: '' }])}>Tirar</button>}
+    </li>)}</ol>
+    <div className="linha-pedido">
+      <button type="button" className="btn-sec" onClick={() => p.aoMudar([...linhas, { lote: '', contratos: restam }])}>Incluir lote</button>
+      {varios && total > 0 && <button type="button" className="btn-sec" onClick={() => p.aoMudar(dividirPorIgual(linhas, total))}>Dividir por igual</button>}
+    </div>
+    {varios && (p.porIgual ? <p className="sub">Hoje os {num(total, 0)} contratos estão divididos por igual entre os {linhas.length} lotes. Informe quantos vão para cada um.</p>
+      : <p className={'avaliacao ' + (falta ? 'atencao' : 'bom')} role="status"><b>{num(total - falta, 0)} de {num(total, 0)} contratos distribuídos.</b> {falta > 0 ? `Faltam ${num(falta, 0)}.` : falta < 0 ? `Passou ${num(-falta, 0)}.` : ''}</p>)}
+  </div>;
 }
 
 /** A liquidação e a rolagem são feitas no lote. Trava sem lote cadastrado ainda pode ser encerrada aqui. */

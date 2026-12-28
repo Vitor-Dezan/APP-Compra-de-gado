@@ -130,7 +130,10 @@ export interface Trava extends Partial<Carimbo> {
   tocouBarreira?: boolean;
   posicaoId?: string;
   pedido?: string;
+  /** um ou mais lotes finalidade, separados por " / " */
   lote?: string;
+  /** contratos de cada lote, quando há mais de um */
+  porLote?: Record<string, number>;
   fazenda?: string;
   sexoRaca?: string;
   numeroContrato?: string;
@@ -480,16 +483,34 @@ export const contratosAbertos = (t: Trava) => Math.max(0, t.contratos - contrato
 /** contratos que protegem ou protegeram (os rolados contam na trava nova) */
 const contratosDaTrava = (t: Trava) => t.contratos - t.liquidacoes.filter((l) => l.tipo !== 'liquidacao').reduce((s, l) => s + l.contratos, 0);
 
+const loteDaLiquidacao = (l: Liquidacao) => l.loteRolado ?? (l.lote ? normalizarLote(l.lote) : undefined);
+/** quantos contratos foram para cada lote; vazio nas travas antigas, divididas por igual */
+export function partesDaTrava(t: Pick<Trava, 'lote' | 'porLote'>): number[] | undefined {
+  const v = nomesDeLote(t.lote).map((n) => t.porLote?.[n] ?? 0);
+  return v.length && v.every((x) => x > 0) ? v : undefined;
+}
+/** contratos que são dos lotes que estão na trava, sem os que saíram com um lote rolado */
+export function contratosADividir(t: Trava): number {
+  const nomes = nomesDeLote(t.lote);
+  return t.contratos - t.liquidacoes.reduce((s, l) => { const n = loteDaLiquidacao(l); return s + (n && nomes.length && !nomes.includes(n) ? l.contratos : 0); }, 0);
+}
+/** Parte de um lote. O que ele encerrou sai da parte dele; o que não diz o lote sai de todos. */
+function parteDoLote(t: Trava, lote: string, conta: (l: Liquidacao) => boolean): number {
+  const nomes = nomesDeLote(t.lote);
+  const partes = partesDaTrava(t) ?? nomes.map(() => 1);
+  const nome = normalizarLote(lote);
+  const soma = (de: (n?: string) => boolean) => t.liquidacoes.reduce((s, l) => s + (conta(l) && de(loteDaLiquidacao(l)) ? l.contratos : 0), 0);
+  const k = nomes.indexOf(nome);
+  const fracao = k < 0 ? 1 / Math.max(1, nomes.length) : partes[k] / partes.reduce((s, x) => s + x, 0);
+  return Math.max(0, (contratosADividir(t) - soma((n) => !n)) * fracao - soma((n) => n === nome));
+}
 /** contratos em aberto de cada lote, quando a trava é dividida entre vários */
 export function contratosDoLote(t: Trava, lote?: string): number {
-  const nomes = nomesDeLote(t.lote);
-  const encerrados = (n: string) => t.liquidacoes.reduce((s, l) => s + (l.lote && normalizarLote(l.lote) === n ? l.contratos : 0), 0);
   const abertos = contratosAbertos(t);
-  if (!lote) return abertos / Math.max(1, nomes.length);
-  // o que um lote já encerrou sai da parte dele, não da dos outros
-  const parte = (abertos + nomes.reduce((s, n) => s + encerrados(n), 0)) / Math.max(1, nomes.length);
-  return Math.min(abertos, Math.max(0, parte - encerrados(normalizarLote(lote))));
+  return lote ? Math.min(abertos, parteDoLote(t, lote, () => true)) : abertos / Math.max(1, nomesDeLote(t.lote).length);
 }
+/** "ROO-1 (6) / ROO-2 (4)" */
+export const textoLotes = (t: Trava) => { const p = partesDaTrava(t); return p && p.length > 1 ? nomesDeLote(t.lote).map((n, k) => `${n} (${p[k]})`).join(' / ') : t.lote; };
 
 export function precoFinalTrava(t: Trava): number {
   return valorFinalArroba({ valorTravado: t.valorTravado, base: (t.base ?? 0) + (t.angus ?? 0), bonificacoes: t.bonificacoes, custoOpcao: t.custoOpcao });
@@ -662,9 +683,10 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
   const inicio = l.recria ?? (real ? { data: l.engordaData!, pesoKg: l.engordaPesoKg! } : undefined);
   const recebimento = l.recebimentoEm ?? somarDias(embarque, 31);
   const ligadas = travasDoLote(l, travas);
-  // trava dividida entre vários lotes: parte igual para cada um
-  const contratosTravados = ligadas.reduce((s, t) => s + contratosDaTrava(t) / Math.max(1, nomesDeLote(t.lote).length), 0);
-  const precoDasTravas = media(ligadas.map((t) => ({ x: precoFinalTrava(t), q: contratosDaTrava(t) })));
+  // trava dividida entre vários lotes: conta só a parte deste
+  const doLote = new Map(ligadas.map((t) => [t, parteDoLote(t, l.nome, (x) => x.tipo !== 'liquidacao')]));
+  const contratosTravados = [...doLote.values()].reduce((s, x) => s + x, 0);
+  const precoDasTravas = media(ligadas.map((t) => ({ x: precoFinalTrava(t), q: doLote.get(t)! })));
   const preco = l.precoVenda ?? precoDasTravas;
   const custoRecria = l.recria ? (l.custoDiaRecria ? l.custoDiaRecria * l.recria.dias : undefined) : 0;
   const producao = l.custoDiaEngorda && custoRecria != null ? l.custoDiaEngorda * l.engordaDias + custoRecria : undefined;
@@ -676,7 +698,7 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
     engordaProjetada: l.recria && l.recria.data ? { data: somarDias(l.recria.data, l.recria.dias), pesoKg: l.recria.pesoKg + l.recria.gmd * l.recria.dias } : undefined,
     precoDerivativo: precoDasTravas,
     /** o que foi travado, antes da base, da bonificação e da opção */
-    precoTravado: media(ligadas.map((t) => ({ x: t.valorTravado, q: contratosDaTrava(t) }))),
+    precoTravado: media(ligadas.map((t) => ({ x: t.valorTravado, q: doLote.get(t)! }))),
     /** o que estava planejado, para comparar com o realizado */
     plano: { data: planejado, pesoKg: plano.pesoSaidaKg, cabecas: planoCabecas(l), gpd: gpdDe(inicio, { data: plano.dataEmbarque, pesoKg: plano.pesoSaidaKg }) },
     dataRecebimento: recebimento, cabecasVenda: cabecasDoLote(l), travas: ligadas, contratosTravados,
@@ -773,13 +795,13 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
   const daqui = (dias: number) => somarDias(hoje, dias);
   for (const t of travas) {
     if (venceu(t, hoje))
-      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${t.lote || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${contratosAbertos(t)} contratos.` });
+      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${textoLotes(t) || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${contratosAbertos(t)} contratos.` });
   }
   for (const l of lotes) {
     if (l.embarcadoEm) {
       const c = contaLote(l, travas);
-      for (const t of c.travas) if (l.embarques?.length && nomesDeLote(t.lote).length === 1 && contratosAbertos(t) && !venceu(t, hoje))
-        a.push({ nivel: 'grave', tipo: 'Liquidar trava', rota: `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarcou em ${br(l.embarcadoEm)} e a trava (${nomeFerramenta(t.ferramenta)}) ainda tem ${contratosAbertos(t)} contratos em aberto.` });
+      for (const t of c.travas) if (l.embarques?.length && (nomesDeLote(t.lote).length === 1 || partesDaTrava(t)) && Math.round(contratosDoLote(t, l.nome)) && !venceu(t, hoje))
+        a.push({ nivel: 'grave', tipo: 'Liquidar trava', rota: `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarcou em ${br(l.embarcadoEm)} e a trava (${nomeFerramenta(t.ferramenta)}) ainda tem ${Math.round(contratosDoLote(t, l.nome))} contratos em aberto.` });
       if (l.ov && !l.recebido && l.acerto == null && c.dataRecebimento < hoje)
         a.push({ nivel: 'atencao', tipo: 'Recebimento', rota: `/lotes/${l.id}`, texto: `${l.nome}: recebimento previsto para ${br(c.dataRecebimento)} ainda sem acerto.` });
       continue;
