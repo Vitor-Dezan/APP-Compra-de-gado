@@ -128,6 +128,17 @@ describe('gravação da venda', () => {
     expect(await importarPlanilha(db, u, imp)).toEqual({ novos: 0, atualizados: 2, mantidos: 1 });
     expect((await db.lotes.get('a'))?.frigorifico).toBe('F');
   });
+  it('compra de gado não se lança aqui; só se divide uma que já existe', async () => {
+    const db = novo();
+    const compra = { id: 'pl-pos-1', origem: 'planilha' as const, fazenda: 'Verde', dataLancada: '2026-12-08', sexo: 'Macho', raca: 'Nelore', cabecas: 100, arrobasAbate: 20, dias: 200, percentual: 0.8 };
+    const parte = { ...compra, id: 'x', origem: 'manual' as const, cabecas: 40, separadaDe: 'pl-pos-1' };
+    await expect(salvarVenda(db, u, 'posicoes', { ...parte, separadaDe: undefined })).rejects.toThrow('aplicativo de compra');
+    await expect(salvarVenda(db, u, 'posicoes', parte)).rejects.toThrow('aplicativo de compra');
+    await importarPlanilha(db, u, { posicoes: [compra], travas: [], lotes: [] });
+    await salvarVenda(db, u, 'posicoes', { ...compra, cabecas: 60 });
+    await salvarVenda(db, u, 'posicoes', parte);
+    expect((await db.posicoes.toArray()).map((p) => p.cabecas).sort()).toEqual([40, 60]);
+  });
   it('embarque repetido não grava de novo; o que mudou vai para a nuvem', async () => {
     const db = novo();
     const e = { id: '2026-12-10-ROO-1', lote: 'ROO-1', data: '2026-12-10', sexo: 'Macho', raca: 'NELORE', cabecas: 100, pesoKg: 560, dias: undefined };

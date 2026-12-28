@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { diasEntre } from '../../../src/dominio/compra/datas';
 import { diaSemana } from '../../../src/dominio/venda/dia-embarque';
 import { contaLote, somarAcertos, type Acerto, type ContaLote, type Embarque, type Lote } from '../../../src/dominio/venda/plataforma';
+import { desdeOInicio, INICIO } from '../../../src/dominio/venda/inicio';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { fazendaDoMultbovinos, nomeFazenda, type DadosVenda } from '../dados';
@@ -43,7 +44,7 @@ const FILTROS: Filtro<Linha>[] = [
 export function Embarcados({ d }: { d: DadosVenda }) {
   const linhas = useMemo(() => {
     const donos = new Map(d.lotes.flatMap((l) => (l.embarques ?? []).map((e) => [e.id, l] as const)));
-    const doMb = d.embarques.map((e): Linha => { const l = donos.get(e.id); return { ...e, nome: e.lote, animal: `${e.sexo} ${e.raca}`, fazenda: l?.fazenda ?? fazendaDoMultbovinos(e), l, c: l && contaLote(l, d.travas) }; });
+    const doMb = desdeOInicio(d.embarques).map((e): Linha => { const l = donos.get(e.id); return { ...e, nome: e.lote, animal: `${e.sexo} ${e.raca}`, fazenda: l?.fazenda ?? fazendaDoMultbovinos(e), l, c: l && contaLote(l, d.travas) }; });
     return doMb.sort((a, b) => b.data.localeCompare(a.data) || a.nome.localeCompare(b.nome));
   }, [d]);
   const { filtradas, barra } = useFiltros('embarcados', linhas, FILTROS);
@@ -63,7 +64,7 @@ export function Embarcados({ d }: { d: DadosVenda }) {
         ['Acerto', acertado ? brl(acertado.liquido) : '—', aAcertar ? `${aAcertar} ${aAcertar === 1 ? 'embarque' : 'embarques'} a acertar` : 'tudo acertado'],
         ['Perto do planejado', comPlano.length ? `${noPrazo} de ${comPlano.length}` : '—', comPlano.length ? 'até 7 dias da data' : 'nenhum tinha plano no site'],
       ]} />}
-      <TabelaPaginada titulo="Embarques" linhas={filtradas} colunas={COLUNAS} chave={(x) => x.id} nomeExportacao="embarques" buscaPlaceholder="Lote ou frigorífico" vazio="Nenhum embarque com estes filtros." />
+      <TabelaPaginada titulo="Embarques" linhas={filtradas} colunas={COLUNAS} chave={(x) => x.id} nomeExportacao="embarques" buscaPlaceholder="Lote ou frigorífico" vazio={linhas.length ? 'Nenhum embarque com estes filtros.' : `Nenhum embarque desde ${dataBR(INICIO)}. Eles entram aqui quando o Multbovinos registrar a venda.`} />
     </section>
   </>;
 }

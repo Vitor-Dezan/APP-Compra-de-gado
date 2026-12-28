@@ -1,3 +1,4 @@
+import { INICIO } from '../../../src/dominio/venda/inicio';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { banco } from '../../../src/dados/banco-local';
@@ -91,7 +92,7 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
   const meses = [...new Set(linhas.map((x) => x.c.dataEmbarque.slice(0, 7)))];
   return (
     <>
-      <Titulo titulo="Lotes e embarques" sub={ver === 'embarcados' ? 'Embarques registrados no Multbovinos' : `${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><button type="button" className="btn-sec" aria-expanded={avisos} onClick={() => setAvisos(!avisos)}>Avisos de embarque</button><BotaoRobo /><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
+      <Titulo titulo="Lotes e embarques" sub={ver === 'embarcados' ? `Embarques registrados no Multbovinos desde ${dataBR(INICIO)}` : `${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><button type="button" className="btn-sec" aria-expanded={avisos} onClick={() => setAvisos(!avisos)}>Avisos de embarque</button><BotaoRobo /><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
       {avisos && <AvisosEmbarque d={d} />}
       <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados'], ['semlote', `Compras sem lote (${semLote.length})`]] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
       {ver === 'semlote' ? <section className="painel">

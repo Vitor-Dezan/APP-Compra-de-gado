@@ -81,6 +81,8 @@ export interface Posicao extends Partial<Carimbo> {
   /** nº deste aparte e total de apartes da compra (vazio = compra sem aparte) */
   aparte?: number;
   apartes?: number;
+  /** parte de uma compra que já estava aqui, separada para vender em outro mês */
+  separadaDe?: string;
   /** liga os apartes de uma compra lançada aqui na mão */
   grupo?: string;
   /** compra do app: cabeças da pesagem e da negociação, e mortos + faltantes na chegada */

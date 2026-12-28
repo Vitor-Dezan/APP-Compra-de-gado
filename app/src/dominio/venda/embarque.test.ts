@@ -1,3 +1,4 @@
+import { desdeOInicio } from './inicio';
 import { describe, expect, it } from 'vitest';
 import { acertosDoRelatorio, animaisDoRelatorio, resumirEmbarques, resumirLotes } from '../../integracoes/multbovinos-lotes';
 import { avisosDoDia, diaMaisPerto, diaSemana, ID_DIAS, textoDias } from './dia-embarque';
@@ -104,6 +105,12 @@ describe('acerto do frigorífico', () => {
   it('relatório de animais não é confundido com o do acerto', () => {
     expect(acertosDoRelatorio([{ nome: 'R', linhas: [cab] }])).toBeNull();
   });
+});
+
+it('Embarcados começa em 28/12/2026, mas o que saiu antes segue fora da fazenda', () => {
+  const e = (data: string) => ({ id: data, lote: 'ROO-1', data, sexo: 'Macho', raca: 'NELORE', cabecas: 4 });
+  expect(desdeOInicio([e('2026-12-27'), e('2026-12-28'), e('2027-01-05')]).map((x) => x.data)).toEqual(['2026-12-28', '2027-01-05']);
+  expect(comEmbarques([lote({})], [e('2026-12-27')], [])[0].embarcadoEm).toBe('2026-12-27');
 });
 
 describe('dia do embarque', () => {

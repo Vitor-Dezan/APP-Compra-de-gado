@@ -25,6 +25,10 @@ export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usua
   const t = db.table(tabela);
   await db.transaction('rw', t, async () => {
     const antes = (await t.get(reg.id)) as Registros[K] | undefined;
+    // compra de gado só entra pelo aplicativo de compra; aqui só se divide uma que já existe
+    const p = reg as Partial<PosicaoGravada>;
+    if (tabela === 'posicoes' && !antes && p.origem !== 'compra' && !(p.separadaDe && (await db.posicoes.get(p.separadaDe))))
+      throw new ErroDeRegra(['Compra de gado entra só pelo aplicativo de compra.']);
     const junto = { ...(base && antes ? juntar(base, reg, antes) : reg) };
     // embarque e acerto são só do Multbovinos: não ficam gravados no lote
     if (tabela === 'lotes') for (const k of ['embarcadoEm', 'embarques', 'acerto'] as const) delete (junto as Partial<Lote>)[k];
