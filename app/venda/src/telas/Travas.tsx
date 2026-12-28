@@ -7,8 +7,8 @@ import { useUsuario } from '../../../src/dados/sessao';
 import { excluirVenda, salvarVenda } from '../../../src/dados/venda';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
-import { ARROBAS_POR_CONTRATO, conferirMes } from '../../../src/dominio/venda/trava';
+import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, venceu, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
+import { ARROBAS_POR_CONTRATO, conferirMes, vencimentoTrava } from '../../../src/dominio/venda/trava';
 import { bancosUsados, fazendaDaTrava, mesBR, mesCurto, nomeFazenda, nomesParaLote, type DadosVenda } from '../dados';
 import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { Duplo, Erros, Escolha, EscolhaBanco, Numero, Numeros, Texto, Tipo, Titulo } from '../ui';
@@ -21,17 +21,17 @@ const PONTOS: Record<Ferramenta, string> = {
   acumulador: 'Fechamento abaixo do gatilho: o dia não trava. Acima do nível: trava o dobro da quantidade.',
   knockin: 'Garante o piso e deixa ganhar na alta até a barreira. Se ela for tocada, o preço volta a ficar preso no piso.',
 };
-type Linha = { t: Trava; fazenda?: string };
+type Linha = { t: Trava; fazenda?: string; hoje: string };
 const COLUNAS: Coluna<Linha>[] = [
   { id: 'trava', titulo: 'Trava', texto: ({ t }) => `${nomeFerramenta(t.ferramenta)} ${t.contraparte}`, celula: ({ t }) => <Duplo forte a={t.contraparte || '—'} b={<Tipo f={t.ferramenta} />} /> },
-  { id: 'venc', titulo: 'Vencimento', texto: ({ t }) => t.mesVencimento, celula: ({ t }) => mesCurto(t.mesVencimento) },
+  { id: 'venc', titulo: 'Vencimento', texto: ({ t }) => t.mesVencimento, celula: ({ t }) => dataBR(vencimentoTrava(t.mesVencimento)) },
   { id: 'lote', titulo: 'Lote', texto: ({ t }) => [t.lote, t.pedido].filter(Boolean).join(' · ') || '—', celula: ({ t }) => <Duplo a={t.lote ?? '—'} b={t.pedido} /> },
   { id: 'fazenda', titulo: 'Fazenda', texto: ({ fazenda }) => nomeFazenda(fazenda), visivel: false },
   { id: 'data', titulo: 'Negociada em', texto: ({ t }) => t.data, celula: ({ t }) => dataBR(t.data) },
   { id: 'contratos', titulo: 'Contratos', numero: true, texto: ({ t }) => num(t.contratos, 0) },
   { id: 'abertos', titulo: 'Em aberto', numero: true, texto: ({ t }) => num(contratosAbertos(t), 0), celula: ({ t }) => <strong>{num(contratosAbertos(t), 0)}</strong> },
   { id: 'final', titulo: 'Valor final R$/@', numero: true, texto: ({ t }) => brl(precoFinalTrava(t)) },
-  { id: 'situacao', titulo: 'Situação', texto: ({ t }) => situacaoTrava(t), celula: ({ t }) => <span className={'chip s-' + situacaoTrava(t).toLowerCase()}>{situacaoTrava(t)}</span> },
+  { id: 'situacao', titulo: 'Situação', texto: ({ t, hoje }) => situacaoTrava(t, hoje), celula: ({ t, hoje }) => <span className={'chip s-' + situacaoTrava(t, hoje).toLowerCase()}>{situacaoTrava(t, hoje)}</span> },
   { id: 'resultado', titulo: 'Resultado', numero: true, texto: ({ t }) => (t.liquidacoes.length ? brl(resultadoTrava(t)) : '—'), celula: ({ t }) => (t.liquidacoes.length ? <span className={resultadoTrava(t) < 0 ? 'negativo' : 'positivo'}>{brl(resultadoTrava(t))}</span> : <span className="apagado">—</span>) },
 ];
 const FILTROS: Filtro<Linha>[] = [
@@ -43,9 +43,9 @@ export function ListaTravas({ d }: { d: DadosVenda }) {
   const ir = useNavigate();
   const [ver, setVer] = useState<'abertas' | 'encerradas' | 'todas'>('abertas');
   const linhas = useMemo(() => d.travas.filter((t) => ver === 'todas' || contratosAbertos(t) > 0 === (ver === 'abertas'))
-    .sort((a, b) => (ver === 'abertas' ? a.mesVencimento.localeCompare(b.mesVencimento) : b.data.localeCompare(a.data))).map((t) => ({ t, fazenda: fazendaDaTrava(d, t) })), [d, ver]);
+    .sort((a, b) => (ver === 'abertas' ? a.mesVencimento.localeCompare(b.mesVencimento) : b.data.localeCompare(a.data))).map((t) => ({ t, fazenda: fazendaDaTrava(d, t), hoje: d.hoje })), [d, ver]);
   const { filtradas, barra } = useFiltros('travas', linhas, FILTROS);
-  const abertos = filtradas.reduce((s, { t }) => s + contratosAbertos(t), 0);
+  const abertos = filtradas.reduce((s, { t }) => s + (venceu(t, d.hoje) ? 0 : contratosAbertos(t)), 0);
   return (
     <>
       <Titulo titulo="Travas" sub={`${num(abertos, 0)} contratos em aberto na lista, ${num(abertos * ARROBAS_POR_CONTRATO, 0)} @`} acoes={<Link className="btn" to="/travas/nova">Lançar trava</Link>} />
@@ -123,7 +123,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
   return (
     <>
       <Titulo voltar={['/travas', 'Travas']} titulo={inicial ? `${nomeFerramenta(t.ferramenta)} ${t.contraparte}` : 'Nova trava'}
-        sub={inicial && <>{situacaoTrava(t)}{posicao && <> · <Link to={`/compras/${encodeURIComponent(posicao.id)}`}>compra {posicao.pedido ?? posicao.fornecedor}</Link>{posicao.apartes && `, ${nomeAparte(posicao)}`}</>}{anterior && <> · <Link to={`/travas/${anterior.id}`}>rolada de {mesBR(anterior.mesVencimento)}</Link></>}{seguintes.map((s) => <span key={s.id}> · <Link to={`/travas/${s.id}`}>rolada para {mesBR(s.mesVencimento)}</Link></span>)}</>} />
+        sub={inicial && <>{situacaoTrava(t, d.hoje)}{posicao && <> · <Link to={`/compras/${encodeURIComponent(posicao.id)}`}>compra {posicao.pedido ?? posicao.fornecedor}</Link>{posicao.apartes && `, ${nomeAparte(posicao)}`}</>}{anterior && <> · <Link to={`/travas/${anterior.id}`}>rolada de {mesBR(anterior.mesVencimento)}</Link></>}{seguintes.map((s) => <span key={s.id}> · <Link to={`/travas/${s.id}`}>rolada para {mesBR(s.mesVencimento)}</Link></span>)}</>} />
       <section className="painel">
         <Numeros itens={[
           ['Quantidade', `${num(t.contratos * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.contratos, 0)} contratos`],
@@ -151,7 +151,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
           <Escolha r="Ferramenta" v={t.ferramenta} m={(v) => m({ ferramenta: v as Ferramenta })} op={FERRAMENTAS} />
           <EscolhaBanco r="Banco" v={t.contraparte} m={(v) => m({ contraparte: v })} bancos={bancosUsados(d.travas)} termo={t.ferramenta === 'termo'} />
           <Texto r="Data da negociação" tipo="date" v={t.data} m={(v) => m({ data: v ?? '' })} />
-          <Texto r="Mês de vencimento" tipo="month" v={t.mesVencimento} m={(v) => m({ mesVencimento: v ?? '' })} />
+          <Texto r="Mês de vencimento" tipo="month" v={t.mesVencimento} m={(v) => m({ mesVencimento: v ?? '' })} dica={t.mesVencimento ? `Termina em ${dataBR(vencimentoTrava(t.mesVencimento))}, último dia do mês.` : undefined} />
           <Numero r="Contratos (330 @ cada)" inteiro v={t.contratos} m={(v) => m({ contratos: v ?? 0 })} />
           <Numero r="Valor travado (R$/@)" v={t.valorTravado || undefined} m={(v) => m({ valorTravado: v ?? 0 })} />
           <Numero r="Base (%)" pct v={t.base} m={(v) => m({ base: v })} />

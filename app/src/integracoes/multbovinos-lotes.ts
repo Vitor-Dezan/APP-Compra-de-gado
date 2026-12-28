@@ -31,7 +31,7 @@ export function animaisDoRelatorio(abas: Aba[], sisbov: CampoSisbov = 'Data Iden
   for (const aba of abas) {
     const c = comCabecalho(aba.linhas, ['Lote Finalidade']);
     if (!c) continue;
-    if (c.tem('Data de embarque')) throw new Error('Este arquivo é a planilha de planejamento. Use o botão "Importar planilha".');
+    if (c.tem('Data de embarque')) throw new Error('Este arquivo é a planilha de planejamento. Use a Carga inicial, mais abaixo.');
     return c.corpo.flatMap((l) => {
       const v = (k: (typeof CAMPOS_MULTBOVINOS)[number]) => l?.[c.col(k)];
       const lote = t(v('Lote Finalidade'));

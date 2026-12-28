@@ -3,12 +3,13 @@ import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
 import { useUsuario } from '../../../src/dados/sessao';
 import { desfazerLiquidacao, liquidarTrava } from '../../../src/dados/venda';
-import { contratosAbertos, contratosDoLote, resultadoTrava, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
+import { contratosAbertos, contratosDoLote, resultadoTrava, venceu, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
+import { vencimentoTrava } from '../../../src/dominio/venda/trava';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { Erros, Numero, Texto } from '../ui';
 import { Rolagem } from './Rolagem';
 
-const NOME = { liquidacao: 'Liquidação', rolagem: 'Rolagem', caducou: 'Caducou' };
+const NOME = { liquidacao: 'Liquidação', rolagem: 'Rolagem' };
 
 /** O que já foi encerrado de uma trava. */
 export function Encerrados({ t, desfazer }: { t: Trava; desfazer?: (x: Liquidacao) => void }) {
@@ -18,13 +19,13 @@ export function Encerrados({ t, desfazer }: { t: Trava; desfazer?: (x: Liquidaca
     {desfazer && <button type="button" className="link" onClick={() => { if (confirm('Desfazer este lançamento?')) desfazer(x); }}>Desfazer</button>}</li>; })}</ul>;
 }
 
-/** Liquidar, rolar ou dar como caducada uma trava. Com `lote`, já sugere só a parte dele. */
+/** Liquidar ou rolar uma trava. Com `lote`, já sugere só a parte dele. */
 export function Encerramento(p: { t: Trava; hoje: string; lote?: string; embarque?: string; equilibrio?: number | null; acaoInicial?: Liquidacao['tipo']; podeRolar?: boolean; aoRolar: (id: string) => void }) {
   const u = useUsuario();
   const { t } = p;
   const abertos = contratosAbertos(t);
   const daqui = p.lote ? Math.min(abertos, Math.round(contratosDoLote(t, p.lote))) || undefined : abertos;
-  const inicio = () => ({ data: p.hoje, contratos: daqui as number | undefined, preco: undefined as number | undefined });
+  const inicio = () => ({ data: venceu(t, p.hoje) ? vencimentoTrava(t.mesVencimento) : p.hoje, contratos: daqui as number | undefined, preco: undefined as number | undefined });
   const [acao, setAcao] = useState(p.acaoInicial);
   const [l, setL] = useState(inicio);
   const [erros, setErros] = useState<string[]>([]);
@@ -35,9 +36,10 @@ export function Encerramento(p: { t: Trava; hoje: string; lote?: string; embarqu
     setErros([]); setAviso('');
     try { await f(); setAcao(undefined); setAviso(ok); } catch (x) { setErros(errosDe(x)); }
   }
-  const botoes = ([['liquidacao', 'Liquidar'], ['rolagem', 'Rolar derivativo'], ['caducou', 'Caducou']] as const).filter(([k]) => k !== 'rolagem' || p.podeRolar !== false);
+  const botoes = ([['liquidacao', 'Liquidar'], ['rolagem', 'Rolar derivativo']] as const).filter(([k]) => k !== 'rolagem' || p.podeRolar !== false);
   return (
     <div className="encerramento">
+      {abertos > 0 && t.mesVencimento && <p className="sub">{venceu(t, p.hoje) ? `Terminou em ${dataBR(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação.` : `Termina em ${dataBR(vencimentoTrava(t.mesVencimento))}, último dia do mês.`}</p>}
       <Encerrados t={t} desfazer={(x) => void tentar(() => desfazerLiquidacao(banco, u, t.id, x.id), 'Lançamento desfeito.')} />
       {abertos > 0 && <div className="segmentado">{botoes.map(([k, r]) => <button type="button" key={k} aria-pressed={acao === k} className={acao === k ? 'ativo' : ''} onClick={() => abrir(acao === k ? undefined : k)}>{r}</button>)}</div>}
       {abertos > 0 && acao === 'rolagem' && <Rolagem key={abertos} t={t} hoje={p.hoje} lote={p.lote} embarque={p.embarque} equilibrio={p.equilibrio} aoCancelar={() => abrir()} aoRolar={(id) => { abrir(); p.aoRolar(id); }} />}
@@ -45,7 +47,7 @@ export function Encerramento(p: { t: Trava; hoje: string; lote?: string; embarqu
         <div className="grade-campos">
           <Texto r="Data do encerramento" tipo="date" v={l.data} m={(v) => setL({ ...l, data: v ?? '' })} />
           <Numero r="Contratos encerrados" inteiro v={l.contratos} m={(v) => setL({ ...l, contratos: v })} dica={`${num(abertos, 0)} em aberto. Pode ser parcial.`} />
-          {acao !== 'caducou' && <Numero r="Preço de liquidação (R$/@)" v={l.preco} m={(v) => setL({ ...l, preco: v })} />}
+          <Numero r="Preço de liquidação (R$/@)" v={l.preco} m={(v) => setL({ ...l, preco: v })} />
         </div>
         {previa != null && t.ferramenta !== 'termo' && <p className={'avaliacao ' + (previa < 0 ? 'atencao' : 'bom')}><b>{brl(previa)}</b> {previa < 0 ? 'a pagar. O mercado subiu; a venda física sai por preço maior. Leia os dois juntos.' : 'a receber.'}</p>}
         <div className="acoes-rodape">

@@ -92,6 +92,12 @@ export function pontoEquilibrio(p: { compra: number; producao: number; juros?: n
 
 /* ------------------------------------------- etapa 4: conferência e liquidação */
 
+/** Todo derivativo termina no último dia do mês do contrato. */
+export function vencimentoTrava(mes: string): string {
+  const [a, m] = mes.split('-').map(Number);
+  return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+}
+
 export type SituacaoMes = 'casada' | 'rolar' | 'vence_depois';
 
 /** O vencimento da trava deve ser o mesmo mês do embarque previsto. */

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { dataBR, num } from '../../../src/ui/formato';
-import { caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, posicoesSemLote } from '../../../src/dominio/venda/plataforma';
+import { caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, posicoesSemLote, venceu } from '../../../src/dominio/venda/plataforma';
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
 import { mesCurto, nomeFazenda, URL_COMPRA, type DadosVenda } from '../dados';
 import { GraficoExposicao, Titulo } from '../ui';
@@ -68,7 +68,7 @@ export default function Painel({ d }: { d: DadosVenda }) {
         <div className="bloco"><b>Produção travada</b><small>{num(producao, 0)} @ a vender</small><span className="valor">{num(pct * 100, 0)}<sub>%</sub></span><div className="medidor" aria-hidden="true"><i style={{ width: `${pct * 100}%` }} /></div></div>
         <Bloco icone="alert" titulo="Sem trava" sub="Exposto ao preço do dia" valor={num(sem / ARROBAS_POR_CONTRATO, 0)} un="contratos" pe={`${num(sem, 0)} @`} />
         <Bloco para="/compras" icone="cart" titulo="Compras a travar" sub="Contratos a executar" valor={num(pendentes, 0)} />
-        <Bloco para="/travas" icone="locked" titulo="Travas" sub="Contratos em aberto" valor={num(f.travas.reduce((s, t) => s + contratosAbertos(t), 0), 0)} />
+        <Bloco para="/travas" icone="locked" titulo="Travas" sub="Contratos em aberto" valor={num(f.travas.reduce((s, t) => s + (venceu(t, d.hoje) ? 0 : contratosAbertos(t)), 0), 0)} />
         <Bloco para="/lotes" icone="shipping-status" titulo="Lotes e embarques" sub="Lotes na fazenda" valor={num(f.lotes.filter((l) => !l.embarcadoEm).length, 0)} />
         <Bloco para="/caixa" icone="money-bills" titulo="Caixa" sub={proximo ? `A receber em ${mesCurto(proximo.mes)}` : 'A receber'} valor={v >= 1e6 ? num(v / 1e6, 1) : num(v / 1e3, 0)} un={v >= 1e6 ? 'mi' : 'mil'} pe={proximo?.lotesSemPreco ? `${proximo.lotesSemPreco} lotes sem preço` : 'em reais'} />
       </div>

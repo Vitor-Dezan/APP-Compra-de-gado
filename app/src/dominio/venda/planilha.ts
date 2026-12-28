@@ -120,14 +120,15 @@ export function lerPlanilha(abas: Aba[]): Importacao {
       const mesVencimento = `${ano}-${String(mes).padStart(2, '0')}`;
       const situacao = norm(v('Situação'));
       const dataLiq = dataISO(v('Data Lançamento')) ?? `${mesVencimento}-28`;
-      const q = (n: number, tipo: Liquidacao['tipo']): Liquidacao[] => (n > 0 ? [{ id: 'planilha', data: dataLiq, contratos: Math.min(n, contratos), preco: tipo === 'caducou' ? undefined : numero(v('Liquidado / NDF')), tipo }] : []);
+      const q = (n: number, tipo: Liquidacao['tipo']): Liquidacao[] => (n > 0 ? [{ id: 'planilha', data: dataLiq, contratos: Math.min(n, contratos), preco: numero(v('Liquidado / NDF')), tipo }] : []);
       const exec = numero(v('Contratos Executados'));
       const parcialRolada = Number(situacao.match(/rolagem parcial \((\d+)\)/)?.[1] ?? 0);
       const liquidacoes = parcialRolada ? q(parcialRolada, 'rolagem')
         : /rolagem/.test(situacao) ? q(contratos, 'rolagem')
-        : /caduc/.test(situacao) ? q(contratos, 'caducou')
         : /parcial/.test(situacao) ? q(exec ?? 0, 'liquidacao')
-        : /liquidad/.test(situacao) ? q(contratos, 'liquidacao') : [];
+        : /liquidad|caduc/.test(situacao) ? q(contratos, 'liquidacao')
+        // sem situação escrita: vale a quantidade da coluna Liquidação
+        : q(numero(v('Liquidação')) ?? 0, 'liquidacao');
       const bonus = ['EU R$', 'Hilton R$', 'C', 'Couro R$'].reduce((s, t) => s + (numero(v(t)) ?? 0), 0);
       const [nomeOp, quem] = op.split(/\s+-\s+/);
       r.travas.push({

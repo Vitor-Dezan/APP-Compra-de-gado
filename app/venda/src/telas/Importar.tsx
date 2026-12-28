@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
 import { useUsuario } from '../../../src/dados/sessao';
-import { aplicarMultbovinos, importarPlanilha, type ResultadoMultbovinos } from '../../../src/dados/venda';
-import { lerPlanilha, type Importacao } from '../../../src/dominio/venda/planilha';
+import { aplicarMultbovinos, type ResultadoMultbovinos } from '../../../src/dados/venda';
 import { lerExcel } from '../../../src/integracoes/ler-excel';
 import { animaisDoRelatorio, CAMPOS_MULTBOVINOS, resumirLotes, type CampoSisbov, type LoteMultbovinos } from '../../../src/integracoes/multbovinos-lotes';
 import { dataBR, num } from '../../../src/ui/formato';
 import type { DadosVenda } from '../dados';
 import { Erros, Escolha, Titulo } from '../ui';
+import { Inicio } from './Inicio';
 import { SituacaoRobo } from './Robo';
 
 function Arquivo(p: { texto: string; aoLer: (f: File) => Promise<void> }) {
@@ -19,29 +19,11 @@ function Arquivo(p: { texto: string; aoLer: (f: File) => Promise<void> }) {
 
 export default function Importar({ d }: { d: DadosVenda }) {
   const u = useUsuario();
-  const [imp, setImp] = useState<Importacao>();
-  const [erroP, setErroP] = useState<string[]>([]);
-  const [avisoP, setAvisoP] = useState('');
   const [sisbov, setSisbov] = useState<CampoSisbov>('Data Certificação SISBOV');
   const [mb, setMb] = useState<LoteMultbovinos[]>();
   const [resMb, setResMb] = useState<ResultadoMultbovinos>();
   const [erroM, setErroM] = useState<string[]>([]);
 
-  async function lerPlan(f: File) {
-    setErroP([]); setAvisoP(''); setImp(undefined);
-    try {
-      const r = lerPlanilha(await lerExcel(f));
-      if (!r.posicoes.length && !r.travas.length && !r.lotes.length) throw new Error('Não achei as abas Compras de Gado, BOI FIXADO nem Planejamento e execução neste arquivo.');
-      setImp(r);
-    } catch (x) { setErroP(errosDe(x)); }
-  }
-  async function gravarPlan() {
-    try {
-      const r = await importarPlanilha(banco, u, imp!);
-      setAvisoP(`${r.novos} registros novos, ${r.atualizados} atualizados${r.mantidos ? ` e ${r.mantidos} mantidos como foram alterados aqui` : ''}.`);
-      setImp(undefined);
-    } catch (x) { setErroP(errosDe(x)); }
-  }
   async function lerMb(f: File) {
     setErroM([]); setResMb(undefined); setMb(undefined);
     try { setMb(resumirLotes(animaisDoRelatorio(await lerExcel(f), sisbov), d.hoje)); } catch (x) { setErroM(errosDe(x)); }
@@ -75,16 +57,7 @@ export default function Importar({ d }: { d: DadosVenda }) {
           {!!resMb.repetidos.length && <p className="info">Há mais de um lote ativo com o mesmo nome, por isso não atualizei: {resMb.repetidos.join(', ')}.</p>}
           {!!resMb.novos.length && <><p className="info">{resMb.novos.length} {resMb.novos.length === 1 ? 'lote entra' : 'lotes entram'} com o plano da calculadora. <Link to="/lotes">Ver lotes</Link></p></>}</>}
       </section>
-      <section className="painel">
-        <h2>Planilha de planejamento</h2>
-        <p className="sub">Lê as abas Compras de Gado, BOI FIXADO e Planejamento e execução. Pode importar de novo: atualiza sem duplicar e respeita o que já foi alterado aqui.</p>
-        <Arquivo texto="Escolher planilha" aoLer={lerPlan} />
-        <Erros e={erroP} />
-        {avisoP && <p className="ok" role="status">{avisoP}</p>}
-        {imp && <><p className="info">Encontrei {imp.posicoes.length} compras, {imp.travas.length} travas e {imp.lotes.length} lotes.</p>
-          {!!imp.ignoradas.length && <details><summary>{imp.ignoradas.length} linhas ficaram de fora</summary><ul>{imp.ignoradas.map((x, i) => <li key={i}>{x.aba}: {x.linha || 'linha sem nome'} ({x.motivo})</li>)}</ul></details>}
-          <div className="acoes-rodape"><button type="button" className="btn" onClick={() => void gravarPlan()}>Importar tudo</button><button type="button" className="btn-sec" onClick={() => setImp(undefined)}>Cancelar</button></div></>}
-      </section>
+      <Inicio d={d} Arquivo={Arquivo} />
     </>
   );
 }

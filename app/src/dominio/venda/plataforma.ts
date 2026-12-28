@@ -11,7 +11,7 @@ import { APARTE_PADRAO, estimarAparte } from '../compra/aparte';
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import type { AnimalPesado, Carimbo, Cotacao, Desembarque, GTA, Negociacao, Oportunidade, ParametrosAparte } from '../compra/tipos';
 import { visaoOportunidade } from '../compra/visao-oportunidade';
-import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba } from './trava';
+import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba, vencimentoTrava } from './trava';
 
 export type Ferramenta = 'ndf' | 'termo' | 'acumulador' | 'knockin';
 export const FERRAMENTAS: { id: Ferramenta; nome: string; cor: string }[] = [
@@ -99,7 +99,7 @@ export interface Liquidacao {
   contratos: number;
   /** preço de liquidação, R$/@ */
   preco?: number;
-  tipo: 'liquidacao' | 'rolagem' | 'caducou';
+  tipo: 'liquidacao' | 'rolagem';
   /** rolagem só de um dos lotes da trava: ele sai desta e segue na nova */
   loteRolado?: string;
   /** trava dividida: lote que foi encerrado neste lançamento */
@@ -421,7 +421,7 @@ export const nomeAparte = (p: Pick<Posicao, 'aparte' | 'apartes'>) => (p.apartes
 
 export const contratosLiquidados = (t: Trava) => t.liquidacoes.reduce((s, l) => s + l.contratos, 0);
 export const contratosAbertos = (t: Trava) => Math.max(0, t.contratos - contratosLiquidados(t));
-/** contratos que protegem ou protegeram (os rolados contam na trava nova; os que caducaram, não) */
+/** contratos que protegem ou protegeram (os rolados contam na trava nova) */
 const contratosDaTrava = (t: Trava) => t.contratos - t.liquidacoes.filter((l) => l.tipo !== 'liquidacao').reduce((s, l) => s + l.contratos, 0);
 
 /** contratos em aberto de cada lote, quando a trava é dividida entre vários */
@@ -443,18 +443,20 @@ export function precoFinalTrava(t: Trava): number {
 export function resultadoTrava(t: Trava): number {
   if (t.ferramenta === 'termo') return 0;
   return t.liquidacoes.reduce((s, l) => {
-    if (l.preco == null || l.tipo === 'caducou') return s;
+    if (l.preco == null) return s;
     const r = resultadoNDF(t.valorTravado, l.preco, l.contratos);
     // knock-in sem tocar a barreira: garante o piso e não paga na alta
     return s + (t.ferramenta === 'knockin' && !t.tocouBarreira ? Math.max(0, r) : r);
   }, 0);
 }
 
-export type SituacaoTrava = 'Aberta' | 'Parcial' | 'Liquidada' | 'Rolada' | 'Caducou';
-export function situacaoTrava(t: Trava): SituacaoTrava {
+export type SituacaoTrava = 'Aberta' | 'Parcial' | 'Liquidada' | 'Rolada' | 'Vencida';
+/** passou do último dia do mês com contrato em aberto: não protege mais, só falta o preço de liquidação */
+export const venceu = (t: Trava, hoje: string) => contratosAbertos(t) > 0 && !!t.mesVencimento && vencimentoTrava(t.mesVencimento) < hoje;
+export function situacaoTrava(t: Trava, hoje?: string): SituacaoTrava {
+  if (hoje && venceu(t, hoje)) return 'Vencida';
   if (!t.liquidacoes.length) return 'Aberta';
   if (contratosAbertos(t) > 0) return 'Parcial';
-  if (t.liquidacoes.every((l) => l.tipo === 'caducou')) return 'Caducou';
   return t.liquidacoes.every((l) => l.tipo === 'rolagem') ? 'Rolada' : 'Liquidada';
 }
 
@@ -491,6 +493,21 @@ export function avaliarNivel(p: Pick<Posicao, 'precoPrevisto' | 'equilibrio'>, p
   if (p.precoPrevisto != null) return { tipo: 'bom', texto: 'Cobre o preço previsto na compra.' };
   if (p.equilibrio != null) return { tipo: 'bom', texto: 'Acima do ponto de equilíbrio.' };
   return { tipo: 'sem_base', texto: 'Sem preço previsto nem ponto de equilíbrio para comparar.' };
+}
+
+/**
+ * Vale sempre o lote do Multbovinos: cabeças e retrato do último relatório. Se
+ * mais da metade saiu de uma vez, o lote embarcou: guarda a quantidade do plano
+ * para o embarque ser registrado com ela.
+ */
+export function comRelatorio(lotes: Lote[], lotesMb: LoteMultbovinos[]): Lote[] {
+  const mb = new Map(lotesMb.map((m) => [m.nome, m.retrato]));
+  return lotes.map((l) => {
+    const r = l.embarcadoEm ? undefined : mb.get(normalizarLote(l.nome));
+    if (!r) return l;
+    const vivos = l.cabecas - (l.mortes ?? 0);
+    return { ...l, multbovinos: r, cabecas: r.cabecas < vivos / 2 ? l.cabecas : r.cabecas + (l.mortes ?? 0) };
+  });
 }
 
 export const cabecasDoLote = (l: Pick<Lote, 'cabecas' | 'mortes' | 'enfermos'>) => Math.max(0, l.cabecas - (l.mortes ?? 0) - (l.enfermos ?? 0));
@@ -578,7 +595,7 @@ export function exposicao(posicoes: Posicao[], lotes: Lote[], travas: Trava[], h
   }
   for (const t of travas) {
     const a = contratosAbertos(t) * ARROBAS_POR_CONTRATO;
-    if (!a) continue;
+    if (!a || venceu(t, hoje)) continue;
     const x = doMes(t.mesVencimento);
     x.travado[t.ferramenta] += a;
     x.totalTravado += a;
@@ -614,8 +631,8 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
   const a: Aviso[] = [];
   const daqui = (dias: number) => somarDias(hoje, dias);
   for (const t of travas) {
-    if (contratosAbertos(t) > 0 && t.mesVencimento < hoje.slice(0, 7))
-      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} de ${rotulo(t.mesVencimento)} (${t.lote || t.pedido || 'sem lote'}) ainda tem ${contratosAbertos(t)} contratos em aberto.` });
+    if (venceu(t, hoje))
+      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${t.lote || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${contratosAbertos(t)} contratos.` });
   }
   for (const l of lotes) {
     if (l.embarcadoEm) {
@@ -627,13 +644,13 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
     const c = contaLote(l, travas);
     if (c.dataEmbarque < hoje) a.push({ nivel: 'grave', tipo: 'Embarque atrasado', rota: `/lotes/${l.id}`, texto: `${l.nome}: embarque era ${br(c.dataEmbarque)}. Registre o embarque ou ajuste os dias.` });
     for (const t of c.travas) {
-      if (contratosAbertos(t) && t.mesVencimento >= hoje.slice(0, 7) && conferirMes(t.mesVencimento, c.dataEmbarque) === 'rolar')
+      if (contratosAbertos(t) && !venceu(t, hoje) && conferirMes(t.mesVencimento, c.dataEmbarque) === 'rolar')
         a.push({ nivel: 'grave', tipo: 'Rolar trava', rota: `/lotes/${l.id}?rolar=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });
     }
     if (c.noventena && !c.noventena.atende) a.push({ nivel: 'grave', tipo: 'Noventena', rota: `/lotes/${l.id}`, texto: `${l.nome} só libera em ${br(c.noventena.liberadoEm)}, depois do embarque de ${br(c.dataEmbarque)}.` });
     if (!l.frigorifico && c.dataEmbarque <= daqui(45)) a.push({ nivel: 'atencao', tipo: 'Frigorífico', rota: `/lotes/${l.id}`, texto: `${l.nome} embarca em ${br(c.dataEmbarque)} e está sem frigorífico.` });
-    if (l.multbovinos && l.multbovinos.cabecas !== c.cabecasVenda)
-      a.push({ nivel: 'atencao', tipo: 'Quantidade', rota: `/lotes/${l.id}`, texto: `${l.nome}: ${c.cabecasVenda} cabeças no plano e ${l.multbovinos.cabecas} no Multbovinos.` });
+    if (l.multbovinos && l.multbovinos.cabecas !== l.cabecas - (l.mortes ?? 0))
+      a.push({ nivel: 'atencao', tipo: 'Quantidade', rota: `/lotes/${l.id}`, texto: `${l.nome}: ${l.cabecas - (l.mortes ?? 0)} cabeças no plano e ${l.multbovinos.cabecas} no Multbovinos. Se já embarcou, registre o embarque.` });
   }
   for (const p of posicoes) {
     const c = contaPosicao(p, travas);

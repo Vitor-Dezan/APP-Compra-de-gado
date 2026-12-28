@@ -8,6 +8,7 @@ import type { Usuario } from '../dominio/compra/tipos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
 import { contratosAbertos, contratosDoLote, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, travasSemLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { vencimentoTrava } from '../dominio/venda/trava';
 
 export type TabelaVenda = 'posicoes' | 'travas' | 'lotes';
 interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote }
@@ -60,9 +61,10 @@ export async function escolherApartes(db: BancoLocal, u: Usuario, compra: Compra
 function validarLiquidacao(t: Trava, l: Omit<Liquidacao, 'id'>) {
   const erros: string[] = [];
   if (!l.data) erros.push('Informe a data.');
+  else if (t.mesVencimento && l.data > vencimentoTrava(t.mesVencimento)) erros.push(`Esta trava termina em ${vencimentoTrava(t.mesVencimento).split('-').reverse().join('/')}. A data não pode ser depois disso.`);
   if (!(l.contratos > 0)) erros.push('Informe quantos contratos.');
   else if (l.contratos > contratosAbertos(t)) erros.push(`A trava tem só ${contratosAbertos(t)} contratos em aberto.`);
-  if (l.tipo !== 'caducou' && t.ferramenta !== 'termo' && !(l.preco && l.preco > 0)) erros.push('Informe o preço de liquidação.');
+  if (t.ferramenta !== 'termo' && !(l.preco && l.preco > 0)) erros.push('Informe o preço de liquidação.');
   if (erros.length) throw new ErroDeRegra(erros);
 }
 
@@ -120,7 +122,7 @@ export async function rolarTrava(
 export interface ResultadoImportar { novos: number; atualizados: number; mantidos: number }
 
 /** Importa a planilha. O que já foi alterado na plataforma não é sobrescrito. */
-export async function importarPlanilha(db: BancoLocal, u: Usuario, imp: Importacao): Promise<ResultadoImportar> {
+export async function importarPlanilha(db: BancoLocal, u: Usuario, imp: Pick<Importacao, 'posicoes' | 'travas' | 'lotes'>): Promise<ResultadoImportar> {
   exigirPerfil(u);
   const r = { novos: 0, atualizados: 0, mantidos: 0 };
   await db.transaction('rw', db.posicoes, db.travas, db.lotes, async () => {

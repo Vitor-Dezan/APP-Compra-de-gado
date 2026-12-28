@@ -22,12 +22,15 @@ describe('travas', () => {
     expect(resultadoTrava(trava({ ferramenta: 'knockin', liquidacoes: l }))).toBe(0);
     expect(resultadoTrava(trava({ ferramenta: 'knockin', tocouBarreira: true, liquidacoes: l }))).toBeLessThan(0);
   });
-  it('parcial, rolada e caducada', () => {
-    const q = (tipo: 'rolagem' | 'caducou', contratos: number) => [{ id: '1', data: '2027-07-01', contratos, tipo }];
+  it('parcial e rolada; no dia seguinte ao fim do mês está vencida', () => {
+    const q = (tipo: 'rolagem', contratos: number) => [{ id: '1', data: '2027-07-01', contratos, tipo }];
     expect(situacaoTrava(trava({ liquidacoes: q('rolagem', 3) }))).toBe('Parcial');
     expect(contratosAbertos(trava({ liquidacoes: q('rolagem', 3) }))).toBe(4);
     expect(situacaoTrava(trava({ liquidacoes: q('rolagem', 7) }))).toBe('Rolada');
-    expect(situacaoTrava(trava({ liquidacoes: q('caducou', 7) }))).toBe('Caducou');
+    expect(situacaoTrava(trava(), '2027-07-31')).toBe('Aberta');
+    expect(situacaoTrava(trava(), '2027-08-01')).toBe('Vencida');
+    expect(exposicao([], [], [trava()], '2027-08-01')).toEqual([]);
+    expect(situacaoTrava(trava({ liquidacoes: q('rolagem', 7) }), '2027-08-01')).toBe('Rolada');
   });
   it('preço final soma base, bonificação e desconta a opção', () => {
     expect(precoFinalTrava(trava({ valorTravado: 400, base: -0.02, bonificacoes: 5, custoOpcao: 2.5 }))).toBeCloseTo(394.5, 6);
