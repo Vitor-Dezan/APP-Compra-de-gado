@@ -21,6 +21,7 @@ import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMu
 import { fFazenda, fDia, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { AvisosEmbarque } from './AvisosEmbarque';
 import { Embarcados, PlanejadoRealizado } from './Embarcados';
+import { EntradaEngorda } from './Engorda';
 import { Encerramento } from './Encerramento';
 import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Titulo } from '../ui';
 import { BotaoRobo } from './Robo';
@@ -81,7 +82,7 @@ const FILTROS: Filtro<Linha>[] = [
 
 export function ListaLotes({ d }: { d: DadosVenda }) {
   const ir = useNavigate();
-  const [ver, setVer] = useState<'fazenda' | 'programacao' | 'embarcados' | 'semlote'>('fazenda');
+  const [ver, setVer] = useState<'fazenda' | 'engorda' | 'programacao' | 'embarcados' | 'semlote'>('fazenda');
   const [avisos, setAvisos] = useState(false);
   const todas = useMemo(() => d.lotes.filter((l) => !l.embarcadoEm).map((l) => ({ l, c: contaLote(l, d.travas) }))
     .sort((a, b) => a.c.dataEmbarque.localeCompare(b.c.dataEmbarque)), [d]);
@@ -92,9 +93,9 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
   const meses = [...new Set(linhas.map((x) => x.c.dataEmbarque.slice(0, 7)))];
   return (
     <>
-      <Titulo titulo="Lotes e embarques" sub={ver === 'embarcados' ? `Embarques registrados no Multbovinos desde ${dataBR(INICIO)}` : `${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><button type="button" className="btn-sec" aria-expanded={avisos} onClick={() => setAvisos(!avisos)}>Avisos de embarque</button><BotaoRobo /><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
+      <Titulo titulo="Lotes e embarques" sub={ver === 'embarcados' ? `Embarques registrados no Multbovinos desde ${dataBR(INICIO)}` : ver === 'engorda' ? 'Programação de quem sai da recria' : `${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><button type="button" className="btn-sec" aria-expanded={avisos} onClick={() => setAvisos(!avisos)}>Avisos de embarque</button><BotaoRobo /><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
       {avisos && <AvisosEmbarque d={d} />}
-      <div className="segmentado">{([['fazenda', 'Na fazenda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados'], ['semlote', `Compras sem lote (${semLote.length})`]] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
+      <div className="segmentado">{([['fazenda', 'Na fazenda'], ['engorda', 'Entrada na engorda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados'], ['semlote', `Compras sem lote (${semLote.length})`]] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
       {ver === 'semlote' ? <section className="painel">
         <h2>Compras sem lote finalidade</h2>
         <p className="sub">O lote nasce com o GMD da recria e da engorda, os dias, o rendimento e os custos usados para calcular a compra.</p>
@@ -104,7 +105,7 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
           <Link className="btn-sec" to={`/lotes/novo?posicao=${encodeURIComponent(p.id)}`}>Criar lote</Link>
         </li>)}</ul>
         {!semLote.length && <p className="sub">Todas as compras já têm lote finalidade.</p>}
-      </section> : ver === 'embarcados' ? <Embarcados d={d} /> : <>
+      </section> : ver === 'embarcados' ? <Embarcados d={d} /> : ver === 'engorda' ? <EntradaEngorda d={d} /> : <>
       {barra}
       <section className="painel">
         {ver === 'fazenda' && calculados > 0 && <p className="sub">{calculados} {calculados === 1 ? 'lote veio' : 'lotes vieram'} do Multbovinos com o plano da calculadora: GMD, dias, rendimento e custos. Abra o lote para ajustar.{d.semPlano.length > 0 && ` Sem peso ou premissa para calcular: ${d.semPlano.map((m) => m.nome).join(', ')}.`}</p>}

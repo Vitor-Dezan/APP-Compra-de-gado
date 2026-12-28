@@ -183,3 +183,12 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .numeros + .tabela-paginada, .numeros + p { margin-top: 20px; }
 .linha-tempo > * { align-content: start; }
 .barra-filtros .btn-sec { justify-content: center; text-align: center; }
+
+/* animais na engorda, mês a mês */
+.rolagem-tabela { overflow-x: auto; }
+.engorda-meses { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.engorda-meses th, .engorda-meses td { padding: 8px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--linha); font-weight: 400; }
+.engorda-meses thead th { color: var(--rotulo); }
+.engorda-meses tr > th:first-child { text-align: left; position: sticky; left: 0; background: #fff; color: var(--rotulo); }
+.engorda-meses .total td, .engorda-meses .total th { font-weight: 700; color: var(--texto); border-bottom: 0; }
+.topo-aparte + .programacao { margin-top: 20px; }
