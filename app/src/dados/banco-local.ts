@@ -4,7 +4,8 @@
  * Cada registro guarda `sincronizado` para a fila de envio ao Supabase.
  */
 import Dexie, { type Table } from 'dexie';
-import type { Lote, PosicaoGravada, Trava } from '../dominio/venda/plataforma';
+import type { Embarque, Lote, PosicaoGravada, Trava } from '../dominio/venda/plataforma';
+import type { AvisoEmbarque } from '../dominio/venda/dia-embarque';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type {
   AnimalPesado,
@@ -56,6 +57,11 @@ export class BancoLocal extends Dexie {
   /** último retrato de cada lote finalidade do Multbovinos (id = nome) */
   lotesMultbovinos!: Table<LoteMultbovinos & { id: string; alteradoEm?: string; alteradoPor?: string } & ControleSync, string>;
 
+  /** vendas registradas no Multbovinos, por lote e dia */
+  embarques!: Table<Embarque & ControleSync, string>;
+  /** dias de embarque e avisos cadastrados */
+  avisosEmbarque!: Table<AvisoEmbarque & ControleSync, string>;
+
   constructor(nome = 'compra-gado') {
     super(nome);
     this.version(1).stores({
@@ -91,6 +97,12 @@ export class BancoLocal extends Dexie {
       lotesMultbovinos: 'id, sincronizado',
     }).upgrade(async (tx) => {
       // a versão antiga pulava estas coleções ao baixar: recomeça a leitura da nuvem
+      await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
+    });
+    this.version(7).stores({
+      embarques: 'id, sincronizado',
+      avisosEmbarque: 'id, sincronizado',
+    }).upgrade(async (tx) => {
       await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
     });
   }

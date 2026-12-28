@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { BancoLocal } from './banco-local';
 import { criarParceiro, importarBPs } from './cadastros';
-import { aplicarMultbovinos, criarLote, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda, trocarFrigorifico } from './venda';
+import { aplicarMultbovinos, criarLote, gravarEmbarques, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda, trocarFrigorifico } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
 import { contaLote, contratosAbertos, contratosDoLote, rotaEncerrar, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
 
@@ -127,6 +127,14 @@ describe('gravação da venda', () => {
     await salvarVenda(db, u, 'lotes', { ...lote('a', 'ROO-1'), frigorifico: 'F' });
     expect(await importarPlanilha(db, u, imp)).toEqual({ novos: 0, atualizados: 2, mantidos: 1 });
     expect((await db.lotes.get('a'))?.frigorifico).toBe('F');
+  });
+  it('embarque repetido não grava de novo; o que mudou vai para a nuvem', async () => {
+    const db = novo();
+    const e = { id: '2026-12-10-ROO-1', lote: 'ROO-1', data: '2026-12-10', sexo: 'Macho', raca: 'NELORE', cabecas: 100, pesoKg: 560, dias: undefined };
+    expect(await gravarEmbarques(db, u, [e])).toBe(1);
+    expect(await gravarEmbarques(db, u, [{ ...e }])).toBe(0);
+    expect(await gravarEmbarques(db, u, [{ ...e, cabecas: 120 }])).toBe(1);
+    expect(await db.embarques.get(e.id)).toMatchObject({ cabecas: 120, sincronizado: 0 });
   });
   it('Multbovinos atualiza o lote ativo e devolve o que falta cadastrar', async () => {
     const db = novo();

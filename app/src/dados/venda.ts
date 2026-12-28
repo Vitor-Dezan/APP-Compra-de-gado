@@ -3,15 +3,16 @@ import type { BancoLocal } from './banco-local';
 import { ErroDeRegra } from './compra';
 import { novoId } from './oportunidades';
 import { podeFazer } from './sessao';
-import { juntar } from './sincronizacao';
+import { igual, juntar } from './sincronizacao';
 import type { Usuario } from '../dominio/compra/tipos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
-import { contratosAbertos, contratosDoLote, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, travasSemLote, type CompraDoApp, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { contratosAbertos, contratosDoLote, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, travasSemLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import type { AvisoEmbarque } from '../dominio/venda/dia-embarque';
 import { vencimentoTrava } from '../dominio/venda/trava';
 
-export type TabelaVenda = 'posicoes' | 'travas' | 'lotes';
-interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote }
+export type TabelaVenda = 'posicoes' | 'travas' | 'lotes' | 'avisosEmbarque';
+interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote; avisosEmbarque: AvisoEmbarque }
 const agora = () => new Date().toISOString();
 
 function exigirPerfil(u: Usuario) {
@@ -189,13 +190,28 @@ export async function aplicarMultbovinos(db: BancoLocal, u: Usuario, lotes: Lote
       else if (ativos.length > 1) r.repetidos.push(m.nome);
       else if (ativos.length) {
         const l = ativos[0];
-        const dataSisbov = l.dataSisbov ?? (m.retrato.semSisbov ? undefined : m.retrato.dataSisbov);
+        const dataSisbov = sisbovDoLote(m.retrato) ?? l.dataSisbov;
         await db.lotes.put({ ...l, multbovinos: m.retrato, dataSisbov, alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
         r.atualizados.push(l.nome);
       }
     }
   });
   return r;
+}
+
+/** Embarques do Multbovinos: grava só o que é novo ou mudou. */
+export async function gravarEmbarques(db: BancoLocal, u: Usuario, embarques: Embarque[]): Promise<number> {
+  exigirPerfil(u);
+  return db.transaction('rw', db.embarques, async () => {
+    const antes = await db.embarques.bulkGet(embarques.map((e) => e.id));
+    const mudou = embarques.flatMap((e, k) => {
+      const a = antes[k];
+      if (a) { const { sincronizado: _s, criadoEm: _c, criadoPor: _p, alteradoEm: _e, alteradoPor: _q, ...x } = a; if (igual(x, e)) return []; }
+      return [{ ...e, criadoEm: a?.criadoEm ?? agora(), criadoPor: a?.criadoPor ?? u.id, ...(a && { alteradoEm: agora(), alteradoPor: u.id }), sincronizado: 0 as const }];
+    });
+    await db.embarques.bulkPut(mudou);
+    return mudou.length;
+  });
 }
 
 /** Compras finalizadas no app de compra, com tudo o que a venda precisa. */

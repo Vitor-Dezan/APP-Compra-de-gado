@@ -145,3 +145,40 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .aviso-robo.andando, .aviso-robo.ok { background: #e3efdf; color: #24471f; }
 .situacao-robo.velho { background: #fff4d6; }
 .aviso-robo { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: #fff4d6; color: #4a3608; }
+
+/* filtros com marcar e desmarcar */
+.barra-filtros { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.filtro { position: relative; min-width: 0; display: grid; gap: 4px; color: var(--rotulo); font-size: 14px; }
+.filtro.ativo > span { color: var(--destaque); font-weight: 700; }
+.abre-filtro { width: 100%; min-height: 36px; padding: 6px 28px 6px 12px; text-align: left; font: inherit; color: var(--texto, #131e29); background: #fff; border: 1px solid #a8b2bd; border-bottom-color: #556b82; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; }
+.abre-filtro::after { content: ''; position: absolute; right: 12px; top: 13px; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.filtro.ativo .abre-filtro { background: var(--selecao); border-color: var(--destaque); font-weight: 700; }
+.lista-filtro { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 100%; width: max-content; max-width: min(340px, 86vw); padding: 10px 12px; background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgb(19 30 41 / 24%); }
+.lista-filtro input[type='search'] { width: 100%; margin: 6px 0; }
+.lista-filtro ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.lista-filtro li { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 34px; }
+.lista-filtro li .check { flex: 1; margin: 0; padding: 0; font-weight: 400; color: inherit; }
+.acoes-filtro { display: flex; justify-content: space-between; gap: 16px; }
+
+/* dia do embarque */
+.duplo small.dia-ruim, .dia-ruim { color: #a45d00 !important; font-weight: 700; }
+.programacao time small { display: block; font-size: 11px; line-height: 1.2; letter-spacing: 0; }
+.dias-semana { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0; }
+.dias-semana .check { margin: 0; }
+.lista-avisos { list-style: none; margin: 10px 0; padding: 0; }
+.lista-avisos li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-top: 1px solid var(--linha); }
+.lista-avisos small { display: block; color: var(--rotulo); }
+
+/* entrada na engorda */
+.entrada-engorda { display: grid; gap: 8px; background: var(--info-f); border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+.entrada-engorda > span { font-size: 13px; color: var(--rotulo); }
+.entrada-engorda ul { list-style: none; margin: 0; padding: 0; background: #fff; border-radius: 8px; }
+.entrada-engorda li { display: grid; grid-template-columns: 1.1fr 1fr 1.4fr auto; gap: 6px 14px; align-items: center; padding: 8px 12px; }
+.entrada-engorda li + li { border-top: 1px solid var(--linha); }
+.entrada-engorda li small { display: block; color: var(--rotulo); }
+.entrada-engorda li.sugerida { box-shadow: inset 3px 0 0 var(--verde); }
+@media (max-width: 640px) { .entrada-engorda li { grid-template-columns: 1fr 1fr; } .barra-filtros { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filtro:nth-child(even) .lista-filtro { left: auto; right: 0; } }
+
+.numeros + .tabela-paginada, .numeros + p { margin-top: 20px; }
+.linha-tempo > * { align-content: start; }
+.barra-filtros .btn-sec { justify-content: center; text-align: center; }

@@ -5,11 +5,11 @@ import { num } from '../../src/ui/formato';
 import { FERRAMENTAS, type Ferramenta, type MesExposicao } from '../../src/dominio/venda/plataforma';
 import { mesCurto } from './dados';
 
-export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => void; tipo?: string; lista?: string[]; largo?: boolean; dica?: string }) {
+export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => void; tipo?: string; lista?: string[]; largo?: boolean; dica?: string; travado?: boolean }) {
   const id = 'l-' + p.r.replace(/\W+/g, '');
   return (
     <label className={p.largo ? 'largo' : ''}>{p.r}
-      <input type={p.tipo ?? 'text'} value={p.v ?? ''} list={p.lista ? id : undefined} onChange={(e) => p.m(e.target.value || undefined)} />
+      <input type={p.tipo ?? 'text'} value={p.v ?? ''} list={p.lista ? id : undefined} disabled={p.travado} onChange={(e) => p.m(e.target.value || undefined)} />
       {p.lista && <datalist id={id}>{p.lista.map((x) => <option key={x} value={x} />)}</datalist>}
       {p.dica && <small>{p.dica}</small>}
     </label>

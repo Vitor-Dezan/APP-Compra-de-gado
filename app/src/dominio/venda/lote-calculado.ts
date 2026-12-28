@@ -7,7 +7,7 @@ import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import { RACAS } from '../compra/cadastros-padrao';
 import { diasEntre, somarDias } from '../compra/datas';
 import { BASE_PADRAO, calcular, regraDe, type BasePremissas } from '../precificacao/motor';
-import { normalizarLote, premissasDe, type Lote } from './plataforma';
+import { normalizarLote, premissasDe, sisbovDoLote, type Lote } from './plataforma';
 
 const arred = (n: number, casas: number) => Math.round(n * 10 ** casas) / 10 ** casas;
 export const idLoteCalculado = (nome: string) => `mb-${nome.replace(/[^A-Z0-9]+/gi, '-')}`;
@@ -60,7 +60,7 @@ export function lotesCalculados(lotesMb: LoteMultbovinos[], gravados: Pick<Lote,
     if (!plano) { semPlano.push(m); continue; }
     lotes.push({
       id: idLoteCalculado(m.nome), nome: m.nome, fazenda: fazenda!, sexo: m.sexo, raca: m.raca, cabecas: m.retrato.cabecas, baia: m.retrato.local,
-      dataSisbov: m.retrato.semSisbov ? undefined : m.retrato.dataSisbov, multbovinos: m.retrato, ...plano,
+      dataSisbov: sisbovDoLote(m.retrato), multbovinos: m.retrato, ...plano,
     } as Lote);
   }
   return { lotes, semPlano };

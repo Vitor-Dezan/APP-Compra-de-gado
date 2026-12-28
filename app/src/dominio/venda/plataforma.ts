@@ -11,6 +11,7 @@ import { APARTE_PADRAO, estimarAparte } from '../compra/aparte';
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import type { AnimalPesado, Carimbo, Cotacao, Desembarque, GTA, Negociacao, Oportunidade, ParametrosAparte } from '../compra/tipos';
 import { visaoOportunidade } from '../compra/visao-oportunidade';
+import { avisosDoDia, diaSemana, type AvisoEmbarque } from './dia-embarque';
 import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba, vencimentoTrava } from './trava';
 
 export type Ferramenta = 'ndf' | 'termo' | 'acumulador' | 'knockin';
@@ -141,6 +142,31 @@ export interface Trava extends Partial<Carimbo> {
   observacao?: string;
 }
 
+export interface Pesagem { data: string; pesoKg: number; animais: number }
+
+/** Animais de um lote vendidos no mesmo dia, pelo Multbovinos. */
+export interface Embarque extends Partial<Carimbo> {
+  id: string;
+  lote: string;
+  data: string;
+  sexo: string;
+  raca: string;
+  propriedade?: string;
+  cabecas: number;
+  pesoKg?: number;
+  frigorifico?: string;
+  /** recepção */
+  pesoInicialKg?: number;
+  dataInicial?: string;
+  /** pesagem antes do embarque: a entrada na engorda */
+  pesoEngordaKg?: number;
+  dataEngorda?: string;
+  /** dias da recepção ao embarque */
+  dias?: number;
+  gpd?: number;
+  gpdEngorda?: number;
+}
+
 /** Retrato do lote no Multbovinos, trazido pelo Gerador de Relatórios. */
 export interface RetratoMultbovinos {
   em: string;
@@ -150,8 +176,14 @@ export interface RetratoMultbovinos {
   pesoInicialKg?: number;
   ultimoPesoKg?: number;
   dataUltimoPeso?: string;
-  /** entrada no SISBOV do último animal: é ele que segura a noventena */
+  /** recepção, segunda e última pesagem, do jeito que a maioria do lote passou */
+  pesagens?: Pesagem[];
+  /** ganho de peso diário, da recepção à última pesagem */
+  gpd?: number;
+  /** certificação no SISBOV do lote: é ela que segura a noventena */
   dataSisbov?: string;
+  /** poucos animais certificados depois do lote: liberam mais tarde e não seguram os outros */
+  sisbovDepois?: { animais: number; data: string };
   semSisbov: number;
   fornecedores: string[];
 }
@@ -192,6 +224,10 @@ export interface Lote extends Partial<Carimbo> {
   valorCompraCab?: number;
   /** embarque realizado */
   embarcadoEm?: string;
+  /** o que o Multbovinos registrou na venda deste lote */
+  embarques?: Embarque[];
+  /** cabeças que estavam no plano quando o lote embarcou */
+  cabecasPlano?: number;
   ov?: string;
   recebimentoEm?: string;
   /** acerto do frigorífico, R$ */
@@ -268,7 +304,7 @@ export function comMultbovinos(l: Partial<Lote>, m: LoteMultbovinos, fazenda?: s
   const t = m.retrato;
   const saida: Partial<Lote> = {
     ...l, nome: m.nome, fazenda: fazenda ?? l.fazenda, sexo: m.sexo || l.sexo, raca: m.raca || l.raca, cabecas: t.cabecas, multbovinos: t,
-    dataSisbov: l.dataSisbov ?? (t.semSisbov ? undefined : t.dataSisbov),
+    dataSisbov: sisbovDoLote(t) ?? l.dataSisbov,
   };
   if (l.recria) {
     const { data, pesoKg, gmd, dias, pasto } = l.recria;
@@ -508,31 +544,76 @@ export function comRelatorio(lotes: Lote[], lotesMb: LoteMultbovinos[]): Lote[] 
     const r = l.embarcadoEm ? undefined : mb.get(normalizarLote(l.nome));
     if (!r) return l;
     const vivos = l.cabecas - (l.mortes ?? 0);
-    return { ...l, multbovinos: r, cabecas: r.cabecas < vivos / 2 ? l.cabecas : r.cabecas + (l.mortes ?? 0) };
+    return { ...l, multbovinos: r, dataSisbov: sisbovDoLote(r) ?? l.dataSisbov, cabecas: r.cabecas < vivos / 2 ? l.cabecas : r.cabecas + (l.mortes ?? 0) };
   });
 }
+
+/** Parte do lote que pode ficar de fora sem mudar a data do SISBOV dele. */
+export const POUCOS_ANIMAIS = 0.05;
+/** Certificação que vale para o lote; sem data se faltam mais que uns poucos animais. */
+export const sisbovDoLote = (r: Pick<RetratoMultbovinos, 'dataSisbov' | 'semSisbov' | 'cabecas'>) => (r.semSisbov > r.cabecas * POUCOS_ANIMAIS ? undefined : r.dataSisbov);
+
+export type SituacaoNoventena = 'liberado' | 'aguarda' | 'nao_atende';
+/** `embarcou`: conta o dia em que saiu. Na fazenda, data que já passou é liberado, mesmo com o embarque atrasado. */
+export function situacaoNoventena(n: { liberadoEm: string; atende: boolean }, hoje: string, embarcou = false): SituacaoNoventena {
+  if (embarcou) return n.atende ? 'liberado' : 'nao_atende';
+  return n.liberadoEm <= hoje ? 'liberado' : n.atende ? 'aguarda' : 'nao_atende';
+}
+
+/**
+ * Junta o que o Multbovinos registrou de venda. Saiu mais do que ficou na
+ * fazenda: o lote embarcou, com a data e as cabeças de lá. Venda anterior à
+ * entrada do lote é de outro lote com o mesmo nome.
+ */
+export function comEmbarques(lotes: Lote[], embarques: Embarque[], lotesMb: LoteMultbovinos[]): Lote[] {
+  const naFazenda = new Map(lotesMb.map((m) => [m.nome, m.retrato.cabecas]));
+  const porLote = new Map<string, Embarque[]>();
+  for (const e of embarques) porLote.set(e.lote, [...(porLote.get(e.lote) ?? []), e]);
+  return lotes.map((l) => {
+    const nome = normalizarLote(l.nome);
+    const es = (porLote.get(nome) ?? []).filter((e) => e.data >= (l.recria?.data ?? l.engordaData ?? '')).sort((a, b) => a.data.localeCompare(b.data));
+    if (!es.length) return l;
+    const total = es.reduce((s, e) => s + e.cabecas, 0);
+    if (!l.embarcadoEm && total <= (naFazenda.get(nome) ?? 0)) return { ...l, embarques: es };
+    return { ...l, embarques: es, embarcadoEm: es.at(-1)!.data, cabecas: total, mortes: undefined, enfermos: undefined, cabecasPlano: l.cabecasPlano ?? cabecasDoLote(l) };
+  });
+}
+
+/** Ganho de peso diário. */
+export const gpdDe = (de?: { data: string; pesoKg?: number }, ate?: { data: string; pesoKg?: number }) => {
+  const dias = de && ate ? diasEntre(de.data, ate.data) : 0;
+  return dias > 0 && de!.pesoKg && ate!.pesoKg ? (ate!.pesoKg - de!.pesoKg) / dias : undefined;
+};
 
 /** A pesagem do Multbovinos serve como entrada na terminação até 90 dias antes ou depois do planejado. */
 export const DIAS_PESAGEM_TERMINACAO = 90;
 
-/** Última pesagem do lote no Multbovinos, comparada com a entrada planejada na engorda. */
-export function pesagemTerminacao(l: Pick<Lote, 'recria'>, planejada: string, r?: RetratoMultbovinos) {
-  if (!r?.dataUltimoPeso || !r.ultimoPesoKg) return null;
-  const dias = diasEntre(planejada, r.dataUltimoPeso);
-  return {
-    data: r.dataUltimoPeso, pesoKg: arred(r.ultimoPesoKg, 1), local: r.local,
-    /** negativo = pesado antes do planejado */
-    dias, serve: Math.abs(dias) <= DIAS_PESAGEM_TERMINACAO,
-    /** não foi pesado de novo desde que chegou */
-    daChegada: !!l.recria && r.dataUltimoPeso <= l.recria.data,
-  };
+export interface EntradaPossivel extends Pesagem { ordem: number; /** negativo = antes do planejado */ dias: number; perto: boolean; sugerida: boolean }
+
+/**
+ * Pesagens do lote para escolher a entrada na engorda. A primeira é a recepção,
+ * a segunda vem poucos dias depois, e a terceira é a sugerida, se estiver
+ * perto do planejado.
+ */
+export function entradasPossiveis(r: RetratoMultbovinos | undefined, planejada: string): EntradaPossivel[] {
+  const v = r?.pesagens ?? [
+    ...(r?.dataEntrada && r.pesoInicialKg ? [{ data: r.dataEntrada, pesoKg: r.pesoInicialKg, animais: r.cabecas }] : []),
+    ...(r?.dataUltimoPeso && r.ultimoPesoKg && r.dataUltimoPeso !== r.dataEntrada ? [{ data: r.dataUltimoPeso, pesoKg: r.ultimoPesoKg, animais: r.cabecas }] : []),
+  ];
+  return v.map((p, k) => {
+    const dias = diasEntre(planejada, p.data);
+    const perto = Math.abs(dias) <= DIAS_PESAGEM_TERMINACAO;
+    return { ...p, pesoKg: arred(p.pesoKg, 1), ordem: k + 1, dias, perto, sugerida: k === 2 && perto };
+  });
 }
 
+/** Lote que entrou no site depois de embarcar só tem o que sobrou na fazenda: isso não é plano. */
+const planoCabecas = (l: Lote) => (l.cabecasPlano == null ? cabecasDoLote(l) : l.cabecasPlano >= cabecasDoLote(l) / 2 ? l.cabecasPlano : undefined);
 export const cabecasDoLote = (l: Pick<Lote, 'cabecas' | 'mortes' | 'enfermos'>) => Math.max(0, l.cabecas - (l.mortes ?? 0) - (l.enfermos ?? 0));
 
 export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
   const real = l.engordaData && l.engordaPesoKg;
-  const p = projetarLote({
+  const plano = projetarLote({
     dataEntradaRecria: l.recria?.data ?? l.engordaData ?? dataLocal(new Date()),
     pesoEntradaKg: l.recria?.pesoKg ?? l.engordaPesoKg ?? 0,
     recria: { dias: l.recria?.dias ?? 0, gmd: l.recria?.gmd ?? 0 },
@@ -540,7 +621,13 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
     rc: l.rc, cabecas: cabecasDoLote(l),
     engordaReal: real ? { data: l.engordaData, pesoKg: l.engordaPesoKg } : undefined,
   });
-  const embarque = l.embarcadoEm ?? l.embarqueNegociado ?? p.dataEmbarque;
+  const p = { ...plano };
+  const planejado = l.embarqueNegociado ?? p.dataEmbarque;
+  const embarque = l.embarcadoEm ?? planejado;
+  // embarcou: vale o peso da balança, não o projetado
+  const pesoReal = l.embarcadoEm ? media((l.embarques ?? []).map((e) => ({ x: e.pesoKg, q: e.cabecas }))) : undefined;
+  if (pesoReal) { const porCabeca = (pesoReal * l.rc) / 15; Object.assign(p, { pesoSaidaKg: pesoReal, arrobasPorCabeca: porCabeca, arrobas: porCabeca * cabecasDoLote(l), contratos: (porCabeca * cabecasDoLote(l)) / ARROBAS_POR_CONTRATO }); }
+  const inicio = l.recria ?? (real ? { data: l.engordaData!, pesoKg: l.engordaPesoKg! } : undefined);
   const recebimento = l.recebimentoEm ?? somarDias(embarque, 31);
   const ligadas = travasDoLote(l, travas);
   // trava dividida entre vários lotes: parte igual para cada um
@@ -556,6 +643,10 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
     /** entrada na engorda projetada pela recria, mesmo depois de lançar a real */
     engordaProjetada: l.recria && l.recria.data ? { data: somarDias(l.recria.data, l.recria.dias), pesoKg: l.recria.pesoKg + l.recria.gmd * l.recria.dias } : undefined,
     precoDerivativo: precoDasTravas,
+    /** o que foi travado, antes da base, da bonificação e da opção */
+    precoTravado: media(ligadas.map((t) => ({ x: t.valorTravado, q: contratosDaTrava(t) }))),
+    /** o que estava planejado, para comparar com o realizado */
+    plano: { data: planejado, pesoKg: plano.pesoSaidaKg, cabecas: planoCabecas(l), gpd: gpdDe(inicio, { data: plano.dataEmbarque, pesoKg: plano.pesoSaidaKg }) },
     dataRecebimento: recebimento, cabecasVenda: cabecasDoLote(l), travas: ligadas, contratosTravados,
     preco, precoEhTrava: l.precoVenda == null && preco != null,
     faturamento: preco != null ? preco * p.arrobas : undefined,
@@ -629,7 +720,7 @@ export function exposicao(posicoes: Posicao[], lotes: Lote[], travas: Trava[], h
 
 export interface Aviso {
   nivel: 'grave' | 'atencao';
-  tipo: 'Rolar trava' | 'Trava vencida' | 'Falta travar' | 'Noventena' | 'Frigorífico' | 'Embarque atrasado' | 'Quantidade' | 'Recebimento' | 'Preço';
+  tipo: 'Rolar trava' | 'Trava vencida' | 'Falta travar' | 'Noventena' | 'Dia do embarque' | 'Liquidar trava' | 'Frigorífico' | 'Embarque atrasado' | 'Quantidade' | 'Recebimento' | 'Preço';
   texto: string;
   /** tela que resolve */
   rota: string;
@@ -645,7 +736,7 @@ export function rotaEncerrar(t: Trava, lotes: Lote[]): string {
 }
 
 /** A "Conferência entre as etapas" do processo, feita sozinha. */
-export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string): Aviso[] {
+export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string, avisosEmbarque: AvisoEmbarque[] = []): Aviso[] {
   const a: Aviso[] = [];
   const daqui = (dias: number) => somarDias(hoje, dias);
   for (const t of travas) {
@@ -655,6 +746,8 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
   for (const l of lotes) {
     if (l.embarcadoEm) {
       const c = contaLote(l, travas);
+      for (const t of c.travas) if (l.embarques?.length && nomesDeLote(t.lote).length === 1 && contratosAbertos(t) && !venceu(t, hoje))
+        a.push({ nivel: 'grave', tipo: 'Liquidar trava', rota: `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarcou em ${br(l.embarcadoEm)} e a trava (${nomeFerramenta(t.ferramenta)}) ainda tem ${contratosAbertos(t)} contratos em aberto.` });
       if (l.ov && !l.recebido && l.acerto == null && c.dataRecebimento < hoje)
         a.push({ nivel: 'atencao', tipo: 'Recebimento', rota: `/lotes/${l.id}`, texto: `${l.nome}: recebimento previsto para ${br(c.dataRecebimento)} ainda sem acerto.` });
       continue;
@@ -665,7 +758,11 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
       if (contratosAbertos(t) && !venceu(t, hoje) && conferirMes(t.mesVencimento, c.dataEmbarque) === 'rolar')
         a.push({ nivel: 'grave', tipo: 'Rolar trava', rota: `/lotes/${l.id}?rolar=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });
     }
-    if (c.noventena && !c.noventena.atende) a.push({ nivel: 'grave', tipo: 'Noventena', rota: `/lotes/${l.id}`, texto: `${l.nome} só libera em ${br(c.noventena.liberadoEm)}, depois do embarque de ${br(c.dataEmbarque)}.` });
+    if (c.noventena && situacaoNoventena(c.noventena, hoje) === 'nao_atende') a.push({ nivel: 'grave', tipo: 'Noventena', rota: `/lotes/${l.id}`, texto: `${l.nome} só libera em ${br(c.noventena.liberadoEm)}, depois do embarque de ${br(c.dataEmbarque)}.` });
+    if (c.dataEmbarque >= hoje && c.dataEmbarque <= daqui(30)) {
+      const dia = avisosDoDia(c.dataEmbarque, avisosEmbarque, l);
+      if (dia.length) a.push({ nivel: 'atencao', tipo: 'Dia do embarque', rota: `/lotes/${l.id}`, texto: `${l.nome} embarca em ${br(c.dataEmbarque)} (${diaSemana(c.dataEmbarque)}). ${dia.join(' ')}` });
+    }
     if (!l.frigorifico && c.dataEmbarque <= daqui(45)) a.push({ nivel: 'atencao', tipo: 'Frigorífico', rota: `/lotes/${l.id}`, texto: `${l.nome} embarca em ${br(c.dataEmbarque)} e está sem frigorífico.` });
     if (l.multbovinos && l.multbovinos.cabecas !== l.cabecas - (l.mortes ?? 0))
       a.push({ nivel: 'atencao', tipo: 'Quantidade', rota: `/lotes/${l.id}`, texto: `${l.nome}: ${l.cabecas - (l.mortes ?? 0)} cabeças no plano e ${l.multbovinos.cabecas} no Multbovinos. Se já embarcou, registre o embarque.` });

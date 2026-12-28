@@ -10,6 +10,7 @@ import sql6 from '../../../supabase/migrations/0006_baias_recepcao.sql?raw';
 import sql5 from '../../../supabase/migrations/0005_gestor_ve_usuarios.sql?raw';
 import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
 import sql7 from '../../../supabase/migrations/0007_reimportar_arquivados.sql?raw';
+import sql9 from '../../../supabase/migrations/0009_embarques.sql?raw';
 import sql8 from '../../../supabase/migrations/0008_pedido_ao_robo.sql?raw';
 import { BancoLocal } from './banco-local';
 import { excluirGTA } from './compra';
@@ -17,7 +18,7 @@ import { abrirNegociacao } from './negociacoes';
 import { anexarArquivo, criarOportunidade, novoItem, salvarOportunidade } from './oportunidades';
 import { concluirPesagem, registrarAnimais } from './pesagem';
 import { contarPendentes, igual, juntar, recomecarParceiros, sincronizar, type Servidor } from './sincronizacao';
-import { aplicarMultbovinos, excluirVenda, importarPlanilha, liquidarTrava, salvarVenda } from './venda';
+import { aplicarMultbovinos, excluirVenda, importarPlanilha, liquidarTrava, salvarVenda, gravarEmbarques } from './venda';
 import { criarLocais } from './cadastros';
 import type { GTA, Perfil, Usuario } from '../dominio/compra/tipos';
 import type { Lote, Trava } from '../dominio/venda/plataforma';
@@ -75,6 +76,7 @@ beforeAll(async () => {
   await pg.exec(sql6);
   await pg.exec(sql7);
   await pg.exec(sql8);
+  await pg.exec(sql9);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -231,11 +233,17 @@ describe('segurança da base única', () => {
     await b.locaisRecepcao.put({ id: 'x', fazendaId: 'Verde', uso: 'lote', nome: 'INDEVIDO' });
     expect((await sincronizar(b, servidor(balanceiro))).negados).toBe(1);
     await aplicarMultbovinos(c, financeiro, [{ nome: 'ROO-7', sexo: 'Macho', raca: 'Nelore', retrato: { em: '2027-01-01', cabecas: 10, semSisbov: 0, fornecedores: [] } }]);
+    await gravarEmbarques(c, financeiro, [{ id: 'e', lote: 'ROO-7', data: '2027-01-01', sexo: 'Macho', raca: 'Nelore', cabecas: 10 }]);
+    await salvarVenda(c, financeiro, 'avisosEmbarque', { id: 'av', texto: 'Feriado', de: '2027-01-01' });
     expect((await sincronizar(c, servidor(financeiro))).negados).toBe(0);
     const [g, r] = [aparelho(), aparelho()];
     await sincronizar(g, servidor(gestor));
     await sincronizar(r, servidor(recepcao));
     expect([await g.lotesMultbovinos.count(), await r.lotesMultbovinos.count()]).toEqual([1, 0]);
+    expect([await g.embarques.count(), await g.avisosEmbarque.count(), await r.embarques.count(), await r.avisosEmbarque.count()]).toEqual([1, 1, 0, 0]);
+    await r.avisosEmbarque.put({ id: 'ind', texto: 'x', de: '2027-01-01', sincronizado: 0 });
+    await r.embarques.put({ id: 'ind', lote: 'X', data: '2027-01-01', sexo: '', raca: '', cabecas: 1, sincronizado: 0 });
+    expect((await sincronizar(r, servidor(recepcao))).negados).toBe(2);
   });
   it('sem login não lê nem grava; com login ninguém acessa a tabela direto', async () => {
     await expect(como(null, 'select * from baixar_registros(0)')).rejects.toThrow(/permission/);

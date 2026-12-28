@@ -7,7 +7,7 @@ import { comprasFinalizadas } from '../../src/dados/venda';
 import { hojeISO } from '../../src/dominio/compra/datas';
 import { FAZENDAS_CADASTRO } from '../../src/dominio/compra/cadastros-padrao';
 import type { LoteMultbovinos } from '../../src/integracoes/multbovinos-lotes';
-import { comApartes, comRelatorio, FAZENDAS_VENDA, juntarPosicoes, nomesDeLote, normalizarLote, posicoesDaCompra, type Posicao, type Trava } from '../../src/dominio/venda/plataforma';
+import { comApartes, comEmbarques, comRelatorio, FAZENDAS_VENDA, juntarPosicoes, nomesDeLote, normalizarLote, posicoesDaCompra, type Posicao, type Trava } from '../../src/dominio/venda/plataforma';
 
 /** endereço do app de compra (em teste, os dois rodam no mesmo servidor) */
 export const URL_COMPRA = (import.meta.env.VITE_URL_COMPRA as string | undefined) ?? '';
@@ -19,15 +19,17 @@ export function useVenda() {
   const travas = useLiveQuery(() => banco.travas.toArray(), []);
   const gravados = useLiveQuery(() => banco.lotes.toArray(), []);
   const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray().then(doUltimoRelatorio), []);
+  const embarques = useLiveQuery(() => banco.embarques.toArray(), []);
+  const avisosEmbarque = useLiveQuery(() => banco.avisosEmbarque.toArray(), []);
   const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').sortBy('nome'), []);
   return useMemo(() => {
-    if (!compras || !gravadas || !travas || !gravados || !lotesMb || !frigorificos) return null;
+    if (!compras || !gravadas || !travas || !gravados || !lotesMb || !frigorificos || !embarques || !avisosEmbarque) return null;
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));
     // lote do Multbovinos sem cadastro entra com o plano da calculadora
     const { lotes: calculados, semPlano } = lotesCalculados(lotesMb, gravados, fazendaDoMultbovinos);
-    const lotes = [...comRelatorio(gravados, lotesMb), ...calculados];
-    return { semPlano, gravados, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, frigorificos, hoje: hojeISO() };
-  }, [compras, gravadas, travas, gravados, lotesMb, frigorificos]);
+    const lotes = [...comRelatorio(comEmbarques(gravados, embarques, lotesMb), lotesMb), ...calculados];
+    return { semPlano, gravados, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, embarques, avisosEmbarque, frigorificos, hoje: hojeISO() };
+  }, [compras, gravadas, travas, gravados, lotesMb, frigorificos, embarques, avisosEmbarque]);
 }
 export type DadosVenda = NonNullable<ReturnType<typeof useVenda>>;
 
@@ -49,7 +51,7 @@ export function bancosUsados(travas: Trava[]): string[] {
 /** nomes para escolher o lote finalidade: os daqui e os do último relatório do Multbovinos */
 export const nomesParaLote = (d: DadosVenda) => [...new Set([...d.lotes.filter((l) => !l.embarcadoEm).map((l) => l.nome), ...d.lotesMb.map((m) => m.nome)])].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
 export const noMultbovinos = (d: DadosVenda, nome?: string) => (nome ? d.lotesMb.find((m) => m.nome === normalizarLote(nome)) : undefined);
-export const fazendaDoMultbovinos = (m: LoteMultbovinos) => FAZENDAS_VENDA.find((f) => (m.propriedade ?? '').toLowerCase().includes(f === 'JB' ? 'jotabasso' : f.toLowerCase()));
+export const fazendaDoMultbovinos = (m: Pick<LoteMultbovinos, 'propriedade'>) => FAZENDAS_VENDA.find((f) => (m.propriedade ?? '').toLowerCase().includes(f === 'JB' ? 'jotabasso' : f.toLowerCase()));
 
 export const nomeFazenda = (id?: string) => {
   const f = FAZENDAS_CADASTRO.find((x) => x.id === id);

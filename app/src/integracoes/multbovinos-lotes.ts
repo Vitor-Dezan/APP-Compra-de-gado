@@ -5,19 +5,25 @@
  * mais muda.
  */
 import { comCabecalho, dataISO, type Aba, type Celula } from '../dominio/venda/planilha';
-import { normalizarLote, type RetratoMultbovinos } from '../dominio/venda/plataforma';
+import { diasEntre } from '../dominio/compra/datas';
+import { gpdDe, normalizarLote, POUCOS_ANIMAIS, type Embarque, type Pesagem, type RetratoMultbovinos } from '../dominio/venda/plataforma';
 
 export interface AnimalMultbovinos {
   lote: string; propriedade?: string; local?: string; sexo?: string; raca?: string; fornecedor?: string; sisbov?: string;
   dataEntrada?: string; dataSisbov?: string; pesoInicialKg?: number; ultimoPesoKg?: number; dataUltimoPeso?: string;
+  dataPesoInicial?: string; penultimoPesoKg?: number; dataPenultimoPeso?: string;
+  dataVenda?: string; pesoVendaKg?: number; cliente?: string;
 }
 export interface FonteMultbovinos { buscarAnimais(): Promise<AnimalMultbovinos[]> }
 
 /** Títulos exatos dos campos do Gerador de Relatórios. */
 export const CAMPOS_MULTBOVINOS = [
   'Propriedade', 'Sexo', 'Raça', 'SISBOV', 'Data Identificação SISBOV', 'Data Certificação SISBOV', 'Fornecedor', 'Data Aquisição', 'Data Cadastro',
-  'Localidade Atual', 'Lote Finalidade', 'Data Peso Inicial', 'Peso Inicial', 'Data Último Peso', 'Último Peso',
+  'Localidade Atual', 'Lote Finalidade', 'Data Peso Inicial', 'Peso Inicial', 'Data Último Peso', 'Último Peso', 'Data Penúltimo Peso', 'Penúltimo Peso',
 ] as const;
+/** relatório dos vendidos: mesmos campos do lote e estes */
+export const CAMPOS_EMBARQUE = ['Data Venda', 'Peso Venda', 'Cliente'] as const;
+type Campo = (typeof CAMPOS_MULTBOVINOS)[number] | (typeof CAMPOS_EMBARQUE)[number];
 
 export type CampoSisbov = 'Data Identificação SISBOV' | 'Data Certificação SISBOV';
 
@@ -33,12 +39,15 @@ export function animaisDoRelatorio(abas: Aba[], sisbov: CampoSisbov = 'Data Iden
     if (!c) continue;
     if (c.tem('Data de embarque')) throw new Error('Este arquivo é a planilha de planejamento. Use a Carga inicial, mais abaixo.');
     return c.corpo.flatMap((l) => {
-      const v = (k: (typeof CAMPOS_MULTBOVINOS)[number]) => l?.[c.col(k)];
-      const lote = t(v('Lote Finalidade'));
+      const v = (k: Campo) => l?.[c.col(k)];
+      const dataVenda = dataISO(v('Data Venda'));
+      const lote = t(v('Lote Finalidade')) ?? (dataVenda && 'SEM LOTE');
       return lote ? [{
         lote, propriedade: t(v('Propriedade')), local: t(v('Localidade Atual')), sexo: t(v('Sexo')), raca: t(v('Raça')), fornecedor: t(v('Fornecedor')), sisbov: t(v('SISBOV')),
         dataEntrada: dataISO(v('Data Aquisição')) ?? dataISO(v('Data Cadastro')), dataSisbov: dataISO(v(sisbov)),
         pesoInicialKg: n(v('Peso Inicial')), ultimoPesoKg: n(v('Último Peso')), dataUltimoPeso: dataISO(v('Data Último Peso')),
+        dataPesoInicial: dataISO(v('Data Peso Inicial')), penultimoPesoKg: n(v('Penúltimo Peso')), dataPenultimoPeso: dataISO(v('Data Penúltimo Peso')),
+        dataVenda, pesoVendaKg: n(v('Peso Venda')), cliente: t(v('Cliente')),
       }] : [];
     });
   }
@@ -60,6 +69,58 @@ const comum = (v: (string | undefined)[]) => {
 const maior = (v: (string | undefined)[]) => v.filter(Boolean).sort().at(-1);
 const nomeSexo = (s?: string) => (/^f/i.test(s ?? '') ? 'Fêmea' : /^m/i.test(s ?? '') ? 'Macho' : (s ?? ''));
 
+
+/** As pesagens que o relatório traz de cada animal, da primeira à última, sem repetir o dia. */
+function pesagensDoAnimal(a: AnimalMultbovinos): { data: string; pesoKg: number }[] {
+  const m = new Map<string, number>();
+  for (const [data, peso] of [[a.dataPesoInicial, a.pesoInicialKg], [a.dataPenultimoPeso, a.penultimoPesoKg], [a.dataUltimoPeso, a.ultimoPesoKg]] as const) if (data && peso) m.set(data, peso);
+  return [...m].sort(([x], [y]) => x.localeCompare(y)).map(([data, pesoKg]) => ({ data, pesoKg }));
+}
+/** Primeira, segunda e última pesagem do lote. Pesagem de menos da metade não conta. */
+function pesagensDoLote(as: AnimalMultbovinos[]): Pesagem[] {
+  const todas = as.map(pesagensDoAnimal);
+  return [0, 1, 2].flatMap((k) => {
+    const x = todas.flatMap((p) => p[k] ?? []);
+    return x.length >= as.length / 2 ? [{ data: comum(x.map((i) => i.data))!, pesoKg: media(x.map((i) => i.pesoKg))!, animais: x.length }] : [];
+  });
+}
+/** Ganho por dia: média dos ganhos ÷ média dos dias, só dos animais com as duas pesagens. */
+function gpdMedio(v: [{ data?: string; pesoKg?: number }, { data?: string; pesoKg?: number }][]): number | undefined {
+  const x = v.filter(([a, b]) => gpdDe(a as { data: string }, b as { data: string }) != null);
+  const dias = x.reduce((s, [a, b]) => s + diasEntre(a.data!, b.data!), 0);
+  return dias ? x.reduce((s, [a, b]) => s + b.pesoKg! - a.pesoKg!, 0) / dias : undefined;
+}
+/** Data em que quase todo o lote já estava certificado; quem veio depois é contado à parte. */
+function sisbovDosAnimais(as: AnimalMultbovinos[]): Pick<RetratoMultbovinos, 'dataSisbov' | 'sisbovDepois'> {
+  const d = as.flatMap((a) => a.dataSisbov ?? []).sort();
+  if (!d.length) return {};
+  const data = d[d.length - 1 - Math.floor(as.length * POUCOS_ANIMAIS)] ?? d[0];
+  const depois = d.filter((x) => x > data);
+  return { dataSisbov: data, ...(depois.length && { sisbovDepois: { animais: depois.length, data: depois.at(-1)! } }) };
+}
+
+/** Uma linha por animal vendido → um embarque por lote e dia. */
+export function resumirEmbarques(animais: AnimalMultbovinos[]): Embarque[] {
+  const g = new Map<string, AnimalMultbovinos[]>();
+  for (const a of animais) if (a.dataVenda) { const k = a.dataVenda + '|' + normalizarLote(a.lote); g.set(k, [...(g.get(k) ?? []), a]); }
+  return [...g].map(([k, as]) => {
+    const [data, lote] = k.split('|');
+    const saida = (a: AnimalMultbovinos) => ({ data, pesoKg: a.pesoVendaKg ?? (a.dataUltimoPeso === data ? a.ultimoPesoKg : undefined) });
+    const inicial = (a: AnimalMultbovinos) => ({ data: a.dataPesoInicial, pesoKg: a.pesoInicialKg });
+    // a pesagem logo antes do embarque; a própria recepção não conta
+    const engorda = (a: AnimalMultbovinos) => { const p = pesagensDoAnimal(a).filter((x) => x.data < data).slice(1).at(-1); return p ?? {}; };
+    const eng = as.map(engorda).filter((x): x is { data: string; pesoKg: number } => 'data' in x);
+    const temEngorda = eng.length >= as.length / 2;
+    const dias = media(as.map((a) => (a.dataPesoInicial ? diasEntre(a.dataPesoInicial, data) : undefined)));
+    return {
+      id: `${data}-${lote.replace(/[^A-Z0-9]+/g, '-')}`, lote, data, cabecas: as.length, sexo: nomeSexo(comum(as.map((a) => a.sexo))), raca: comum(as.map((a) => a.raca)) ?? '', propriedade: comum(as.map((a) => a.propriedade)),
+      pesoKg: media(as.map((a) => saida(a).pesoKg)), frigorifico: comum(as.map((a) => a.cliente)), pesoInicialKg: media(as.map((a) => a.pesoInicialKg)), dataInicial: comum(as.map((a) => a.dataPesoInicial)),
+      ...(temEngorda && { pesoEngordaKg: media(eng.map((x) => x.pesoKg)), dataEngorda: comum(eng.map((x) => x.data)), gpdEngorda: gpdMedio(as.map((a) => [engorda(a), saida(a)])) }),
+      dias: dias == null ? undefined : Math.round(dias), gpd: gpdMedio(as.map((a) => [inicial(a), saida(a)])),
+    };
+  }).sort((a, b) => b.data.localeCompare(a.data) || a.lote.localeCompare(b.lote));
+}
+
 /** Uma linha por animal → um retrato por lote. */
 export function resumirLotes(animais: AnimalMultbovinos[], em: string): LoteMultbovinos[] {
   const g = new Map<string, AnimalMultbovinos[]>();
@@ -71,8 +132,10 @@ export function resumirLotes(animais: AnimalMultbovinos[], em: string): LoteMult
     nome, propriedade: comum(as.map((a) => a.propriedade)), sexo: nomeSexo(comum(as.map((a) => a.sexo))), raca: comum(as.map((a) => a.raca)) ?? '',
     retrato: {
       em, cabecas: as.length, local: comum(as.map((a) => a.local)), dataEntrada: maior(as.map((a) => a.dataEntrada)),
-      pesoInicialKg: media(as.map((a) => a.pesoInicialKg)), ultimoPesoKg: media(as.map((a) => a.ultimoPesoKg)), dataUltimoPeso: maior(as.map((a) => a.dataUltimoPeso)),
-      dataSisbov: maior(as.map((a) => a.dataSisbov)), semSisbov: as.filter((a) => !a.dataSisbov).length,
+      pesoInicialKg: media(as.map((a) => a.pesoInicialKg)), ultimoPesoKg: media(as.map((a) => a.ultimoPesoKg)), dataUltimoPeso: comum(as.map((a) => a.dataUltimoPeso)),
+      pesagens: as.some((a) => a.dataPenultimoPeso) ? pesagensDoLote(as) : undefined,
+      gpd: gpdMedio(as.map((a) => [{ data: a.dataPesoInicial, pesoKg: a.pesoInicialKg }, { data: a.dataUltimoPeso, pesoKg: a.ultimoPesoKg }])),
+      ...sisbovDosAnimais(as), semSisbov: as.filter((a) => !a.dataSisbov).length,
       fornecedores: [...new Set(as.flatMap((a) => a.fornecedor ?? []))].sort(),
     },
   })).sort((a, b) => a.nome.localeCompare(b.nome));

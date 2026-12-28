@@ -8,7 +8,7 @@ import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import { diasEntre } from '../compra/datas';
 import { idLoteCalculado } from './lote-calculado';
 import type { Importacao } from './planilha';
-import { contratosAbertos, contratosLiquidados, normalizarLote, type Lote, type Posicao, type Trava } from './plataforma';
+import { contratosAbertos, contratosLiquidados, normalizarLote, sisbovDoLote, type Lote, type Posicao, type Trava } from './plataforma';
 import { vencimentoTrava } from './trava';
 
 export const INICIO = '2026-12-28';
@@ -64,7 +64,7 @@ export function montarInicio(imp: Pick<Importacao, 'lotes' | 'travas' | 'posicoe
       if (!m || !fazenda || lotes.has(nome) || !(l.engordaDias > 0) || !(l.engordaGmd > 0)) continue;
       const x: Lote = {
         ...l, id: idLoteCalculado(nome), nome, fazenda, sexo: m.sexo || l.sexo, raca: m.raca || l.raca, cabecas: m.retrato.cabecas, mortes: undefined, enfermos: undefined,
-        baia: m.retrato.local ?? l.baia, dataSisbov: m.retrato.semSisbov ? undefined : m.retrato.dataSisbov, multbovinos: m.retrato,
+        baia: m.retrato.local ?? l.baia, dataSisbov: sisbovDoLote(m.retrato), multbovinos: m.retrato,
         // com trava em aberto, o preço do lote é o dela
         precoVenda: comTrava.has(nome) ? undefined : l.precoVenda,
       };

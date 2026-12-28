@@ -16,11 +16,11 @@ export default function Caixa({ d }: { d: DadosVenda }) {
   const atual = d.hoje.slice(0, 7);
   const [aberto, setAberto] = useState<string>();
   const linhas = useMemo(() => d.lotes.map((l) => ({ l, c: contaLote(l, d.travas) })).filter(({ c }) => c.dataRecebimento.slice(0, 7) >= atual), [d, atual]);
-  const { filtradas, barra, f } = useFiltros('caixa', linhas, FILTROS);
+  const { filtradas, barra, aceita, temFiltro } = useFiltros('caixa', linhas, FILTROS);
   // o ajuste segue os mesmos filtros; por frigorífico, só as travas dos lotes dele
   const nomes = new Set(filtradas.map(({ l }) => normalizarLote(l.nome)));
-  const doAjuste = d.travas.filter((t) => (!f.fazenda || fazendaDaTrava(d, t) === f.fazenda) && (!f.tipo || t.ferramenta === f.tipo) && (!f.frigorifico || nomesDeLote(t.lote).some((n) => nomes.has(n))));
-  const meses = caixaPorMes(filtradas.map(({ l }) => l), d.travas, atual, doAjuste).filter((m) => !f.mes || m.mes === f.mes);
+  const doAjuste = d.travas.filter((t) => aceita('fazenda', fazendaDaTrava(d, t)) && aceita('tipo', t.ferramenta) && (!temFiltro('frigorifico') || nomesDeLote(t.lote).some((n) => nomes.has(n))));
+  const meses = caixaPorMes(filtradas.map(({ l }) => l), d.travas, atual, doAjuste).filter((m) => aceita('mes', m.mes));
   const teto = Math.max(1, ...meses.map((m) => m.vendas));
   const lotes = aberto ? filtradas.filter(({ c }) => c.dataRecebimento.startsWith(aberto)).sort((a, b) => a.c.dataRecebimento.localeCompare(b.c.dataRecebimento)) : [];
   return (

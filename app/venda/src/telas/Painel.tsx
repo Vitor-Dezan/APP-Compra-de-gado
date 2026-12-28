@@ -27,7 +27,7 @@ export default function Painel({ d }: { d: DadosVenda }) {
   const f = useMemo(() => {
     const da = <T extends { fazenda?: string }>(v: T[]) => (fazenda ? v.filter((x) => x.fazenda === fazenda) : v);
     const posicoes = da(d.posicoes), lotes = da(d.lotes), travas = da(d.travas);
-    return { posicoes, lotes, travas, meses: exposicao(posicoes, lotes, travas, d.hoje).slice(0, 12), avisos: conferencias(posicoes, lotes, travas, d.hoje), caixa: caixaPorMes(lotes, travas, d.hoje.slice(0, 7)) };
+    return { posicoes, lotes, travas, meses: exposicao(posicoes, lotes, travas, d.hoje).slice(0, 12), avisos: conferencias(posicoes, lotes, travas, d.hoje, d.avisosEmbarque), caixa: caixaPorMes(lotes, travas, d.hoje.slice(0, 7)) };
   }, [d, fazenda]);
   const fazendas = [...new Set([...d.posicoes, ...d.lotes].map((x) => x.fazenda))].filter(Boolean).sort();
 
