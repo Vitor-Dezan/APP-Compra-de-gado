@@ -8,6 +8,25 @@
     <link rel="apple-touch-icon" href="/icone-180.png" />
     <link rel="icon" type="image/png" href="/icone-192.png" />
     <title>Venda de Gado · Jotabasso</title>
+    <script>
+      // O programa não abriu: a cópia offline pode ter vindo errada na hora de uma publicação. Uma vez só, com
+      // internet, baixa outra. Os lançamentos ficam no banco do aparelho e não são tocados.
+      addEventListener('error', function (e) {
+        var t = e.target;
+        if (!t || t.tagName !== 'SCRIPT' || t.type !== 'module' || !('serviceWorker' in navigator)) return;
+        var ultima = Number(sessionStorage.getItem('copia-refeita') || 0);
+        if (Date.now() - ultima < 60000) return;
+        fetch('/?versao=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) return;
+          sessionStorage.setItem('copia-refeita', String(Date.now()));
+          return navigator.serviceWorker.getRegistrations()
+            .then(function (rs) { return Promise.all(rs.map(function (x) { return x.unregister(); })); })
+            .then(function () { return caches.keys(); })
+            .then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
+            .then(function () { location.reload(); });
+        }).catch(function () {});
+      }, true);
+    </script>
   </head>
   <body>
     <div id="root"></div>

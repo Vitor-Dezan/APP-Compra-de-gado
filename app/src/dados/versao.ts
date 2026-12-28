@@ -31,5 +31,21 @@ export async function atualizarApp(): Promise<void> {
       setTimeout(pronto, 20000);
     });
   }
+  await conferirCopia();
   location.reload();
+}
+
+/**
+ * Quem atualiza nos segundos em que a publicação ainda se espalha pode guardar a página antiga
+ * como se fosse a nova, e voltaria sempre para ela. Nesse caso joga fora a cópia offline: o
+ * recarregamento baixa outra. Os lançamentos ficam em outro lugar e não são tocados.
+ */
+async function conferirCopia(): Promise<void> {
+  try {
+    const guardada = await caches.match('/index.html', { ignoreSearch: true });
+    const r = await fetch(`/?versao=${Date.now()}`, { cache: 'no-store' });
+    if (!guardada || !r.ok || !temVersaoNova(await r.text(), await guardada.text())) return;
+    for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+  } catch { /* sem internet: fica com a cópia que tem */ }
 }
