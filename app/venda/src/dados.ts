@@ -1,3 +1,4 @@
+import { nomeFrigorifico } from '../../src/dominio/venda/frigorificos';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { doUltimoRelatorio } from '../../src/dominio/venda/relatorio-robo';
@@ -21,7 +22,7 @@ export function useVenda() {
   const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray().then(doUltimoRelatorio), []);
   const embarques = useLiveQuery(() => banco.embarques.toArray().then((e) => e.filter((x) => x.cabecas > 0)), []);
   const avisosEmbarque = useLiveQuery(() => banco.avisosEmbarque.toArray(), []);
-  const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').sortBy('nome'), []);
+  const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').toArray().then((x) => x.sort((a, b) => nomeFrigorifico(a).localeCompare(nomeFrigorifico(b), 'pt-BR'))), []);
   return useMemo(() => {
     if (!compras || !gravadas || !travas || !gravados || !lotesMb || !frigorificos || !embarques || !avisosEmbarque) return null;
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));

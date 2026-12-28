@@ -84,7 +84,8 @@ function montar(dados: string[][], primeira: number, c: Record<keyof typeof NOME
 }
 
 /** O mesmo frigorífico tem várias unidades: a cidade diz qual é, se o nome não disser. */
-export function rotuloFrigorifico(p: Pick<ParceiroBP, 'numeroBP' | 'nome' | 'municipio' | 'uf'>): string {
+export function nomeFrigorifico(p: Pick<ParceiroBP, 'nome' | 'municipio' | 'uf'>): string {
   const cidade = p.municipio && !chave(p.nome).includes(chave(p.municipio)) ? ` · ${p.municipio}${p.uf ? '/' + p.uf : ''}` : '';
-  return `${p.numeroBP} – ${p.nome}${cidade}`;
+  return p.nome + cidade;
 }
+export const rotuloFrigorifico = (p: Pick<ParceiroBP, 'numeroBP' | 'nome' | 'municipio' | 'uf'>) => `${p.numeroBP} – ${nomeFrigorifico(p)}`;

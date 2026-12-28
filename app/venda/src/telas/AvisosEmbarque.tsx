@@ -1,3 +1,4 @@
+import { nomeFrigorifico } from '../../../src/dominio/venda/frigorificos';
 import { useState } from 'react';
 import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
@@ -17,7 +18,7 @@ export function AvisosEmbarque({ d }: { d: DadosVenda }) {
   const [erros, setErros] = useState<string[]>([]);
   const dias = diasDeEmbarque(d.avisosEmbarque);
   const lista = d.avisosEmbarque.filter((a) => a.id !== ID_DIAS).sort((a, b) => (a.de ?? '').localeCompare(b.de ?? ''));
-  const frigorificos = [...new Set([...d.frigorificos.map((f) => f.nome), ...d.lotes.flatMap((l) => l.frigorifico ?? [])])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const frigorificos = [...new Set([...d.frigorificos.map(nomeFrigorifico), ...d.lotes.flatMap((l) => l.frigorifico ?? [])])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const m = (x: Partial<AvisoEmbarque>) => setNovo({ ...novo, ...x });
   const gravar = async (f: () => Promise<void>) => { try { await f(); setErros([]); } catch (e) { setErros(errosDe(e)); } };
   const mudarDia = (k: number) => void gravar(async () => {

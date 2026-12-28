@@ -39,9 +39,9 @@ describe('gravar os frigoríficos', () => {
     const banco = { banco: 'B', agencia: '1', conta: '2', titular: 'T', cpfCnpjTitular: '' };
     await db.parceiros.put({ numeroBP: '10', nome: 'VELHO', tipos: ['fornecedor'], banco, origem: 'sap', atualizadoEm: '' });
     await db.lotes.bulkAdd([{ id: 'a', nome: 'L1', frigorifico: 'VELHO', frigorificoBP: '10', embarcadoEm: '2026-12-01' }, { id: 'b', nome: 'L2', frigorifico: 'VELHO' }] as unknown as Lote[]);
-    expect(await importarFrigorificos(db, u, [{ numeroBP: '10', nome: 'NOVO', uf: 'MS' }, { numeroBP: '11', nome: 'OUTRO' }])).toEqual({ novos: 1, atualizados: 1 });
+    expect(await importarFrigorificos(db, u, [{ numeroBP: '10', nome: 'NOVO', municipio: 'Naviraí', uf: 'MS' }, { numeroBP: '11', nome: 'OUTRO' }])).toEqual({ novos: 1, atualizados: 1 });
     expect(await db.parceiros.get('10')).toMatchObject({ nome: 'NOVO', uf: 'MS', banco, tipos: ['fornecedor', 'frigorifico'] });
-    expect((await db.lotes.toArray()).map((l) => l.frigorifico)).toEqual(['NOVO', 'VELHO']);
+    expect((await db.lotes.toArray()).map((l) => l.frigorifico)).toEqual(['NOVO · Naviraí/MS', 'VELHO']);
     await expect(tirarFrigorifico(db, u, '10')).rejects.toThrow('L1');
     await tirarFrigorifico(db, u, '11');
     expect((await db.parceiros.get('11'))!.tipos).toEqual([]);

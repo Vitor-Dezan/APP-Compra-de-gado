@@ -27,7 +27,7 @@ import { Embarcados, PlanejadoRealizado } from './Embarcados';
 import { EntradaEngorda } from './Engorda';
 import { Encerramento } from './Encerramento';
 import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Titulo } from '../ui';
-import { rotuloFrigorifico } from '../../../src/dominio/venda/frigorificos';
+import { nomeFrigorifico, rotuloFrigorifico } from '../../../src/dominio/venda/frigorificos';
 import { BotaoRobo } from './Robo';
 
 type Linha = { l: Lote; c: ReturnType<typeof contaLote> };
@@ -39,7 +39,7 @@ function Frigorifico({ l, lista }: { l: Lote; lista: ParceiroBP[] }) {
   async function gravar(bp: string) {
     if (bp === '+') { ir(`/lotes/${l.id}?frigorifico=novo`); return; }
     const f = lista.find((x) => x.numeroBP === bp);
-    try { await salvarVenda(banco, u, 'lotes', { ...l, frigorifico: f?.nome, frigorificoBP: f?.numeroBP }, l); setErro(''); } catch (e) { setErro(errosDe(e).join(' ')); }
+    try { await salvarVenda(banco, u, 'lotes', { ...l, frigorifico: f && nomeFrigorifico(f), frigorificoBP: f?.numeroBP }, l); setErro(''); } catch (e) { setErro(errosDe(e).join(' ')); }
   }
   return <span onClick={(e) => e.stopPropagation()}><SelecaoFrigorifico preso={!!l.embarcadoEm && !!l.frigorificoBP} l={l} lista={lista} classe="na-lista" rotulo={`Frigorífico do lote ${l.nome}`} aoEscolher={(bp) => void gravar(bp)} />{erro && <small className="negativo">{erro}</small>}</span>;
 }
@@ -326,7 +326,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
           ...(acerto && l.embarcadoEm && !acertoParcial && c.faturamento ? [['Diferença', brl(acerto.liquido - c.faturamento), 'do previsto para o acerto'] as [string, string, string]] : []),
         ]} /></div>
         <div className="grade-campos">
-          <label>Frigorífico do abate<SelecaoFrigorifico preso={!!campos.frigorificoBP} l={l} lista={d.frigorificos} rotulo="Frigorífico do abate" aoEscolher={(bp) => { if (bp === '+') { setCadastrando(true); return; } const f = d.frigorificos.find((x) => x.numeroBP === bp); m({ frigorifico: f?.nome, frigorificoBP: f?.numeroBP }); }} />
+          <label>Frigorífico do abate<SelecaoFrigorifico preso={!!campos.frigorificoBP} l={l} lista={d.frigorificos} rotulo="Frigorífico do abate" aoEscolher={(bp) => { if (bp === '+') { setCadastrando(true); return; } const f = d.frigorificos.find((x) => x.numeroBP === bp); m({ frigorifico: f && nomeFrigorifico(f), frigorificoBP: f?.numeroBP }); }} />
             {l.frigorifico && !l.frigorificoBP && <small>Nome da planilha, sem BP. Escolha um do cadastro.</small>}</label>
           <Texto c="embarqueNegociado" r="Data negociada com o frigorífico" tipo="date" v={l.embarqueNegociado} m={(v) => m({ embarqueNegociado: v })} dica={!l.embarqueNegociado ? 'Vazia usa a projetada.' : (diaSemana(l.embarqueNegociado) + '. ') + (dif ? `${num(Math.abs(dif), 0)} ${Math.abs(dif) === 1 ? 'dia' : 'dias'} ${dif < 0 ? 'antes' : 'depois'} da projetada: cerca de ${num(c.pesoSaidaKg + dif * l.engordaGmd, 1)} kg.` : 'Igual à projetada.')} />
           <Numero c="precoVenda" r="Preço de venda (R$/@)" v={l.precoVenda ?? c.precoDerivativo} m={(v) => m({ precoVenda: v })} dica={l.precoVenda != null ? (c.precoDerivativo ? `Digitado. O do derivativo é ${brl(c.precoDerivativo)}: apague para voltar a ele.` : 'Digitado.') : c.precoDerivativo ? 'Veio do derivativo.' : 'Virá do derivativo quando houver trava.'} />
@@ -336,7 +336,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
           <label className="check"><input type="checkbox" checked={!!l.recebido} disabled={!!campos.recebido} onChange={(e) => m({ recebido: e.target.checked || undefined })} />Pagamento recebido</label>
           <Texto largo r="Observação" v={l.observacao} m={(v) => m({ observacao: v })} />
         </div>
-        {cadastrando && <NovoParceiro tipo="frigorifico" nome={l.frigorificoBP ? undefined : l.frigorifico} aoCancelar={() => setCadastrando(false)} aoCriar={(b) => { setCadastrando(false); m({ frigorifico: b.nome, frigorificoBP: b.numeroBP }); }} />}
+        {cadastrando && <NovoParceiro tipo="frigorifico" nome={l.frigorificoBP ? undefined : l.frigorifico} aoCancelar={() => setCadastrando(false)} aoCriar={(b) => { setCadastrando(false); m({ frigorifico: nomeFrigorifico(b), frigorificoBP: b.numeroBP }); }} />}
         {mesmos > 0 && <div className="planejado"><div><b>{mesmos} {mesmos === 1 ? 'outro lote tem' : 'outros lotes têm'} o nome antigo “{nomeAntigo}”</b><span>Trocar também para {rotuloBP(l.frigorificoBP!, l.frigorifico!)}.</span></div>
           <button type="button" className="btn-sec" onClick={() => void trocarFrigorifico(banco, u, nomeAntigo!, { numeroBP: l.frigorificoBP!, nome: l.frigorifico! }, l.id).then((q) => setAviso(`${q} ${q === 1 ? 'lote trocado' : 'lotes trocados'}. Falta salvar este.`), (x) => setErros(errosDe(x)))}>Trocar nos outros</button></div>}
         <Erros e={erros} />

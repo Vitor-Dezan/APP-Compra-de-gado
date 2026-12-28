@@ -5,7 +5,7 @@ import { novoId } from './oportunidades';
 import { podeFazer } from './sessao';
 import { igual, juntar } from './sincronizacao';
 import type { ParceiroBP, Usuario } from '../dominio/compra/tipos';
-import type { FrigorificoLido } from '../dominio/venda/frigorificos';
+import { nomeFrigorifico, type FrigorificoLido } from '../dominio/venda/frigorificos';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
 import { mudancasCongeladas, type Congelados } from '../dominio/congelar';
@@ -222,7 +222,7 @@ export async function trocarFrigorifico(db: BancoLocal, u: Usuario, nomeAntigo: 
 
 /**
  * Carga dos BPs de frigorífico e cliente. Quem já existe ganha o tipo e os dados do SAP, sem perder banco nem
- * os outros tipos. Se o nome mudou no SAP, os lotes e avisos desse BP acompanham.
+ * os outros tipos. Se o nome ou a cidade mudou no SAP, os lotes e avisos desse BP acompanham.
  */
 export async function importarFrigorificos(db: BancoLocal, u: Usuario, lidos: FrigorificoLido[]): Promise<{ novos: number; atualizados: number }> {
   exigirPerfil(u);
@@ -233,9 +233,11 @@ export async function importarFrigorificos(db: BancoLocal, u: Usuario, lidos: Fr
       if (!antes) novos++;
       const p: ParceiroBP = { ...antes, ...f, tipos: [...new Set([...(antes?.tipos ?? []), 'frigorifico' as const])], origem: 'sap', atualizadoEm: agora() };
       await db.parceiros.put(p);
-      if (!antes || antes.nome === f.nome) continue;
-      for (const l of await db.lotes.filter((x) => x.frigorificoBP === f.numeroBP).toArray()) await gravar(db, u, 'lotes', { ...l, frigorifico: f.nome }, l);
-      for (const a of await db.avisosEmbarque.filter((x) => x.frigorifico === antes.nome).toArray()) await gravar(db, u, 'avisosEmbarque', { ...a, frigorifico: f.nome }, a);
+      const nome = nomeFrigorifico(p);
+      const velho = antes && nomeFrigorifico(antes);
+      if (!velho) continue;
+      for (const l of await db.lotes.filter((x) => x.frigorificoBP === f.numeroBP && x.frigorifico !== nome).toArray()) await gravar(db, u, 'lotes', { ...l, frigorifico: nome }, l);
+      if (velho !== nome) for (const a of await db.avisosEmbarque.filter((x) => x.frigorifico === velho).toArray()) await gravar(db, u, 'avisosEmbarque', { ...a, frigorifico: nome }, a);
     }
     return { novos, atualizados: lidos.length - novos };
   });
