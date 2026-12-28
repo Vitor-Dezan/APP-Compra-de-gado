@@ -5,7 +5,7 @@
  */
 import { BASE_PADRAO, type BasePremissas, type ResultadoCalculo } from '../precificacao/motor';
 import { CATEGORIAS_GTA, RACAS } from '../compra/cadastros-padrao';
-import { dataLocal, somarDias } from '../compra/datas';
+import { dataLocal, diasEntre, somarDias } from '../compra/datas';
 import { totaisDesembarque } from '../compra/gta';
 import { APARTE_PADRAO, estimarAparte } from '../compra/aparte';
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
@@ -173,6 +173,8 @@ export interface Lote extends Partial<Carimbo> {
   /** realizado (ou previsto, sem recria) da entrada na engorda */
   engordaData?: string;
   engordaPesoKg?: number;
+  /** alguém confirmou que o lote está na terminação, com a data e o peso acima */
+  terminacaoConfirmada?: boolean;
   engordaGmd: number;
   engordaDias: number;
   rc: number;
@@ -508,6 +510,22 @@ export function comRelatorio(lotes: Lote[], lotesMb: LoteMultbovinos[]): Lote[] 
     const vivos = l.cabecas - (l.mortes ?? 0);
     return { ...l, multbovinos: r, cabecas: r.cabecas < vivos / 2 ? l.cabecas : r.cabecas + (l.mortes ?? 0) };
   });
+}
+
+/** A pesagem do Multbovinos serve como entrada na terminação até 90 dias antes ou depois do planejado. */
+export const DIAS_PESAGEM_TERMINACAO = 90;
+
+/** Última pesagem do lote no Multbovinos, comparada com a entrada planejada na engorda. */
+export function pesagemTerminacao(l: Pick<Lote, 'recria'>, planejada: string, r?: RetratoMultbovinos) {
+  if (!r?.dataUltimoPeso || !r.ultimoPesoKg) return null;
+  const dias = diasEntre(planejada, r.dataUltimoPeso);
+  return {
+    data: r.dataUltimoPeso, pesoKg: arred(r.ultimoPesoKg, 1), local: r.local,
+    /** negativo = pesado antes do planejado */
+    dias, serve: Math.abs(dias) <= DIAS_PESAGEM_TERMINACAO,
+    /** não foi pesado de novo desde que chegou */
+    daChegada: !!l.recria && r.dataUltimoPeso <= l.recria.data,
+  };
 }
 
 export const cabecasDoLote = (l: Pick<Lote, 'cabecas' | 'mortes' | 'enfermos'>) => Math.max(0, l.cabecas - (l.mortes ?? 0) - (l.enfermos ?? 0));

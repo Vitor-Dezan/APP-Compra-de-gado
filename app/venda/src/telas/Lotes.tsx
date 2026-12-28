@@ -12,7 +12,7 @@ import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { NovoParceiro } from '../../../src/ui/NovoParceiro';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, posicoesSemLote, precoFinalTrava, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
+import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, pesagemTerminacao, posicoesSemLote, precoFinalTrava, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
 import { ehCalculado, planoDaCalculadora } from '../../../src/dominio/venda/lote-calculado';
 import { conferirMes } from '../../../src/dominio/venda/trava';
 import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMultbovinos, type DadosVenda } from '../dados';
@@ -151,6 +151,11 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const planejado = origem?.nivel ?? origem?.precoPrevisto;
   const rec = l.recria;
   const calculado = !!inicial && ehCalculado(inicial);
+  // entrada na engorda: a digitada (ou da planilha) enquanto ninguém confirmou, senão a projetada pela recria
+  const entrada = l.engordaData && l.engordaPesoKg ? { data: l.engordaData, pesoKg: l.engordaPesoKg } : c.engordaProjetada;
+  const pesagem = entrada && !l.embarcadoEm && !l.terminacaoConfirmada ? pesagemTerminacao(l, entrada.data, achado?.retrato ?? mb) : null;
+  const confirmada = l.terminacaoConfirmada || (!!l.engordaData && pesagem?.dias === 0);
+  const confirmar = (x: Partial<Lote>) => { const y = { ...x, terminacaoConfirmada: true }; if (inicial) void salvar({ ...l, ...y }, 'Terminação confirmada.'); else m(y); };
   const recalculo = !l.embarcadoEm && !calculado && inicial && achado ? planoDaCalculadora(achado, l.fazenda) : null;
 
   async function salvar(x: Lote = l, ok = 'Lote salvo.') {
@@ -244,6 +249,15 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
           <Numero r="Custo da recria (R$/dia)" v={l.custoDiaRecria} m={(v) => m({ custoDiaRecria: v })} />
         </div>}
         <h3>Engorda</h3>
+        {entrada && !l.embarcadoEm && (confirmada ? <p className="sub"><b>Terminação confirmada</b> desde {dataBR(entrada.data)}, com {num(entrada.pesoKg, 1)} kg. <button type="button" className="link" onClick={() => m({ terminacaoConfirmada: undefined, ...(rec && { engordaData: undefined, engordaPesoKg: undefined }) })}>Desfazer</button></p>
+          : !pesagem ? <p className="sub">O Multbovinos ainda não tem pesagem deste lote.</p>
+          : pesagem.serve ? <div className="planejado" data-campo="terminacao">
+            <div><b>Última pesagem no Multbovinos: {num(pesagem.pesoKg, 1)} kg em {dataBR(pesagem.data)}{pesagem.local ? `, ${pesagem.local}` : ''}</b>
+              <span>{pesagem.dias === 0 ? 'No dia planejado' : `${num(Math.abs(pesagem.dias), 0)} ${Math.abs(pesagem.dias) === 1 ? 'dia' : 'dias'} ${pesagem.dias < 0 ? 'antes' : 'depois'} do planejado`} ({dataBR(entrada.data)}, {num(entrada.pesoKg, 1)} kg).{pesagem.daChegada && ' Atenção: é a pesagem da chegada, o lote ainda não foi pesado de novo.'} O lote já está na terminação?</span></div>
+            <div className="botoes"><button type="button" className="btn" onClick={() => confirmar({ engordaData: pesagem.data, engordaPesoKg: pesagem.pesoKg })}>Confirmar terminação</button>
+              {l.engordaData && <button type="button" className="btn-sec" onClick={() => confirmar({})}>Manter {dataBR(l.engordaData)}</button>}</div>
+          </div>
+          : <p className="sub">A última pesagem no Multbovinos é de {dataBR(pesagem.data)} ({num(pesagem.pesoKg, 1)} kg), a mais de 90 dias do planejado. O botão de confirmação aparece quando houver uma pesagem mais próxima.</p>)}
         <div className="grade-campos">
           <Texto r="Baia" v={l.baia} m={(v) => m({ baia: v })} />
           <Texto r={rec ? 'Entrada real na engorda' : 'Entrada na engorda'} tipo="date" v={l.engordaData} m={(v) => m({ engordaData: v })} dica={c.engordaProjetada && `Projetada: ${dataBR(c.engordaProjetada.data)}`} />

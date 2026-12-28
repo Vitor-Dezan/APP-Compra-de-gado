@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import { comEscolhas, inicioFeito, lotesAtuais, montarInicio } from './inicio';
 import { lerPlanilha } from './planilha';
-import { comRelatorio, contaLote, contratosAbertos, type Lote, type Posicao, type Trava } from './plataforma';
+import { comRelatorio, contaLote, pesagemTerminacao, contratosAbertos, type Lote, type Posicao, type Trava } from './plataforma';
 import { vencimentoTrava } from './trava';
 
 const mb = (nome: string, cabecas = 100, x: Partial<LoteMultbovinos> = {}): LoteMultbovinos => ({ nome, propriedade: 'V', sexo: 'Macho', raca: 'NELORE', retrato: { em: '2026-12-27', cabecas, local: 'B1', semSisbov: 0, dataSisbov: '2026-10-01', fornecedores: [] }, ...x });
@@ -63,6 +63,14 @@ describe('carga inicial', () => {
 
 it('vencimento é o último dia do mês', () => {
   expect(['2026-12', '2027-02', '2028-02', '2027-04'].map(vencimentoTrava)).toEqual(['2026-12-31', '2027-02-28', '2028-02-29', '2027-04-30']);
+});
+it('pesagem do Multbovinos serve até 90 dias do planejado, para os dois lados', () => {
+  const l = lote({ recria: { data: '2026-12-14', pesoKg: 379, gmd: 1.12, dias: 54 } });
+  const r = (dataUltimoPeso?: string) => ({ ...mb('ROO-1').retrato, ultimoPesoKg: 402.94, dataUltimoPeso });
+  expect(pesagemTerminacao(l, '2027-02-06', r('2027-01-30'))).toMatchObject({ data: '2027-01-30', pesoKg: 402.9, dias: -7, serve: true, daChegada: false });
+  expect(pesagemTerminacao(l, '2027-02-06', r('2026-12-14'))).toMatchObject({ dias: -54, serve: true, daChegada: true });
+  expect(['2026-11-08', '2026-11-07', '2027-05-07', '2027-05-08'].map((x) => pesagemTerminacao(l, '2027-02-06', r(x))!.serve)).toEqual([true, false, true, false]);
+  expect(pesagemTerminacao(l, '2027-02-06', r())).toBeNull();
 });
 it('cabeças acompanham o relatório; queda de mais da metade espera o embarque ser registrado', () => {
   const l = lote({ mortes: undefined });
