@@ -133,13 +133,13 @@ export interface Trava extends Partial<Carimbo> {
   descricao?: string;
   /** fence com KI: alguém marcou que o mercado tocou a barreira */
   tocouBarreira?: boolean;
-  /** acumulador: primeiro pregão */
+  /** acumulador: primeiro pregão (vazio = data da negociação) */
   inicio?: string;
-  /** último pregão (vazio na fence = último dia do mês) */
+  /** último pregão (vazio = último dia do mês) */
   expiracao?: string;
   /** acumulador: fechamento no gatilho ou abaixo não fixa nada no dia */
   gatilho?: number;
-  /** acumulador: contratos por pregão; dobra acima do preço de fixação. Nele, `contratos` é o máximo */
+  /** acumulador: contratos por pregão, só se o termo do banco disser outra porção (vazio = `contratos` ÷ pregões) */
   porDia?: number;
   /** fence: a put comprada é o `valorTravado` */
   call?: number;
@@ -843,6 +843,7 @@ export const DIAS_AVISO_LIQUIDAR = 1;
 export const DIAS_AVISO_RECEBER = 3;
 const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
+const umaCasa = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 /** A "Conferência entre as etapas" do processo, feita sozinha. */
 export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string, avisosEmbarque: AvisoEmbarque[] = [], fechamentos: FechamentoB3[] = []): Aviso[] {
   const a: Aviso[] = [];
@@ -857,7 +858,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
   };
   for (const t of travas) {
     if (venceu(t, hoje) && vencimentoTrava(t.mesVencimento) >= INICIO)
-      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${textoLotes(t) || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${contratosAbertos(t)} contratos.` });
+      a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${textoLotes(t) || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${umaCasa(contratosAbertos(t))} contratos.` });
   }
   const semFechamento = new Set<string>();
   for (const t of travas) {
@@ -865,7 +866,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
     const quem = `${nomeFerramenta(t.ferramenta)} ${t.contraparte}`, rota = `/travas/${t.id}`;
     pregoesSemFechamento(t, fechamentos, hoje).forEach((d) => semFechamento.add(d));
     if (t.tocouEm) a.push({ nivel: 'grave', tipo: 'Barreira tocada', rota, texto: `${quem}: a barreira foi tocada em ${br(t.tocouEm)}. A call de ${reais(t.call!)} está ativa até o fim da estrutura.` });
-    if (ehAcumulador(t) && !t.acumulando) a.push({ nivel: 'atencao', tipo: 'Acumulador terminou', rota, texto: `${quem} terminou em ${br(t.expiracao!)} com ${contratosFixados(t)} contratos fixados. Confira com o banco.` });
+    if (ehAcumulador(t) && !t.acumulando) a.push({ nivel: 'atencao', tipo: 'Acumulador terminou', rota, texto: `${quem} terminou em ${br(fimDaTrava(t))} com ${umaCasa(contratosFixados(t))} de ${umaCasa(t.contratos)} contratos fixados. Confira com o banco.` });
   }
   if (semFechamento.size) {
     const d = [...semFechamento].sort();

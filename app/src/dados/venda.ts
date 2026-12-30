@@ -143,7 +143,8 @@ function validarLiquidacao(t: Trava, l: Omit<Liquidacao, 'id'>) {
   if (!l.data) erros.push('Informe a data.');
   else if (t.mesVencimento && l.data > vencimentoTrava(t.mesVencimento)) erros.push(`Esta trava termina em ${vencimentoTrava(t.mesVencimento).split('-').reverse().join('/')}. A data não pode ser depois disso.`);
   if (!(l.contratos > 0)) erros.push('Informe quantos contratos.');
-  else if (l.contratos > contratosAbertos(t)) erros.push(`A trava tem só ${contratosAbertos(t)} contratos em aberto.`);
+  // o acumulador fixa pedaços de contrato; o encerramento é em contratos inteiros
+  else if (l.contratos > (t.acumulado == null ? contratosAbertos(t) : Math.ceil(contratosAbertos(t)))) erros.push(`A trava tem só ${contratosAbertos(t).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} contratos em aberto.`);
   else if (l.lote && partesDaTrava(t) && nomesDeLote(t.lote).includes(normalizarLote(l.lote)) && l.contratos > Math.ceil(contratosDoLote(t, l.lote)))
     erros.push(`O lote ${l.lote} tem só ${Math.ceil(contratosDoLote(t, l.lote))} contratos em aberto nesta trava.`);
   if (t.ferramenta !== 'termo' && !(l.preco && l.preco > 0)) erros.push('Informe o preço de liquidação.');

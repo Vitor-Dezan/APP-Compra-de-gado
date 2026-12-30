@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acumular, codigoB3, comFechamentos, precoFence, toqueDaBarreira, validarDerivativo, type FechamentoB3 } from './derivativo';
+import { acumular, codigoB3, comFechamentos, porcaoDoDia, pregoesDaTrava, precoFence, toqueDaBarreira, validarDerivativo, type FechamentoB3 } from './derivativo';
 import { conferencias, contaLote, contratosAbertos, resultadoTrava, situacaoTrava, type Lote, type Trava } from './plataforma';
 
 const base: Trava = { id: 't', data: '2027-01-04', mesVencimento: '2027-01', ferramenta: 'ndf', contraparte: 'BANCO', contratos: 10, valorTravado: 400, liquidacoes: [] };
@@ -23,6 +23,27 @@ describe('acumulador de venda', () => {
     expect(a.faltam).toEqual(['2027-01-05']);
     expect(a.dias.at(-1)!.efeito).toBe('espera');
     expect(a).toMatchObject({ contratos: 2, restam: 3, podeChegar: 8, correndo: true });
+  });
+  it('a porção sai do contratado ÷ pregões da B3, e a previsão repete o último preço', () => {
+    const x: Trava = { ...t, inicio: undefined, expiracao: undefined, porDia: undefined };
+    // janeiro de 2027: 20 pregões de 04 a 29
+    expect(pregoesDaTrava(x)).toHaveLength(20);
+    expect(porcaoDoDia(x) * 330).toBeCloseTo(165, 6);
+    const a = acumular(x, [dia('2027-01-04', 410), dia('2027-01-05', 370), dia('2027-01-06', 390)], '2027-01-06');
+    expect(a).toMatchObject({ contratos: 1.5, saldo: 8.5, futuros: 17, podeChegar: 18.5, correndo: true });
+    expect(a.previsao).toEqual({ data: '2027-01-06', preco: 390, porcoes: 1, contratos: 10, saldo: 0 });
+    // fechou no gatilho: o que falta ficaria sem fixar; fechou acima: passa do contratado
+    expect(acumular(x, [dia('2027-01-04', 380)], '2027-01-04').previsao).toMatchObject({ contratos: 0, saldo: 10 });
+    expect(acumular(x, [dia('2027-01-04', 410)], '2027-01-04').previsao).toMatchObject({ contratos: 20, saldo: -10 });
+    // dia passado sem preço não entra na previsão
+    expect(acumular(x, [dia('2027-01-05', 390)], '2027-01-05')).toMatchObject({ faltam: ['2027-01-04'], futuros: 18, previsao: { contratos: 9.5 } });
+  });
+  it('conta os pregões sem fim de semana, feriado nacional e os dias sem B3 no fim do ano', () => {
+    const p = pregoesDaTrava({ ...t, data: '2026-07-09', mesVencimento: '2026-12', inicio: undefined, expiracao: undefined });
+    expect(p[0]).toBe('2026-07-09'); // feriado do estado de São Paulo tem pregão
+    expect(p.at(-1)).toBe('2026-12-30');
+    for (const d of ['2026-09-07', '2026-10-12', '2026-11-02', '2026-11-20', '2026-12-24', '2026-12-25', '2026-12-31']) expect(p).not.toContain(d);
+    expect(p).toHaveLength(119);
   });
   it('só o que já fixou protege o lote; a trava aparece acumulando e não como encerrada', () => {
     const lote = { id: 'l', nome: 'ROO-1', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 200, engordaData: '2026-11-01', engordaPesoKg: 450, engordaGmd: 1.5, engordaDias: 80, rc: 0.55 } as Lote;
@@ -63,7 +84,7 @@ describe('fence de baixa com KI na call vendida', () => {
     expect(codigoB3('2027-10')).toBe('BGIV27');
     expect(validarDerivativo(t)).toEqual([]);
     expect(validarDerivativo({ ...t, call: 390, barreira: 380 })).toHaveLength(2);
-    expect(validarDerivativo({ ...base, ferramenta: 'acumulador', gatilho: 410 })).toHaveLength(3);
+    expect(validarDerivativo({ ...base, ferramenta: 'acumulador', gatilho: 410 })).toHaveLength(1);
     expect(validarDerivativo(base)).toEqual([]);
   });
 });

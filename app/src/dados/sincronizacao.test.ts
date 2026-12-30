@@ -14,6 +14,7 @@ import sql9 from '../../../supabase/migrations/0009_embarques.sql?raw';
 import sql10 from '../../../supabase/migrations/0010_acessos_e_fechamentos.sql?raw';
 import sql11 from '../../../supabase/migrations/0011_b3_pela_nuvem.sql?raw';
 import sql12 from '../../../supabase/migrations/0012_solicitacoes_mesa.sql?raw';
+import sql13 from '../../../supabase/migrations/0013_historico_b3.sql?raw';
 import { nivel, NIVEL_DO_CARGO, PROCESSOS, type Acessos } from '../dominio/acessos';
 import { PERFIS, PROCESSOS as PROCESSOS_SERVIDOR } from '../../../supabase/functions/usuarios/regras';
 import sql8 from '../../../supabase/migrations/0008_pedido_ao_robo.sql?raw';
@@ -87,6 +88,7 @@ beforeAll(async () => {
   await pg.exec(sql10);
   await pg.exec(sql11);
   await pg.exec(sql12);
+  await pg.exec(sql13);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro, daFazenda, administrativo])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -489,7 +491,7 @@ describe('fechamentos da B3 trazidos pelo robô', () => {
     const c = aparelho();
     const mes = `${new Date().getUTCFullYear() + 1}-06`;
     const cedo = new Date(Date.UTC(2026, 11, 10)).toISOString().slice(0, 10);
-    await salvarVenda(c, financeiro, 'travas', { id: 'acu', data: cedo, inicio: cedo, expiracao: `${mes}-20`, mesVencimento: mes, ferramenta: 'acumulador', contraparte: 'B', contratos: 10, valorTravado: 400, gatilho: 380, porDia: 1, liquidacoes: [], acumulado: 3 });
+    await salvarVenda(c, financeiro, 'travas', { id: 'acu', data: cedo, mesVencimento: mes, ferramenta: 'acumulador', contraparte: 'B', contratos: 10, valorTravado: 400, liquidacoes: [], acumulado: 3 });
     await sincronizar(c, servidor(financeiro));
     expect((await c.travas.get('acu'))!.acumulado).toBeUndefined();
     expect((await enviar('chave-b3')).desde).toBe(cedo);

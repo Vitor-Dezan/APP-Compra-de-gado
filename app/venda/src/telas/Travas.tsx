@@ -19,7 +19,7 @@ import { Duplo, Erros, Escolha, EscolhaBanco, Numero, Numeros, Texto, Tipo, Titu
 import { Avaliacao } from './Compras';
 import { Encerrados, Encerramento } from './Encerramento';
 import { AcompanhaDerivativo, FechamentoDoDia } from './Derivativo';
-import { acumular, codigoB3, ehAcumulador, validarDerivativo } from '../../../src/dominio/venda/derivativo';
+import { codigoB3, porcaoDoDia, pregoesDaTrava, validarDerivativo } from '../../../src/dominio/venda/derivativo';
 
 const PONTOS: Record<Ferramenta, string> = {
   ndf: 'Se o mercado subir, há valor a pagar no vencimento. A venda física é feita à parte.',
@@ -34,7 +34,7 @@ const COLUNAS: Coluna<Linha>[] = [
   { id: 'lote', titulo: 'Lote', texto: ({ t }) => [textoLotes(t), t.pedido].filter(Boolean).join(' · ') || '—', celula: ({ t }) => <Duplo a={textoLotes(t) ?? '—'} b={t.pedido} /> },
   { id: 'fazenda', titulo: 'Fazenda', texto: ({ fazenda }) => nomeFazenda(fazenda), visivel: false },
   { id: 'data', titulo: 'Negociada em', texto: ({ t }) => t.data, celula: ({ t }) => dataBR(t.data) },
-  { id: 'contratos', titulo: 'Contratos', numero: true, texto: ({ t }) => num(contratosFixados(t), 0), celula: ({ t }) => (t.acumulado == null ? num(t.contratos, 0) : <Duplo a={num(t.acumulado, 1)} b={`máx. ${num(t.contratos, 0)}`} />) },
+  { id: 'contratos', titulo: 'Contratos', numero: true, texto: ({ t }) => num(contratosFixados(t), 0), celula: ({ t }) => (t.acumulado == null ? num(t.contratos, 0) : <Duplo a={num(t.acumulado, 1)} b={`de ${num(t.contratos, 1)}`} />) },
   { id: 'abertos', titulo: 'Em aberto', numero: true, texto: ({ t }) => num(contratosAbertos(t), 0), celula: ({ t }) => <strong>{num(contratosAbertos(t), 0)}</strong> },
   { id: 'final', titulo: 'Valor final R$/@', numero: true, texto: ({ t }) => brl(precoFinalTrava(t)) },
   { id: 'situacao', titulo: 'Situação', texto: ({ t, hoje }) => situacaoTrava(t, hoje), celula: ({ t, hoje }) => <span className={'chip s-' + situacaoTrava(t, hoje).toLowerCase()}>{situacaoTrava(t, hoje)}</span> },
@@ -105,12 +105,10 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
   const nomesDaTela = lotesDaTela.flatMap((l) => nomesDeLote(l.lote));
   const m = (x: Partial<Trava>) => {
     if (!editada) setBase(inicial);
-    const n = { ...t, ...x };
-    // o máximo do acumulador sai das próprias regras
-    if (ehAcumulador(n) && !campos.contratos) n.contratos = acumular(n, [], '').maximo;
-    setEditada(n); setAviso('');
+    setEditada({ ...t, ...x }); setAviso('');
   };
   const acumulador = t.ferramenta === 'acumulador', fence = t.ferramenta === 'knockin';
+  const pregoes = acumulador ? pregoesDaTrava(t).length : 0, porcao = acumulador ? porcaoDoDia(t) * ARROBAS_POR_CONTRATO : 0;
   const posicao = d.posicoes.find((p) => p.id === t.posicaoId);
   const final = precoFinalTrava(t);
   const irmaos = posicao && !inicial ? apartesDaCompra(posicao, d.posicoes) : [];
@@ -154,8 +152,8 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
         sub={inicial && <>{situacaoTrava(t, d.hoje)}{posicao && <> · <Link to={`/compras/${encodeURIComponent(posicao.id)}`}>compra {posicao.pedido ?? posicao.fornecedor}</Link>{posicao.apartes && `, ${nomeAparte(posicao)}`}</>}{anterior && <> · <Link to={`/travas/${anterior.id}`}>rolada de {mesBR(anterior.mesVencimento)}</Link></>}{seguintes.map((s) => <span key={s.id}> · <Link to={`/travas/${s.id}`}>rolada para {mesBR(s.mesVencimento)}</Link></span>)}</>} />
       <section className="painel">
         <Numeros itens={[
-          t.acumulado != null ? ['Fixado até hoje', `${num(t.acumulado * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.acumulado, 1)} de até ${num(t.contratos, 0)} contratos`]
-            : [acumulador ? 'Máximo' : 'Quantidade', `${num(t.contratos * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.contratos, 0)} contratos`],
+          t.acumulado != null ? ['Fixado até hoje', `${num(t.acumulado * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.acumulado, 1)} de ${num(t.contratos, 1)} contratos`]
+            : [acumulador ? 'Contratado' : 'Quantidade', `${num(t.contratos * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.contratos, 0)} contratos`],
           ['Em aberto', num(contratosAbertos(t), 0), 'contratos'],
           [fence ? 'Preço mínimo' : 'Valor final', `${brl(final)}/@`, 'com base, bônus e opção'],
           [fence ? 'Mínimo garantido' : 'Valor fixado', brl(final * contratosFixados(t) * ARROBAS_POR_CONTRATO)],
@@ -184,10 +182,11 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
           <Texto c="data" r="Data da negociação" tipo="date" v={t.data} m={(v) => m({ data: v ?? '' })} />
           <Texto c="mesVencimento" r={acumulador || fence ? 'Contrato de referência (mês)' : 'Mês de vencimento'} tipo="month" v={t.mesVencimento} m={(v) => m({ mesVencimento: v ?? '' })} dica={t.mesVencimento ? `${acumulador || fence ? `${codigoB3(t.mesVencimento)} na B3. ` : ''}Termina em ${dataBR(vencimentoTrava(t.mesVencimento))}, último dia do mês.` : undefined} />
           {acumulador && <>
-            <Texto c="inicio" r="Primeiro pregão" tipo="date" v={t.inicio} perto={t.data} m={(v) => m({ inicio: v })} />
-            <Texto c="expiracao" r="Último pregão (expiração)" tipo="date" v={t.expiracao} perto={t.mesVencimento ? vencimentoTrava(t.mesVencimento) : undefined} m={(v) => m({ expiracao: v })} dica={ehAcumulador(t) ? `${acumular(t, [], '').pregoes} pregões.` : undefined} />
+            <Texto c="inicio" r="Primeiro pregão" tipo="date" v={t.inicio} perto={t.data} m={(v) => m({ inicio: v })} dica={t.inicio ? undefined : 'Vazio, vale a data da negociação.'} />
+            <Texto c="expiracao" r="Último pregão (expiração)" tipo="date" v={t.expiracao} perto={t.mesVencimento ? vencimentoTrava(t.mesVencimento) : undefined} m={(v) => m({ expiracao: v })} dica={`${t.expiracao ? '' : 'Vazio, vale o último dia do mês. '}${pregoes ? `${num(pregoes, 0)} pregões, sem fins de semana e feriados.` : ''}` || undefined} />
             <Numero c="gatilho" r="Gatilho (R$/@)" v={t.gatilho} m={(v) => m({ gatilho: v })} dica="Fechou nele ou abaixo: o dia não fixa." />
-            <Numero c="porDia" r="Contratos por pregão" v={t.porDia} m={(v) => m({ porDia: v })} dica={t.porDia ? `${num(t.porDia * ARROBAS_POR_CONTRATO, 0)} @ por dia; na dobra, ${num(2 * t.porDia * ARROBAS_POR_CONTRATO, 0)} @.` : 'A porção de um dia, sem a dobra.'} />
+            <Numero c="porDia" r="Porção por pregão (@)" v={porcao || undefined} m={(v) => m({ porDia: v ? v / ARROBAS_POR_CONTRATO : undefined })}
+              dica={!porcao ? 'Calculada com os contratos e as datas.' : `${t.porDia ? 'Digitada. Apague para voltar à conta.' : `${num(t.contratos * ARROBAS_POR_CONTRATO, 0)} @ ÷ ${num(pregoes, 0)} pregões.`} Na dobra, ${num(2 * porcao, 2)} @.`} />
           </>}
           {fence && <>
             <Numero c="call" r="Call vendida (R$/@)" v={t.call} m={(v) => m({ call: v })} dica="Preço máximo, só se a barreira for tocada." />
@@ -195,7 +194,7 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
             <Texto c="expiracao" r="Expiração" tipo="date" v={t.expiracao} perto={t.mesVencimento ? vencimentoTrava(t.mesVencimento) : undefined} m={(v) => m({ expiracao: v })} dica={t.expiracao ? undefined : 'Vazia, vale o último dia do mês.'} />
           </>}
           {(acumulador || fence) && <Escolha c="fechamento" r="Preço do dia na B3" v={t.fechamento ?? 'ajuste'} m={(v) => m({ fechamento: v as Trava['fechamento'] })} op={[{ id: 'ajuste', nome: 'Preço de ajuste' }, { id: 'ultimo', nome: 'Último negócio' }]} />}
-          <Numero c="contratos" r={acumulador ? 'Máximo de contratos' : 'Contratos (330 @ cada)'} inteiro={!acumulador} travado={acumulador && ehAcumulador(t)} dica={acumulador ? '2 × contratos por pregão × pregões. O mínimo é zero.' : undefined} v={t.contratos} m={(v) => { if (linhas?.length === 1) setLinhas([{ lote: linhas[0].lote }]); m({ contratos: v ?? 0 }); }} />
+          <Numero c="contratos" r="Contratos (330 @ cada)" inteiro={!acumulador} dica={acumulador ? `Quantidade contratada, sem a dobra.${porcao ? ` Com dobra em todos os pregões, ${num(2 * porcao * pregoes / ARROBAS_POR_CONTRATO, 1)}.` : ''}` : undefined} v={t.contratos} m={(v) => { if (linhas?.length === 1) setLinhas([{ lote: linhas[0].lote }]); m({ contratos: v ?? 0 }); }} />
           <Numero c="valorTravado" r={acumulador ? 'Preço de fixação (R$/@)' : fence ? 'Put comprada (R$/@)' : 'Valor travado (R$/@)'} v={t.valorTravado || undefined} m={(v) => m({ valorTravado: v ?? 0 })} />
           <Numero c="base" r="Base (%)" pct v={t.base} m={(v) => m({ base: v })} />
           <Numero c="angus" r="Bonificação Angus (%)" pct v={t.angus} m={(v) => m({ angus: v })} />
