@@ -6,6 +6,7 @@ import { criarOportunidade, salvarOportunidade } from './oportunidades';
 import { concluirPesagem, corrigirAnimal, registrarAnimais } from './pesagem';
 import { aplicarMultbovinos, criarLote, excluirVenda, liquidarTrava, salvarVenda, trocarFrigorifico } from './venda';
 import { congeladosLote, congeladosPosicao, congeladosTrava } from '../dominio/venda/congelar';
+import { planoDaCalculadora } from '../dominio/venda/lote-calculado';
 import type { Oportunidade, Usuario } from '../dominio/compra/tipos';
 import type { Lote, Posicao, Trava } from '../dominio/venda/plataforma';
 
@@ -134,6 +135,24 @@ describe('venda: etapa concluída congela', () => {
     const retrato = { em: '2027-04-01', cabecas: 100, semSisbov: 0, fornecedores: [], pesagens: [{ data: '2026-11-01', pesoKg: 250, animais: 100 }, { data: '2027-03-31', pesoKg: 370, animais: 100 }] };
     expect(congeladosLote({ ...lote, multbovinos: retrato, engordaData: '2027-03-31', engordaPesoKg: 370 }, [])).toHaveProperty('engordaData');
     expect(congeladosLote({ ...lote, multbovinos: retrato, engordaData: '2027-03-20', engordaPesoKg: 370 }, [])).not.toHaveProperty('engordaData');
+  });
+  it('com trava, o plano só muda para o da calculadora, e só antes de entrar na engorda', async () => {
+    const db = novo();
+    const mb = { nome: 'ROO-1', sexo: 'Macho', raca: 'NELORE', retrato: { em: '2027-03-01', cabecas: 100, dataEntrada: '2026-11-05', pesoInicialKg: 260, ultimoPesoKg: 300, dataUltimoPeso: '2027-01-10', semSisbov: 0, fornecedores: [] } };
+    await db.travas.add(trava);
+    await db.lotesMultbovinos.add({ ...mb, id: 'ROO-1' } as never);
+    const l0: Lote = { ...lote, custoDiaEngorda: 10, engordaData: '2027-04-10', engordaPesoKg: 380 };
+    await db.lotes.add(l0);
+    const plano = planoDaCalculadora(mb, 'Verde')!;
+    expect(plano.recria).toBeTruthy();
+    await expect(salvarVenda(db, financeiro, 'lotes', { ...l0, ...plano, engordaGmd: 1.9 })).rejects.toThrow('GMD');
+    await expect(salvarVenda(db, financeiro, 'lotes', { ...l0, ...plano, cabecas: 90 })).rejects.toThrow('Cabeças');
+    await db.lotes.update('l', { terminacaoConfirmada: true });
+    await expect(salvarVenda(db, financeiro, 'lotes', { ...l0, ...plano })).rejects.toThrow('confirmada');
+    await db.lotes.put(l0);
+    await salvarVenda(db, financeiro, 'lotes', { ...l0, ...plano });
+    expect((await db.lotes.get('l'))!).toMatchObject({ engordaGmd: plano.engordaGmd, recria: { data: '2026-11-05', pesoKg: 260 } });
+    expect((await db.lotes.get('l'))!.engordaData).toBeUndefined();
   });
   it('trava antiga de outro lote com o mesmo nome não congela o novo', () => {
     expect(congeladosLote(lote, [{ ...trava, mesVencimento: '2026-06' }])).toEqual({});

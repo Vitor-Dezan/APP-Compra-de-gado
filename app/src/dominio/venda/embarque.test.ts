@@ -46,6 +46,19 @@ describe('pesagens e GPD', () => {
   });
 });
 
+describe('todas as pesagens do lote', () => {
+  const ler2 = (v: (string | null)[]) => resumirLotes(animaisDoRelatorio([{ nome: 'R', linhas: [['Lote Finalidade', 'Todas as Pesagens'], ...v.map((x) => ['ROO-1', x])] }]), 'x')[0].retrato.todasPesagens;
+  it('junta dias seguidos com animais diferentes e separa quando o mesmo animal volta', () => {
+    expect(ler2(['03/07/2026=240;05/07/2026=250;17/11/2026=341.5', '04/07/2026=200;05/07/2026=210;17/11/2026=300', '04/07/2026=220;05/07/2026=230;17/11/2026=310']))
+      .toEqual([{ data: '2026-07-04', pesoKg: 220, animais: 3 }, { data: '2026-07-05', pesoKg: 230, animais: 3 }, { data: '2026-11-17', pesoKg: 317.1666666666667, animais: 3 }]);
+  });
+  it('pesagem de poucos animais não aparece, e o relatório sem a coluna segue valendo', () => {
+    const lote30 = Array.from({ length: 30 }, (_x, k) => (k ? '01/03/2026=300' : '01/03/2026=300;20/03/2026=310'));
+    expect(ler2(lote30)).toEqual([{ data: '2026-03-01', pesoKg: 300, animais: 30 }]);
+    expect(ler2([null])).toBeUndefined();
+  });
+});
+
 describe('embarques', () => {
   const es = resumirEmbarques(ler([vendido(), vendido({ ini: 320, fim: 570 }), vendido({ lote: 'ROO-2' })]));
   it('um por lote e dia, com GPD = ganho ÷ dias', () => {

@@ -1,6 +1,6 @@
 /** Programação da entrada na engorda: quem sai da recria, quando e com que peso. */
 import { diasEntre, somarDias } from '../compra/datas';
-import { cabecasDoLote, contaLote, loteDaPosicao, type ContaLote, type Lote, type Posicao } from './plataforma';
+import { cabecasDoLote, contaLote, loteDaPosicao, pesadoEm, type ContaLote, type Lote, type Posicao } from './plataforma';
 
 /** diferença de peso que ainda conta como "no peso" */
 export const FOLGA_PESO_KG = 10;
@@ -45,7 +45,7 @@ export function entradasNaEngorda(lotes: Lote[], semLote: Posicao[], hoje: strin
   for (const l of lotes) {
     if (l.embarcadoEm || l.terminacaoConfirmada) continue;
     if (l.engordaData && l.engordaPesoKg) {
-      const pesada = (l.multbovinos?.pesagens ?? []).some((p, k) => k > 0 && p.data === l.engordaData) || l.multbovinos?.dataUltimoPeso === l.engordaData;
+      const pesada = pesadoEm(l.multbovinos, l.engordaData) || l.multbovinos?.dataUltimoPeso === l.engordaData;
       if (l.engordaData <= hoje && (!l.recria || pesada || diasEntre(l.engordaData, hoje) > DIAS_PARA_CONFIRMAR)) continue;
     } else if (!l.recria) continue;
     const c = contaLote(l);

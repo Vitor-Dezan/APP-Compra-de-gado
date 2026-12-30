@@ -10,7 +10,7 @@ import { rotuloBP } from '../../../src/dominio/compra/cadastros-padrao';
 import { diasEntre } from '../../../src/dominio/compra/datas';
 import type { ParceiroBP } from '../../../src/dominio/compra/tipos';
 import type { Congelados } from '../../../src/dominio/congelar';
-import { congeladosLote } from '../../../src/dominio/venda/congelar';
+import { congeladosLote, entradaConfirmada, podeRefazer } from '../../../src/dominio/venda/congelar';
 import { AvisoCongelado, CamposCongelados } from '../../../src/ui/Congelado';
 import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
 import { brl, dataBR, num } from '../../../src/ui/formato';
@@ -186,7 +186,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const pesagens = entrada && !l.embarcadoEm && !l.terminacaoConfirmada ? entradasPossiveis(achado?.retrato ?? mb, entrada.data) : [];
   const sugerida = pesagens.find((x) => x.sugerida);
   // a data que veio da planilha é a mesma de uma pesagem: já está certa
-  const confirmada = l.terminacaoConfirmada || (!!l.engordaData && pesagens.some((x) => x.ordem > 1 && x.data === l.engordaData));
+  const confirmada = entradaConfirmada(l, achado?.retrato ?? mb);
   const doMb = achado?.retrato ?? mb;
   const acerto = somarAcertos(l.embarques ?? []);
   const embarcadas = (l.embarques ?? []).reduce((s, e) => s + e.cabecas, 0);
@@ -194,7 +194,11 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const diaRuim = l.embarcadoEm ? [] : avisosDoDia(c.dataEmbarque, d.avisosEmbarque, l);
   const diaBom = diaRuim.length ? diaMaisPerto(c.dataEmbarque, d.avisosEmbarque, l, d.hoje) : undefined;
   const confirmar = (x: Partial<Lote>) => { const y = { ...x, terminacaoConfirmada: true }; if (inicial) void salvar({ ...l, ...y }, 'Terminação confirmada.'); else m(y); };
-  const recalculo = !l.embarcadoEm && !calculado && inicial && achado ? planoDaCalculadora(achado, l.fazenda) : null;
+  const refeito = !calculado && inicial && achado && (podeRefazer(l, achado.retrato) || (corrigindo && !l.embarcadoEm)) ? planoDaCalculadora(achado, l.fazenda) : null;
+  const cRefeito = refeito && contaLote({ ...l, ...refeito, embarqueNegociado: undefined }, [], imposto);
+  // já está igual ao da calculadora: não há o que refazer
+  const recalculo = cRefeito && (['engordaGmd', 'engordaDias', 'rc', 'custoDiaEngorda', 'custoDiaRecria'].some((k) => l[k as keyof Lote] !== refeito![k as keyof Lote])
+    || cRefeito.dataEntradaEngorda !== c.dataEntradaEngorda || Math.abs(cRefeito.pesoEntradaEngordaKg - c.pesoEntradaEngordaKg) >= 0.05) ? cRefeito : null;
 
   async function salvar(x: Lote = l, ok = 'Lote salvo.') {
     const e: string[] = [];
@@ -262,9 +266,13 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
       </section>}
       <section className="painel">
         <h2>Planejamento</h2>
-        <AvisoCongelado campos={presos} gestor={u.perfis.includes('gestor')} corrigindo={corrigindo} aoCorrigir={() => { setCorrigindo(true); setAviso(''); }} dica={l.embarcadoEm ? 'A OV, o recebimento, a observação e o que está em branco ainda podem ser preenchidos. Só o Gestor corrige.' : presos.engordaData ? 'O frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.' : 'A entrada na engorda, o frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.'} />
+        <AvisoCongelado campos={presos} gestor={u.perfis.includes('gestor')} corrigindo={corrigindo} aoCorrigir={() => { setCorrigindo(true); setAviso(''); }} dica={l.embarcadoEm ? 'A OV, o recebimento, a observação e o que está em branco ainda podem ser preenchidos. Só o Gestor corrige.' : presos.engordaData ? 'O frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.' : recalculo ? 'A entrada na engorda, o frigorífico e a data negociada continuam abertos, e o plano pode ser refeito pela calculadora. Só o Gestor corrige o resto.' : 'A entrada na engorda, o frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.'} />
         {calculado && <p className="info">Plano feito pela calculadora com a fazenda, a raça, o sexo e o peso de chegada. O fim da recria sai do último peso do Multbovinos e se ajusta a cada relatório; por isso o GMD da recria é a média desde a entrada. Ao salvar uma mudança, o plano fica como você deixou.</p>}
-        {recalculo && !campos.engordaGmd && !campos.engordaData && <button type="button" className="btn-sec" onClick={() => m(recalculo)}>Refazer pela calculadora</button>}
+        {recalculo && <div className="planejado" data-campo="refazer"><div><b>{confirmada ? 'Refazer o plano pela calculadora' : 'O lote ainda não entrou na engorda: dá para refazer o plano'}</b>
+          <span>Pela calculadora da compra: entrada na engorda em {dataBR(recalculo.dataEntradaEngorda)} com {num(recalculo.pesoEntradaEngordaKg, 1)} kg e embarque em {dataBR(recalculo.embarqueProjetado)} com {num(recalculo.pesoSaidaKg, 1)} kg.</span>
+          <span>Plano de hoje: entrada em {dataBR(c.dataEntradaEngorda)} com {num(c.pesoEntradaEngordaKg, 1)} kg e embarque em {dataBR(c.embarqueProjetado)}.{l.embarqueNegociado && ' A data negociada não muda.'}</span>
+          {abertas.some((t) => conferirMes(t.mesVencimento, c.dataEmbarque) !== 'rolar' && conferirMes(t.mesVencimento, l.embarqueNegociado ?? recalculo.embarqueProjetado) === 'rolar') && <span><b>▲ Com o plano novo, há trava que vence antes do embarque: será preciso rolar.</b></span>}</div>
+          <button type="button" className="btn-sec" onClick={() => m({ terminacaoConfirmada: undefined, ...refeito! })}>Refazer pela calculadora</button></div>}
         {origem && <p className="info">Compra {[origem.pedido, origem.fornecedor, nomeAparte(origem)].filter(Boolean).join(' · ')}.{premissas && <> A calculadora usou GMD de {premissas.diasRecria > 0 && <>{num(premissas.gmdRecria, 3)} na recria ({premissas.diasRecria} dias) e </>}{num(premissas.gmdEngorda, 3)} na engorda ({premissas.diasEngorda} dias).</>}</p>}
         <div className="grade-campos">
           <Texto c="nome" r="Lote finalidade" v={l.nome} m={(v) => m({ nome: v ?? '' })} lista={nomesParaLote(d)} />
@@ -294,13 +302,14 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         {entrada && !l.embarcadoEm && (confirmada ? <p className="sub"><b>Terminação confirmada</b> desde {dataBR(entrada.data)}, com {num(entrada.pesoKg, 1)} kg.{!campos.engordaData && <> <button type="button" className="link" onClick={() => m({ terminacaoConfirmada: undefined, ...(rec && { engordaData: undefined, engordaPesoKg: undefined }) })}>Desfazer</button></>}</p>
           : <div className="entrada-engorda" data-campo="terminacao">
             <b>Qual é a entrada na engorda?</b>
-            <span>{!pesagens.length ? 'O Multbovinos ainda não tem pesagem deste lote.' : sugerida ? 'A terceira pesagem é a sugerida.' : pesagens.length > 2 ? 'A terceira pesagem está a mais de 90 dias do planejado: confira antes de usar.' : 'O lote ainda não tem a terceira pesagem, que costuma ser a entrada na engorda.'} Planejado: {dataBR(entrada.data)}, {num(entrada.pesoKg, 1)} kg.</span>
+            <span>{!pesagens.length ? 'O Multbovinos ainda não tem pesagem deste lote.' : sugerida ? `Confirme se o lote entrou na engorda na última pesagem.${sugerida.perto ? '' : ' Ela está a mais de 90 dias do planejado: confira antes.'}` : 'O lote só tem a pesagem da recepção.'} Planejado: {dataBR(entrada.data)}, {num(entrada.pesoKg, 1)} kg.</span>
             {pesagens.length > 0 && <ul>{pesagens.map((x) => <li key={x.data} className={x.sugerida ? 'sugerida' : ''}>
-              <span><b>{x.ordem}ª pesagem</b><small>{x.ordem === 1 ? 'recepção' : x.sugerida ? 'sugerida' : x.ordem === 2 ? 'depois da recepção' : 'última'}</small></span>
+              <span><b>{x.ordem}ª pesagem</b><small>{x.ordem === 1 ? 'recepção' : x.sugerida ? 'última' : ''}{x.ordem === 1 || x.sugerida ? ', ' : ''}{num(x.animais, 0)} {x.animais === 1 ? 'animal' : 'animais'}</small></span>
               <span><b>{num(x.pesoKg, 1)} kg</b><small>{dataBR(x.data)}</small></span>
               <small>{x.dias === 0 ? 'no dia planejado' : `${num(Math.abs(x.dias), 0)} ${Math.abs(x.dias) === 1 ? 'dia' : 'dias'} ${x.dias < 0 ? 'antes' : 'depois'} do planejado`}</small>
               <button type="button" className={x.sugerida ? 'btn' : 'btn-sec'} aria-label={`Confirmar a ${x.ordem}ª pesagem`} onClick={() => confirmar({ engordaData: x.data, engordaPesoKg: x.pesoKg })}>{x.sugerida ? 'Confirmar' : 'Usar esta'}</button>
             </li>)}</ul>}
+            {!!(achado?.retrato ?? mb)?.todasPesagens && <span>Pesagens com menos de 5% do lote não aparecem.</span>}
             {outra ? <div className="grade-campos">
               <Texto r="Data da entrada" tipo="date" perto={entrada?.data} v={outra.data} m={(v) => setOutra({ ...outra, data: v })} />
               <Numero r="Peso na entrada (kg)" v={outra.pesoKg} m={(v) => setOutra({ ...outra, pesoKg: v })} />

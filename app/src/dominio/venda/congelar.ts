@@ -1,6 +1,6 @@
 /** O que congela na venda depois de cada etapa: compra → trava → lote → engorda → embarque → recebimento. */
-import { congelar, type Congelados } from '../congelar';
-import { contratosLiquidados, entradasPossiveis, nomesDeLote, normalizarLote, partesDaTrava, type Lote, type PosicaoGravada, type Trava } from './plataforma';
+import { congelar, ler, mesmo, type Congelados } from '../congelar';
+import { contratosLiquidados, pesadoEm, nomesDeLote, normalizarLote, partesDaTrava, type Lote, type PosicaoGravada, type Trava } from './plataforma';
 
 const COMPRA = {
   pedido: 'Pedido SAP', fornecedor: 'Fornecedor', fazenda: 'Fazenda', dataLancada: 'Data lançada', sexo: 'Sexo', raca: 'Raça', cabecas: 'Cabeças',
@@ -59,7 +59,7 @@ export const temTrava = (l: Pick<Lote, 'nome' | 'recria' | 'engordaData'>, trava
 
 /** Alguém confirmou, ou a data da planilha é a de uma pesagem do Multbovinos depois da recepção. */
 export const entradaConfirmada = (l: Lote, retrato = l.multbovinos) => !!l.terminacaoConfirmada
-  || (!!l.engordaData && !!l.engordaPesoKg && entradasPossiveis(retrato, l.engordaData).some((x) => x.ordem > 1 && x.data === l.engordaData));
+  || (!!l.engordaPesoKg && pesadoEm(retrato, l.engordaData));
 
 /** `l` é a versão gravada, já com o embarque informado pelo Multbovinos. */
 export function congeladosLote(l: Lote | undefined, travas: Trava[]): Congelados {
@@ -76,6 +76,14 @@ export function congeladosLote(l: Lote | undefined, travas: Trava[]): Congelados
   if (temTrava(l, travas)) congelar(c, l, { ...IDENTIDADE, ...PLANO }, 'o lote já tem trava');
   else if (l.posicaoId) congelar(c, l, IDENTIDADE, 'o lote já nasceu da compra');
   return c;
+}
+
+/** Enquanto o lote não entra na engorda, o plano pode ser refeito pela calculadora, mesmo com trava. */
+export const podeRefazer = (l: Lote, retrato = l.multbovinos) => !l.embarcadoEm && !entradaConfirmada(l, retrato);
+/** Os campos do plano ficaram exatamente como a calculadora fez: solta só eles. */
+export function semPlanoRefeito(c: Congelados, depois: Lote, plano: Partial<Lote>): Congelados {
+  if (!Object.keys(PLANO).every((k) => mesmo(ler(depois, k), ler(plano, k)))) return c;
+  return Object.fromEntries(Object.entries(c).filter(([k]) => !(k in PLANO)));
 }
 /** Dados novos do Multbovinos valem mais que o plano, até o lote embarcar. */
 export function soMultbovinos(antes: Lote, depois: Lote): boolean {

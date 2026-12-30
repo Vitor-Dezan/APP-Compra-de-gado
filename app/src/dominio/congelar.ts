@@ -10,10 +10,10 @@ export interface CampoCongelado {
 }
 export type Congelados = Record<string, CampoCongelado>;
 
-const ler = (r: unknown, caminho: string) => caminho.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], r);
+export const ler = (r: unknown, caminho: string) => caminho.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], r);
 /** zero e "não" contam como campo em branco */
 export const vazio = (v: unknown) => v == null || v === '' || v === 0 || v === false;
-const mesmo = (a: unknown, b: unknown) => (vazio(a) && vazio(b)) || JSON.stringify(a) === JSON.stringify(b);
+export const mesmo = (a: unknown, b: unknown) => (vazio(a) && vazio(b)) || JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Junta os campos (caminho → nome na tela) aos já congelados. `sempre` = também

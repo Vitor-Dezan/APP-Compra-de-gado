@@ -11,7 +11,8 @@ import { nomeFrigorifico, type FrigorificoLido } from '../dominio/venda/frigorif
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type { Importacao } from '../dominio/venda/planilha';
 import { mudancasCongeladas, type Congelados } from '../dominio/congelar';
-import { congeladosLote, congeladosPosicao, congeladosTrava, soMultbovinos, temTrava } from '../dominio/venda/congelar';
+import { planoDaCalculadora } from '../dominio/venda/lote-calculado';
+import { congeladosLote, congeladosPosicao, congeladosTrava, podeRefazer, semPlanoRefeito, soMultbovinos, temTrava } from '../dominio/venda/congelar';
 import { comEmbarques, contratosAbertos, contratosDoLote, partesDaTrava, repartir, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, travasSemLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
 import type { AvisoEmbarque } from '../dominio/venda/dia-embarque';
 import { vencimentoTrava } from '../dominio/venda/trava';
@@ -37,7 +38,7 @@ const semCalculados = <T extends object>(tabela: TabelaVenda, reg: T): T => {
 };
 
 /** Campos já congelados do registro, como está gravado agora. */
-async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: string }): Promise<{ campos: Congelados; livre?: (depois: Lote) => boolean }> {
+async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: string }): Promise<{ campos: Congelados; livre?: (depois: Lote) => boolean; plano?: Partial<Lote> | null }> {
   if (tabela === 'travas') return { campos: congeladosTrava(await db.travas.get(reg.id)) };
   if (tabela === 'posicoes') {
     const antes = (await db.posicoes.get(reg.id)) ?? { id: reg.id, origem: (reg as PosicaoGravada).origem };
@@ -46,7 +47,9 @@ async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: stri
   if (tabela !== 'lotes') return { campos: {} };
   const gravado = await db.lotes.get(reg.id);
   const antes = gravado && comEmbarques([gravado], await db.embarques.toArray(), await db.lotesMultbovinos.toArray())[0];
-  return { campos: congeladosLote(antes, await db.travas.toArray()), livre: antes && ((depois) => soMultbovinos({ ...gravado!, embarcadoEm: antes.embarcadoEm }, depois)) };
+  const noMb = antes && (await db.lotesMultbovinos.toArray()).find((m) => m.nome === normalizarLote(antes.nome));
+  const plano = noMb && podeRefazer(antes, noMb.retrato) ? planoDaCalculadora(noMb, antes.fazenda) : null;
+  return { plano, campos: congeladosLote(antes, await db.travas.toArray()), livre: antes && ((depois) => soMultbovinos({ ...gravado!, embarcadoEm: antes.embarcadoEm }, depois)) };
 }
 
 /**
@@ -56,8 +59,8 @@ async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: stri
 export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela: K, reg: Registros[K], base?: Registros[K], correcao = false): Promise<void> {
   exigir(u, PROCESSO_DE[tabela]);
   if (correcao && u.perfis.includes('gestor')) return gravar(db, u, tabela, reg, base);
-  const { campos, livre } = await congeladosDe(db, tabela, reg);
-  return gravar(db, u, tabela, reg, base, (antes, depois) => (livre?.(depois as Lote) ? [] : mudancasCongeladas(campos, antes, depois)));
+  const { campos, livre, plano } = await congeladosDe(db, tabela, reg);
+  return gravar(db, u, tabela, reg, base, (antes, depois) => (livre?.(depois as Lote) ? [] : mudancasCongeladas(plano ? semPlanoRefeito(campos, depois as Lote, plano) : campos, antes, depois)));
 }
 
 /** Gravação do próprio sistema (ligar trava ao lote, trocar o nome antigo), sem a conferência dos campos congelados. */

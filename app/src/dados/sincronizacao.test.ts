@@ -12,6 +12,7 @@ import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
 import sql7 from '../../../supabase/migrations/0007_reimportar_arquivados.sql?raw';
 import sql9 from '../../../supabase/migrations/0009_embarques.sql?raw';
 import sql10 from '../../../supabase/migrations/0010_acessos_e_fechamentos.sql?raw';
+import sql11 from '../../../supabase/migrations/0011_b3_pela_nuvem.sql?raw';
 import { nivel, NIVEL_DO_CARGO, PROCESSOS, type Acessos } from '../dominio/acessos';
 import { PERFIS, PROCESSOS as PROCESSOS_SERVIDOR } from '../../../supabase/functions/usuarios/regras';
 import sql8 from '../../../supabase/migrations/0008_pedido_ao_robo.sql?raw';
@@ -83,6 +84,7 @@ beforeAll(async () => {
   await pg.exec(sql8);
   await pg.exec(sql9);
   await pg.exec(sql10);
+  await pg.exec(sql11);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro, daFazenda, administrativo])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -474,6 +476,11 @@ describe('fechamentos da B3 trazidos pelo robô', () => {
     const dia = (data: string, ajuste: number) => ({ data, contratos: { BGIF27: { ajuste } } });
     await expect(enviar('outra', [dia('2026-12-29', 409)])).rejects.toThrow('Chave');
     await expect(enviar('chave-b3', [], financeiro)).rejects.toThrow();
+    for (const f of ['gravar_fechamentos()', 'b3_pode_buscar()', "b3_terminou('x')"]) for (const quem of [null, financeiro]) await expect(como(quem, `select ${f}`)).rejects.toThrow('permission denied');
+    // a nuvem busca no máximo uma vez a cada 10 minutos
+    await pg.exec("update robo set visto_em = null where id = 'b3'");
+    expect((await pg.query<{ a: boolean }>('select b3_pode_buscar() a')).rows[0].a).toBe(true);
+    expect((await pg.query<{ a: boolean }>('select b3_pode_buscar() a')).rows[0].a).toBe(false);
     await expect(enviar('chave-b3', [{ data: 'ontem', contratos: {} }])).rejects.toThrow('inválido');
     expect(await enviar('chave-b3', [dia('2026-12-28', 408), dia('2026-12-29', 1)])).toEqual({ desde: '2026-12-28', tem: ['2026-12-28', '2026-12-29'] });
     // acumulador que começou antes: o robô precisa voltar até ele

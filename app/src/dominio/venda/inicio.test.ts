@@ -64,12 +64,13 @@ describe('carga inicial', () => {
 it('vencimento é o último dia do mês', () => {
   expect(['2026-12', '2027-02', '2028-02', '2027-04'].map(vencimentoTrava)).toEqual(['2026-12-31', '2027-02-28', '2028-02-29', '2027-04-30']);
 });
-it('a terceira pesagem é a sugerida, até 90 dias do planejado', () => {
-  const r = (terceira: string) => ({ ...mb('ROO-1').retrato, pesagens: [{ data: '2026-12-14', pesoKg: 379, animais: 100 }, { data: '2026-12-20', pesoKg: 385, animais: 98 }, { data: terceira, pesoKg: 402.94, animais: 95 }] });
-  expect(entradasPossiveis(r('2027-01-30'), '2027-02-06').map((x) => [x.ordem, x.pesoKg, x.dias, x.sugerida])).toEqual([[1, 379, -54, false], [2, 385, -48, false], [3, 402.9, -7, true]]);
-  expect(['2026-11-08', '2026-11-07', '2027-05-07', '2027-05-08'].map((x) => entradasPossiveis(r(x), '2027-02-06')[2].sugerida)).toEqual([true, false, true, false]);
-  // relatório antigo só tem a primeira e a última: mostra, mas não sugere
-  expect(entradasPossiveis({ ...mb('ROO-1').retrato, dataEntrada: '2026-12-14', pesoInicialKg: 379, dataUltimoPeso: '2027-01-30', ultimoPesoKg: 402 }, '2027-02-06').map((x) => x.sugerida)).toEqual([false, false]);
+it('a última pesagem com pelo menos metade do lote é a de confirmar', () => {
+  const r = { ...mb('ROO-1').retrato, cabecas: 100, todasPesagens: [{ data: '2026-07-04', pesoKg: 219, animais: 100 }, { data: '2026-09-04', pesoKg: 274.66, animais: 100 }, { data: '2026-11-17', pesoKg: 341, animais: 98 }, { data: '2026-12-01', pesoKg: 350, animais: 8 }] };
+  expect(entradasPossiveis(r, '2026-12-16').map((x) => [x.ordem, x.pesoKg, x.dias, x.perto, x.sugerida])).toEqual([[1, 219, -165, false, false], [2, 274.7, -103, false, false], [3, 341, -29, true, true], [4, 350, -15, true, false]]);
+  // só a recepção: nada a confirmar
+  expect(entradasPossiveis({ ...r, todasPesagens: r.todasPesagens.slice(0, 1) }, '2026-12-16')[0].sugerida).toBe(false);
+  // relatório antigo só tem a primeira e a última
+  expect(entradasPossiveis({ ...mb('ROO-1').retrato, dataEntrada: '2026-12-14', pesoInicialKg: 379, dataUltimoPeso: '2027-01-30', ultimoPesoKg: 402 }, '2027-02-06').map((x) => x.sugerida)).toEqual([false, true]);
   expect(entradasPossiveis(undefined, '2027-02-06')).toEqual([]);
 });
 it('cabeças acompanham o relatório; queda de mais da metade espera o embarque ser registrado', () => {

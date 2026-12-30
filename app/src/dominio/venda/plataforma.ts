@@ -218,6 +218,8 @@ export interface RetratoMultbovinos {
   dataUltimoPeso?: string;
   /** recepção, segunda e última pesagem, do jeito que a maioria do lote passou */
   pesagens?: Pesagem[];
+  /** todos os dias em que o lote foi pesado, fora os de poucos animais */
+  todasPesagens?: Pesagem[];
   /** ganho de peso diário, da recepção à última pesagem */
   gpd?: number;
   /** certificação no SISBOV do lote: é ela que segura a noventena */
@@ -665,27 +667,32 @@ export const gpdDe = (de?: { data: string; pesoKg?: number }, ate?: { data: stri
   return dias > 0 && de!.pesoKg && ate!.pesoKg ? (ate!.pesoKg - de!.pesoKg) / dias : undefined;
 };
 
-/** A pesagem do Multbovinos serve como entrada na terminação até 90 dias antes ou depois do planejado. */
+/** Mais longe do planejado do que isto, a pesagem pede conferência antes de virar a entrada na terminação. */
 export const DIAS_PESAGEM_TERMINACAO = 90;
 
 export interface EntradaPossivel extends Pesagem { ordem: number; /** negativo = antes do planejado */ dias: number; perto: boolean; sugerida: boolean }
 
+/** Relatório antigo, sem as pesagens: só a primeira e a última. */
+const primeiraEUltima = (r: RetratoMultbovinos): Pesagem[] => [
+  ...(r.dataEntrada && r.pesoInicialKg ? [{ data: r.dataEntrada, pesoKg: r.pesoInicialKg, animais: r.cabecas }] : []),
+  ...(r.dataUltimoPeso && r.ultimoPesoKg && r.dataUltimoPeso !== r.dataEntrada ? [{ data: r.dataUltimoPeso, pesoKg: r.ultimoPesoKg, animais: r.cabecas }] : []),
+];
+
 /**
- * Pesagens do lote para escolher a entrada na engorda. A primeira é a recepção,
- * a segunda vem poucos dias depois, e a terceira é a sugerida, se estiver
- * perto do planejado.
+ * Todas as pesagens do lote para escolher a entrada na engorda. A primeira é a
+ * recepção. A sugerida é a última que pesou pelo menos metade do lote.
  */
 export function entradasPossiveis(r: RetratoMultbovinos | undefined, planejada: string): EntradaPossivel[] {
-  const v = r?.pesagens ?? [
-    ...(r?.dataEntrada && r.pesoInicialKg ? [{ data: r.dataEntrada, pesoKg: r.pesoInicialKg, animais: r.cabecas }] : []),
-    ...(r?.dataUltimoPeso && r.ultimoPesoKg && r.dataUltimoPeso !== r.dataEntrada ? [{ data: r.dataUltimoPeso, pesoKg: r.ultimoPesoKg, animais: r.cabecas }] : []),
-  ];
+  const v = r ? r.todasPesagens ?? r.pesagens ?? primeiraEUltima(r) : [];
+  const ultima = v.findLastIndex((p) => p.animais >= r!.cabecas / 2);
   return v.map((p, k) => {
     const dias = diasEntre(planejada, p.data);
-    const perto = Math.abs(dias) <= DIAS_PESAGEM_TERMINACAO;
-    return { ...p, pesoKg: arred(p.pesoKg, 1), ordem: k + 1, dias, perto, sugerida: k === 2 && perto };
+    return { ...p, pesoKg: arred(p.pesoKg, 1), ordem: k + 1, dias, perto: Math.abs(dias) <= DIAS_PESAGEM_TERMINACAO, sugerida: k > 0 && k === ultima };
   });
 }
+/** A data é a de uma pesagem do lote depois da recepção. */
+export const pesadoEm = (r: RetratoMultbovinos | undefined, data: string | undefined) => !!r && !!data
+  && [r.todasPesagens, r.pesagens ?? primeiraEUltima(r)].some((v) => v?.some((p, k) => k > 0 && p.data === data));
 
 /** Lote que entrou no site depois de embarcar só tem o que sobrou na fazenda: isso não é plano. */
 const planoCabecas = (l: Lote) => (l.cabecasPlano == null ? cabecasDoLote(l) : l.cabecasPlano >= cabecasDoLote(l) / 2 ? l.cabecasPlano : undefined);
