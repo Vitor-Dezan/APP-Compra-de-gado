@@ -19,7 +19,7 @@ import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { useGuardado } from '../../../src/ui/guardado';
 import { podeMexer, podeVer } from '../../../src/dominio/acessos';
 import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, entradasPossiveis, posicoesSemLote, precoFinalTrava, sisbovDoLote, situacaoNoventena, somarAcertos, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
-import { ehCalculado, planoDaCalculadora } from '../../../src/dominio/venda/lote-calculado';
+import { castracaoMuda, ehCalculado, planoDaCalculadora } from '../../../src/dominio/venda/lote-calculado';
 import { textoPrazo } from '../../../src/dominio/calendario';
 import { avisosDoDia, comPrazo, diaMaisPerto, diaSemana, type AvisoEmbarque } from '../../../src/dominio/venda/dia-embarque';
 import { conferirMes, noventena } from '../../../src/dominio/venda/trava';
@@ -194,8 +194,12 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const diaRuim = l.embarcadoEm ? [] : avisosDoDia(c.dataEmbarque, d.avisosEmbarque, l);
   const diaBom = diaRuim.length ? diaMaisPerto(c.dataEmbarque, d.avisosEmbarque, l, d.hoje) : undefined;
   const confirmar = (x: Partial<Lote>) => { const y = { ...x, terminacaoConfirmada: true }; if (inicial) void salvar({ ...l, ...y }, 'Terminação confirmada.'); else m(y); };
-  const refeito = !calculado && inicial && achado && (podeRefazer(l, achado.retrato) || (corrigindo && !l.embarcadoEm)) ? planoDaCalculadora(achado, l.fazenda) : null;
+  const refeito = !calculado && inicial && achado && (podeRefazer(l, achado.retrato) || (corrigindo && !l.embarcadoEm)) ? planoDaCalculadora(achado, l.fazenda, l.castrado) : null;
   const cRefeito = refeito && contaLote({ ...l, ...refeito, embarqueNegociado: undefined }, [], imposto);
+  // o Multbovinos não informa a castração, e no Angus macho ela muda a conta
+  const perguntaCastrado = castracaoMuda(achado?.raca ?? l.raca, l.sexo);
+  const castrar = (castrado?: boolean) => m({ castrado, ...(calculado && achado && planoDaCalculadora(achado, l.fazenda, castrado)) });
+  const faltaCastrado = perguntaCastrado && l.castrado === undefined && (calculado || !!refeito);
   // já está igual ao da calculadora: não há o que refazer
   const recalculo = cRefeito && (['engordaGmd', 'engordaDias', 'rc', 'custoDiaEngorda', 'custoDiaRecria'].some((k) => l[k as keyof Lote] !== refeito![k as keyof Lote])
     || cRefeito.dataEntradaEngorda !== c.dataEntradaEngorda || Math.abs(cRefeito.pesoEntradaEngordaKg - c.pesoEntradaEngordaKg) >= 0.05) ? cRefeito : null;
@@ -268,8 +272,10 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         <h2>Planejamento</h2>
         <AvisoCongelado campos={presos} gestor={u.perfis.includes('gestor')} corrigindo={corrigindo} aoCorrigir={() => { setCorrigindo(true); setAviso(''); }} dica={l.embarcadoEm ? 'A OV, o recebimento, a observação e o que está em branco ainda podem ser preenchidos. Só o Gestor corrige.' : presos.engordaData ? 'O frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.' : recalculo ? 'A entrada na engorda, o frigorífico e a data negociada continuam abertos, e o plano pode ser refeito pela calculadora. Só o Gestor corrige o resto.' : 'A entrada na engorda, o frigorífico, a data negociada e o que está em branco continuam abertos. Só o Gestor corrige.'} />
         {calculado && <p className="info">Plano feito pela calculadora com a fazenda, a raça, o sexo e o peso de chegada. O fim da recria sai do último peso do Multbovinos e se ajusta a cada relatório; por isso o GMD da recria é a média desde a entrada. Ao salvar uma mudança, o plano fica como você deixou.</p>}
-        {recalculo && <div className="planejado" data-campo="refazer"><div><b>{confirmada ? 'Refazer o plano pela calculadora' : 'O lote ainda não entrou na engorda: dá para refazer o plano'}</b>
-          <span>Pela calculadora da compra: entrada na engorda em {dataBR(recalculo.dataEntradaEngorda)} com {num(recalculo.pesoEntradaEngordaKg, 1)} kg e embarque em {dataBR(recalculo.embarqueProjetado)} com {num(recalculo.pesoSaidaKg, 1)} kg.</span>
+        {faltaCastrado && <div className="planejado" data-campo="castracao"><div><b>Este Angus macho é castrado ou inteiro?</b><span>O Multbovinos não informa, e a calculadora usa outro ganho e outro peso para o castrado. {calculado ? 'Enquanto não informar, o plano conta como inteiro.' : 'Responda para recalcular o plano.'}</span></div>
+          <div className="botoes"><button type="button" className="btn-sec" onClick={() => castrar(true)}>Castrado</button><button type="button" className="btn-sec" onClick={() => castrar(false)}>Inteiro</button></div></div>}
+        {recalculo && !faltaCastrado && <div className="planejado" data-campo="refazer"><div><b>{confirmada ? 'Refazer o plano pela calculadora' : 'O lote ainda não entrou na engorda: dá para refazer o plano'}</b>
+          <span>Pela calculadora da compra{perguntaCastrado && (l.castrado ? ', como castrado' : ', como inteiro')}: entrada na engorda em {dataBR(recalculo.dataEntradaEngorda)} com {num(recalculo.pesoEntradaEngordaKg, 1)} kg e embarque em {dataBR(recalculo.embarqueProjetado)} com {num(recalculo.pesoSaidaKg, 1)} kg.</span>
           <span>Plano de hoje: entrada em {dataBR(c.dataEntradaEngorda)} com {num(c.pesoEntradaEngordaKg, 1)} kg e embarque em {dataBR(c.embarqueProjetado)}.{l.embarqueNegociado && ' A data negociada não muda.'}</span>
           {abertas.some((t) => conferirMes(t.mesVencimento, c.dataEmbarque) !== 'rolar' && conferirMes(t.mesVencimento, l.embarqueNegociado ?? recalculo.embarqueProjetado) === 'rolar') && <span><b>▲ Com o plano novo, há trava que vence antes do embarque: será preciso rolar.</b></span>}</div>
           <button type="button" className="btn-sec" onClick={() => m({ terminacaoConfirmada: undefined, ...refeito! })}>Refazer pela calculadora</button></div>}
@@ -280,6 +286,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
           <Escolha c="fazenda" r="Fazenda" v={l.fazenda} m={(v) => m({ fazenda: v })} op={FAZENDAS_VENDA.map((f) => ({ id: f, nome: nomeFazenda(f) }))} />
           <Escolha c="sexo" r="Sexo" v={l.sexo} m={(v) => m({ sexo: v })} op={[...new Set(['Macho', 'Fêmea', l.sexo])].filter(Boolean).map((x) => ({ id: x, nome: x }))} />
           <Texto c="raca" r="Raça" v={l.raca} m={(v) => m({ raca: v ?? '' })} />
+          {perguntaCastrado && <Escolha c="castrado" r="Castração" v={l.castrado === undefined ? '' : l.castrado ? 'sim' : 'nao'} vazio="Não informada" m={(v) => castrar(v ? v === 'sim' : undefined)} op={[{ id: 'sim', nome: 'Castrado' }, { id: 'nao', nome: 'Inteiro' }]} />}
           <Numero c="cabecas" r="Cabeças" inteiro v={l.cabecas} m={(v) => m({ cabecas: v ?? 0 })} />
           <Numero c="mortes" r="Mortes" inteiro v={l.mortes} m={(v) => m({ mortes: v })} />
           <Numero c="enfermos" r="Enfermos" inteiro v={l.enfermos} m={(v) => m({ enfermos: v })} />

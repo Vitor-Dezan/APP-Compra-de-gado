@@ -13,6 +13,7 @@ import sql7 from '../../../supabase/migrations/0007_reimportar_arquivados.sql?ra
 import sql9 from '../../../supabase/migrations/0009_embarques.sql?raw';
 import sql10 from '../../../supabase/migrations/0010_acessos_e_fechamentos.sql?raw';
 import sql11 from '../../../supabase/migrations/0011_b3_pela_nuvem.sql?raw';
+import sql12 from '../../../supabase/migrations/0012_solicitacoes_mesa.sql?raw';
 import { nivel, NIVEL_DO_CARGO, PROCESSOS, type Acessos } from '../dominio/acessos';
 import { PERFIS, PROCESSOS as PROCESSOS_SERVIDOR } from '../../../supabase/functions/usuarios/regras';
 import sql8 from '../../../supabase/migrations/0008_pedido_ao_robo.sql?raw';
@@ -85,6 +86,7 @@ beforeAll(async () => {
   await pg.exec(sql9);
   await pg.exec(sql10);
   await pg.exec(sql11);
+  await pg.exec(sql12);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro, daFazenda, administrativo])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -499,5 +501,20 @@ describe('fechamentos da B3 trazidos pelo robô', () => {
     expect((await sincronizar(a, servidor(financeiro))).negados).toBe(1);
     await sincronizar(b, servidor(originador));
     expect(await b.fechamentosB3.count()).toBe(0);
+  });
+});
+
+describe('solicitações à mesa', () => {
+  it('vão para quem vê as travas; quem não mexe nelas não grava', async () => {
+    const [a, b, c] = [aparelho(), aparelho(), aparelho()];
+    const pedido = { id: 'sol', numero: 1, tipo: 'liquidacao' as const, situacao: 'pendente' as const, travaId: 'x', contratos: 2, mes: '2027-06', ferramenta: 'ndf' as const, contraparte: 'B', valorTravado: 400, ordem: 'mercado' as const, executarEm: '2027-01-05', execucoes: [] };
+    await a.solicitacoes.add({ ...pedido, sincronizado: 0 });
+    expect((await sincronizar(a, servidor(financeiro))).negados).toBe(0);
+    await sincronizar(b, servidor(gestor));
+    expect((await b.solicitacoes.get('sol'))!.contratos).toBe(2);
+    await sincronizar(c, servidor(originador));
+    expect(await c.solicitacoes.count()).toBe(0);
+    await c.solicitacoes.add({ ...pedido, id: 'sol2', sincronizado: 0 });
+    expect((await sincronizar(c, servidor(originador))).negados).toBe(1);
   });
 });

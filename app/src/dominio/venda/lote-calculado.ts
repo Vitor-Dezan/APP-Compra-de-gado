@@ -11,6 +11,12 @@ import { normalizarLote, premissasDe, sisbovDoLote, type Lote } from './platafor
 
 const arred = (n: number, casas: number) => Math.round(n * 10 ** casas) / 10 ** casas;
 export const idLoteCalculado = (nome: string) => `mb-${nome.replace(/[^A-Z0-9]+/gi, '-')}`;
+const racaDaCalculadora = (raca: string) => RACAS.find((r) => r.descricao === raca.trim().toUpperCase())?.racaCalculadora;
+/** Só o Angus macho muda de categoria na calculadora quando é castrado. */
+export function castracaoMuda(raca: string, sexo: string): boolean {
+  const r = racaDaCalculadora(raca) ?? (/angus/i.test(raca) ? 'Angus' : undefined);
+  return sexo !== 'Fêmea' && !!r && regraDe(r, 'Macho inteiro') !== regraDe(r, 'Macho castrado');
+}
 /** ainda não foi gravado por ninguém */
 export const ehCalculado = (l: Pick<Lote, 'id' | 'criadoEm'>) => l.id.startsWith('mb-') && !l.criadoEm;
 
@@ -19,15 +25,15 @@ export const ehCalculado = (l: Pick<Lote, 'id' | 'criadoEm'>) => l.id.startsWith
  * raça, sexo e @ de chegada. O fim da recria sai do último peso: é o dia em que
  * o lote chega (ou chegou) ao peso de engorda. Sem premissa ou sem peso, null.
  */
-export function planoDaCalculadora(m: LoteMultbovinos, fazenda: string | undefined, B: BasePremissas = BASE_PADRAO): Partial<Lote> | null {
+export function planoDaCalculadora(m: LoteMultbovinos, fazenda: string | undefined, castrado?: boolean, B: BasePremissas = BASE_PADRAO): Partial<Lote> | null {
   const t = m.retrato;
   const F = fazenda ? B.fazendas[fazenda] : undefined;
   const chegada = t.pesoInicialKg ?? t.ultimoPesoKg;
   const entrada = t.dataEntrada ?? t.dataUltimoPeso;
   if (!F || !chegada || !entrada) return null;
-  const raca = RACAS.find((r) => r.descricao === m.raca.toUpperCase())?.racaCalculadora;
-  // o relatório não diz se é castrado: macho entra como inteiro, igual à oportunidade
-  const regra = raca && regraDe(raca, m.sexo === 'Fêmea' ? 'Fêmea' : 'Macho inteiro');
+  const raca = racaDaCalculadora(m.raca);
+  // o Multbovinos não diz se é castrado: enquanto ninguém informa, macho entra como inteiro, igual à oportunidade
+  const regra = raca && regraDe(raca, m.sexo === 'Fêmea' ? 'Fêmea' : castrado ? 'Macho castrado' : 'Macho inteiro');
   // o peso de lá já tem a quebra de viagem, e a calculadora desconta de novo: devolve antes de entregar a ela
   const r = regra && calcular(B, { fazenda: fazenda!, regra, arroba: chegada / (1 - F.quebra) / B.geral.kgArroba, b3: 1, agio: 0, margem: 0, comissao: 0, km: 0, cab: 1 });
   const x = r && premissasDe([{ r, q: 1 }]);
@@ -56,7 +62,7 @@ export function lotesCalculados(lotesMb: LoteMultbovinos[], gravados: Pick<Lote,
   for (const m of lotesMb) {
     if (ja.has(m.nome)) continue;
     const fazenda = fazendaDe(m);
-    const plano = planoDaCalculadora(m, fazenda, B);
+    const plano = planoDaCalculadora(m, fazenda, undefined, B);
     if (!plano) { semPlano.push(m); continue; }
     lotes.push({
       id: idLoteCalculado(m.nome), nome: m.nome, fazenda: fazenda!, sexo: m.sexo, raca: m.raca, cabecas: m.retrato.cabecas, baia: m.retrato.local,

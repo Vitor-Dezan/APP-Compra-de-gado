@@ -6,6 +6,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { Embarque, Lote, PosicaoGravada, Trava } from '../dominio/venda/plataforma';
 import type { AvisoEmbarque } from '../dominio/venda/dia-embarque';
+import type { SolicitacaoMesa } from '../dominio/venda/solicitacao';
 import type { LoteMultbovinos } from '../integracoes/multbovinos-lotes';
 import type {
   AnimalPesado,
@@ -65,6 +66,8 @@ export class BancoLocal extends Dexie {
   embarques!: Table<Embarque & ControleSync, string>;
   /** dias de embarque e avisos cadastrados */
   avisosEmbarque!: Table<AvisoEmbarque & ControleSync, string>;
+  /** pedidos de liquidação e rolagem à mesa */
+  solicitacoes!: Table<SolicitacaoMesa & ControleSync, string>;
 
   constructor(nome = 'compra-gado') {
     super(nome);
@@ -111,6 +114,11 @@ export class BancoLocal extends Dexie {
     });
     this.version(8).stores({
       fechamentosB3: 'id, sincronizado',
+    }).upgrade(async (tx) => {
+      await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
+    });
+    this.version(9).stores({
+      solicitacoes: 'id, travaId, sincronizado',
     }).upgrade(async (tx) => {
       await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
     });

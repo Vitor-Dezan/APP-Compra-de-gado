@@ -23,7 +23,7 @@ export interface Servidor {
 }
 
 /** tabelas com a marca `sincronizado` */
-const LANCAMENTOS = ['oportunidades', 'mapas', 'animais', 'negociacoes', 'gtas', 'desembarques', 'cotacoes', 'posicoes', 'travas', 'lotes', 'lotesMultbovinos', 'embarques', 'avisosEmbarque', 'fechamentosB3', 'auditoria'] as const;
+const LANCAMENTOS = ['oportunidades', 'mapas', 'animais', 'negociacoes', 'gtas', 'desembarques', 'cotacoes', 'posicoes', 'travas', 'lotes', 'lotesMultbovinos', 'embarques', 'avisosEmbarque', 'fechamentosB3', 'solicitacoes', 'auditoria'] as const;
 /** cadastros: poucos registros, a mudança é achada comparando com a última versão da nuvem */
 const CADASTROS = ['parceiros', 'condicoesPagamento', 'responsaveis', 'locaisRecepcao'] as const;
 const TODAS = [...LANCAMENTOS, ...CADASTROS] as const;
@@ -160,7 +160,7 @@ export async function recomecarParceiros(db: BancoLocal) {
 
 /** O acesso foi tirado: o que já tinha descido some do aparelho. O que falta enviar fica. */
 export async function esquecerOQueNaoVe(db: BancoLocal, u: Usuario) {
-  const some = [...(podeVer(u, 'calculadora') ? [] : ['cotacoes']), ...(podeVer(u, 'travas') ? [] : ['posicoes', 'travas', 'fechamentosB3']), ...(podeVer(u, 'lotes') ? [] : ['lotes', 'lotesMultbovinos', 'embarques', 'avisosEmbarque'])];
+  const some = [...(podeVer(u, 'calculadora') ? [] : ['cotacoes']), ...(podeVer(u, 'travas') ? [] : ['posicoes', 'travas', 'fechamentosB3', 'solicitacoes']), ...(podeVer(u, 'lotes') ? [] : ['lotes', 'lotesMultbovinos', 'embarques', 'avisosEmbarque'])];
   for (const c of some)
     await db.transaction('rw', tabela(db, c), db.versoes, async () => {
       const ids = await tabela(db, c).where('sincronizado').equals(1).primaryKeys();

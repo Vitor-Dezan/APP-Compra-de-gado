@@ -12,6 +12,7 @@ import Painel from './telas/Painel';
 import { ListaCompras, TelaCompra } from './telas/Compras';
 import { ListaTravas, TelaTrava } from './telas/Travas';
 import { ListaLotes, TelaLote } from './telas/Lotes';
+import Mesa from './telas/Mesa';
 import Caixa from './telas/Caixa';
 import Importar from './telas/Importar';
 import { AvisoRobo } from './telas/Robo';
@@ -42,6 +43,7 @@ function Conteudo() {
       <Route path="/compras/:id" element={<Acesso a="travas" ficha><TelaCompra d={d} /></Acesso>} />
       <Route path="/travas" element={<Acesso a="travas"><ListaTravas d={d} /></Acesso>} />
       <Route path="/travas/:id" element={<Acesso a="travas" ficha><TelaTrava d={d} /></Acesso>} />
+      <Route path="/mesa" element={<Acesso a="travas"><Mesa d={d} /></Acesso>} />
       <Route path="/lotes" element={<ListaLotes d={d} />} />
       <Route path="/lotes/:id" element={<Acesso a="lotes" ficha><TelaLote d={d} /></Acesso>} />
       <Route path="/caixa" element={<Acesso a="caixa"><Caixa d={d} /></Acesso>} />
@@ -89,7 +91,7 @@ export default function App() {
         </div>
         <nav className="abas-topo">
           <NavLink to="/" end>Página inicial</NavLink>
-          {podeVer(u, 'travas') && <><NavLink to="/compras">Compras a travar</NavLink><NavLink to="/travas">Travas</NavLink></>}
+          {podeVer(u, 'travas') && <><NavLink to="/compras">Compras a travar</NavLink><NavLink to="/travas">Travas</NavLink><NavLink to="/mesa">Solicitações</NavLink></>}
           <NavLink to="/lotes">Lotes e embarques</NavLink>
           {podeVer(u, 'caixa') && <NavLink to="/caixa">Caixa</NavLink>}
           {podeMexer(u, 'lotes') && podeMexer(u, 'travas') && <NavLink to="/importar">Importar dados</NavLink>}

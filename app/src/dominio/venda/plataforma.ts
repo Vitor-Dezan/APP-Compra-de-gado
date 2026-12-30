@@ -80,6 +80,8 @@ export interface Posicao extends Partial<Carimbo> {
   /** nível planejado, R$/@ */
   nivel?: number;
   observacao?: string;
+  /** veio castrado na compra */
+  castrado?: boolean;
   /** nº deste aparte e total de apartes da compra (vazio = compra sem aparte) */
   aparte?: number;
   apartes?: number;
@@ -267,6 +269,8 @@ export interface Lote extends Partial<Carimbo> {
   embarcadoEm?: string;
   /** o que o Multbovinos registrou na venda deste lote */
   embarques?: Embarque[];
+  /** macho castrado (vazio = ninguém informou): o Multbovinos não tem, e muda a conta do Angus */
+  castrado?: boolean;
   /** cabeças que estavam no plano quando o lote embarcou */
   cabecasPlano?: number;
   ov?: string;
@@ -330,7 +334,7 @@ export function premissasDe(rs: { r?: ResultadoCalculo | null; q: number }[]): P
  */
 export function loteDaPosicao(p: Posicao): Partial<Lote> {
   const x = p.premissas;
-  const base: Partial<Lote> = { nome: nomesDeLote(p.lote)[0] ?? '', posicaoId: p.id, fazenda: p.fazenda, sexo: p.sexo === 'Fêmea' ? 'Fêmea' : 'Macho', raca: p.raca, cabecas: p.cabecas };
+  const base: Partial<Lote> = { nome: nomesDeLote(p.lote)[0] ?? '', posicaoId: p.id, fazenda: p.fazenda, sexo: p.sexo === 'Fêmea' ? 'Fêmea' : 'Macho', raca: p.raca, cabecas: p.cabecas, ...(p.castrado && { castrado: true }) };
   if (!x) return base;
   const engorda = { engordaGmd: arred(x.gmdEngorda, 3), engordaDias: x.diasEngorda, rc: arred(x.rc, 4), custoDiaEngorda: arred(x.custoDiaEngorda, 2), ...(p.valorCompra && p.arrobaMedia && { valorCompraCab: arred(p.valorCompra * p.arrobaMedia, 2) }) };
   return x.diasRecria > 0
@@ -437,6 +441,7 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
       equilibrio: m((l) => (l.r && l.i.valorArrobaNegociado ? equilibrioDaCompra(l.r, l.i.valorArrobaNegociado, B) : null)),
       percentual: PERCENTUAL_PADRAO,
       compradas: linhas.reduce((s, l) => s + l.i.quantidade, 0),
+      ...(linhas.every((l) => l.i.castrado) && { castrado: true }),
     };
     inteira.perdas = inteira.compradas! - inteira.cabecas || undefined;
     const rs = linhas.map((l) => ({ r: l.r, q: l.q }));
@@ -450,7 +455,7 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
       ...inteira,
       // o primeiro guarda a identificação da compra inteira: trava já ligada a ela continua ligada
       id: k ? `${inteira.id}-${k + 1}` : inteira.id,
-      aparte: l.numero, apartes: lotes.length,
+      aparte: l.numero, apartes: lotes.length, castrado: l.sexo === 'Macho castrado' || undefined,
       premissas: premissasDe([{ r: l.resultado, q: 1 }]),
       cabecas: cabecas[k], arrobaMedia: l.resultado.arroba, arrobasAbate: l.resultado.arrobaAbate, dias: l.resultado.dias,
       equilibrio: l.custoCompra > 0 && inteira.valorCompra ? (l.custoCompra + l.custoProducao + l.juros) / (l.arrobasAbate * (1 - l.resultado.impostoPct)) : undefined,
@@ -812,6 +817,8 @@ export interface Aviso {
   texto: string;
   /** tela que resolve */
   rota: string;
+  /** liquidar ou rolar: dá para pedir à mesa */
+  pedido?: { tipo: Liquidacao['tipo']; travaId: string; lote: string; novoMes?: string };
 }
 
 const rotulo = (mes: string) => mes.split('-').reverse().join('/');
@@ -842,7 +849,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
       const q = Math.round(contratosDoLote(t, l.nome));
       if (!q || venceu(t, hoje)) continue;
       const n = nomesDeLote(t.lote).length;
-      a.push({ nivel: 'grave', tipo: 'Liquidar trava', rota: `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`, texto: `${l.nome} ${quando} e a trava (${nomeFerramenta(t.ferramenta)}) ainda tem ${q} ${q === 1 ? 'contrato' : 'contratos'} em aberto${n > 1 && !partesDaTrava(t) ? `, dividindo por igual entre ${n} lotes` : ''}.` });
+      a.push({ nivel: 'grave', tipo: 'Liquidar trava', pedido: { tipo: 'liquidacao', travaId: t.id, lote: l.nome }, rota: `/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`, texto: `${l.nome} ${quando} e a trava (${nomeFerramenta(t.ferramenta)}) ainda tem ${q} ${q === 1 ? 'contrato' : 'contratos'} em aberto${n > 1 && !partesDaTrava(t) ? `, dividindo por igual entre ${n} lotes` : ''}.` });
     }
   };
   for (const t of travas) {
@@ -883,7 +890,7 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
     }
     for (const t of c.travas) {
       if (contratosAbertos(t) && !venceu(t, hoje) && conferirMes(t.mesVencimento, c.dataEmbarque) === 'rolar')
-        a.push({ nivel: 'grave', tipo: 'Rolar trava', rota: `/lotes/${l.id}?rolar=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });
+        a.push({ nivel: 'grave', tipo: 'Rolar trava', pedido: { tipo: 'rolagem', travaId: t.id, lote: l.nome, novoMes: c.dataEmbarque.slice(0, 7) }, rota: `/lotes/${l.id}?rolar=${encodeURIComponent(t.id)}`, texto: `${l.nome} embarca em ${rotulo(c.dataEmbarque.slice(0, 7))}, mas a trava (${nomeFerramenta(t.ferramenta)}) vence em ${rotulo(t.mesVencimento)}.` });
     }
     if (c.noventena && situacaoNoventena(c.noventena, hoje) === 'nao_atende') a.push({ nivel: 'grave', tipo: 'Noventena', rota: `/lotes/${l.id}`, texto: `${l.nome} só libera em ${br(c.noventena.liberadoEm)}, depois do embarque de ${br(c.dataEmbarque)}.` });
     if (c.dataEmbarque >= hoje && c.dataEmbarque <= daqui(30)) {

@@ -154,6 +154,20 @@ describe('venda: etapa concluída congela', () => {
     expect((await db.lotes.get('l'))!).toMatchObject({ engordaGmd: plano.engordaGmd, recria: { data: '2026-11-05', pesoKg: 260 } });
     expect((await db.lotes.get('l'))!.engordaData).toBeUndefined();
   });
+  it('com trava, informar a castração é livre e o plano segue a conta do castrado', async () => {
+    const db = novo();
+    const mb = { nome: 'ROO-1', sexo: 'Macho', raca: 'ABERDEEN ANGUS', retrato: { em: '2027-03-01', cabecas: 100, dataEntrada: '2026-11-05', pesoInicialKg: 260, ultimoPesoKg: 300, dataUltimoPeso: '2027-01-10', semSisbov: 0, fornecedores: [] } };
+    await db.travas.add(trava);
+    await db.lotesMultbovinos.add({ ...mb, id: 'ROO-1' } as never);
+    const l0: Lote = { ...lote, raca: 'ABERDEEN ANGUS', custoDiaEngorda: 10, engordaData: '2027-04-10', engordaPesoKg: 380 };
+    await db.lotes.add(l0);
+    await salvarVenda(db, financeiro, 'lotes', { ...l0, castrado: true });
+    const castrado = planoDaCalculadora(mb, 'Verde', true)!, inteiro = planoDaCalculadora(mb, 'Verde', false)!;
+    expect(castrado).not.toEqual(inteiro);
+    await expect(salvarVenda(db, financeiro, 'lotes', { ...l0, castrado: true, ...inteiro })).rejects.toThrow('trava');
+    await salvarVenda(db, financeiro, 'lotes', { ...l0, castrado: true, ...castrado });
+    expect((await db.lotes.get('l'))!).toMatchObject({ castrado: true, engordaDias: castrado.engordaDias });
+  });
   it('trava antiga de outro lote com o mesmo nome não congela o novo', () => {
     expect(congeladosLote(lote, [{ ...trava, mesVencimento: '2026-06' }])).toEqual({});
   });

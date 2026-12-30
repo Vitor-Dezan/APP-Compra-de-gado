@@ -2,7 +2,7 @@
 import { useLayoutEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
-const LISTAS: Record<string, string> = { '/': 'Página inicial', '/compras': 'Compras a travar', '/travas': 'Travas', '/lotes': 'Lotes e embarques', '/caixa': 'Caixa' };
+const LISTAS: Record<string, string> = { '/': 'Página inicial', '/compras': 'Compras a travar', '/travas': 'Travas', '/mesa': 'Solicitações', '/lotes': 'Lotes e embarques', '/caixa': 'Caixa' };
 const CHAVE = 'venda.lista';
 const altura: Record<string, number> = {};
 

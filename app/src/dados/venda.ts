@@ -38,7 +38,7 @@ const semCalculados = <T extends object>(tabela: TabelaVenda, reg: T): T => {
 };
 
 /** Campos já congelados do registro, como está gravado agora. */
-async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: string }): Promise<{ campos: Congelados; livre?: (depois: Lote) => boolean; plano?: Partial<Lote> | null }> {
+async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: string }): Promise<{ campos: Congelados; livre?: (depois: Lote) => boolean; plano?: (depois: Lote) => Partial<Lote> | null }> {
   if (tabela === 'travas') return { campos: congeladosTrava(await db.travas.get(reg.id)) };
   if (tabela === 'posicoes') {
     const antes = (await db.posicoes.get(reg.id)) ?? { id: reg.id, origem: (reg as PosicaoGravada).origem };
@@ -48,7 +48,7 @@ async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: stri
   const gravado = await db.lotes.get(reg.id);
   const antes = gravado && comEmbarques([gravado], await db.embarques.toArray(), await db.lotesMultbovinos.toArray())[0];
   const noMb = antes && (await db.lotesMultbovinos.toArray()).find((m) => m.nome === normalizarLote(antes.nome));
-  const plano = noMb && podeRefazer(antes, noMb.retrato) ? planoDaCalculadora(noMb, antes.fazenda) : null;
+  const plano = noMb && podeRefazer(antes, noMb.retrato) ? (depois: Lote) => planoDaCalculadora(noMb, antes.fazenda, depois.castrado) : undefined;
   return { plano, campos: congeladosLote(antes, await db.travas.toArray()), livre: antes && ((depois) => soMultbovinos({ ...gravado!, embarcadoEm: antes.embarcadoEm }, depois)) };
 }
 
@@ -60,7 +60,11 @@ export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usua
   exigir(u, PROCESSO_DE[tabela]);
   if (correcao && u.perfis.includes('gestor')) return gravar(db, u, tabela, reg, base);
   const { campos, livre, plano } = await congeladosDe(db, tabela, reg);
-  return gravar(db, u, tabela, reg, base, (antes, depois) => (livre?.(depois as Lote) ? [] : mudancasCongeladas(plano ? semPlanoRefeito(campos, depois as Lote, plano) : campos, antes, depois)));
+  return gravar(db, u, tabela, reg, base, (antes, depois) => {
+    if (livre?.(depois as Lote)) return [];
+    const novo = plano?.(depois as Lote);
+    return mudancasCongeladas(novo ? semPlanoRefeito(campos, depois as Lote, novo) : campos, antes, depois);
+  });
 }
 
 /** Gravação do próprio sistema (ligar trava ao lote, trocar o nome antigo), sem a conferência dos campos congelados. */
@@ -158,13 +162,16 @@ export async function liquidarTrava(db: BancoLocal, u: Usuario, id: string, l: O
 
 export async function desfazerLiquidacao(db: BancoLocal, u: Usuario, id: string, liquidacaoId: string): Promise<void> {
   exigir(u, 'travas');
-  await db.transaction('rw', db.travas, async () => {
+  await db.transaction('rw', db.travas, db.solicitacoes, async () => {
     const t = await db.travas.get(id);
     if (!t) return;
     const l = t.liquidacoes.find((x) => x.id === liquidacaoId);
     if (l?.tipo === 'rolagem' && (await db.travas.filter((x) => x.rolagemDe === id).count())) throw new ErroDeRegra(['Exclua antes a trava nova que nasceu desta rolagem.']);
     const lote = l?.loteRolado && !nomesDeLote(t.lote).includes(l.loteRolado) ? [l.loteRolado, t.lote].filter(Boolean).join(' / ') : t.lote;
     await db.travas.put({ ...t, lote, liquidacoes: t.liquidacoes.filter((x) => x.id !== liquidacaoId), alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
+    // veio da mesa: o pedido volta a esperar o lançamento
+    for (const s of await db.solicitacoes.where('travaId').equals(id).filter((x) => x.execucoes.some((e) => e.id === liquidacaoId)).toArray())
+      await db.solicitacoes.put({ ...s, situacao: s.situacao === 'lancada' ? 'enviada' : s.situacao, execucoes: s.execucoes.filter((e) => e.id !== liquidacaoId), alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
   });
 }
 

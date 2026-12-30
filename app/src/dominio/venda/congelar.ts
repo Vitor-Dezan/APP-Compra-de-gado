@@ -51,7 +51,7 @@ const PLANO = {
   engordaGmd: 'GMD da engorda', engordaDias: 'Dias de engorda', rc: 'RC', custoDiaEngorda: 'Custo da engorda',
 };
 const ENTRADA = { terminacaoConfirmada: 'Terminação confirmada', engordaData: 'Entrada na engorda', engordaPesoKg: 'Peso de entrada', 'recria.gmd': 'GMD da recria', 'recria.dias': 'Dias de recria' };
-const VENDA = { frigorificoBP: 'Frigorífico', embarqueNegociado: 'Data negociada', precoVenda: 'Preço de venda', baia: 'Baia', 'recria.pasto': 'Pasto', dataSisbov: 'SISBOV' };
+const VENDA = { frigorificoBP: 'Frigorífico', embarqueNegociado: 'Data negociada', precoVenda: 'Preço de venda', baia: 'Baia', 'recria.pasto': 'Pasto', dataSisbov: 'SISBOV', castrado: 'Castração' };
 
 export const temTrava = (l: Pick<Lote, 'nome' | 'recria' | 'engordaData'>, travas: Trava[]) => travas.some((t) => nomesDeLote(t.lote).includes(normalizarLote(l.nome))
   // trava que terminou antes de o lote entrar é de outro lote com o mesmo nome

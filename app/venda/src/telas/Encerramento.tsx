@@ -1,9 +1,12 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { banco } from '../../../src/dados/banco-local';
 import { errosDe } from '../../../src/dados/compra';
 import { useUsuario } from '../../../src/dados/sessao';
 import { desfazerLiquidacao, liquidarTrava } from '../../../src/dados/venda';
 import { contratosAbertos, contratosDoLote, resultadoTrava, venceu, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
+import { emAndamento, impedeSolicitar, NOME_PEDIDO, NOME_SITUACAO, saldoDaMesa } from '../../../src/dominio/venda/solicitacao';
 import { vencimentoTrava } from '../../../src/dominio/venda/trava';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { Erros, Numero, Texto } from '../ui';
@@ -26,6 +29,8 @@ export function Encerramento(p: { t: Trava; hoje: string; lote?: string; embarqu
   const abertos = contratosAbertos(t);
   const daqui = p.lote ? Math.min(abertos, Math.round(contratosDoLote(t, p.lote))) || undefined : abertos;
   const inicio = () => ({ data: venceu(t, p.hoje) ? vencimentoTrava(t.mesVencimento) : p.hoje, contratos: daqui as number | undefined, preco: undefined as number | undefined });
+  const naMesa = useLiveQuery(() => banco.solicitacoes.where('travaId').equals(t.id).filter(emAndamento).toArray(), [t.id]) ?? [];
+  const pedir = (tipo: Liquidacao['tipo']) => `/mesa?trava=${encodeURIComponent(t.id)}&tipo=${tipo}${p.lote ? `&lote=${encodeURIComponent(p.lote)}` : ''}`;
   const [acao, setAcao] = useState(p.acaoInicial);
   const [l, setL] = useState(inicio);
   const [erros, setErros] = useState<string[]>([]);
@@ -42,6 +47,8 @@ export function Encerramento(p: { t: Trava; hoje: string; lote?: string; embarqu
       {abertos > 0 && t.mesVencimento && <p className="sub">{venceu(t, p.hoje) ? `Terminou em ${dataBR(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação.` : `Termina em ${dataBR(vencimentoTrava(t.mesVencimento))}, último dia do mês.`}</p>}
       <Encerrados t={t} desfazer={(x) => void tentar(() => desfazerLiquidacao(banco, u, t.id, x.id), 'Lançamento desfeito.')} />
       {abertos > 0 && <div className="segmentado">{botoes.map(([k, r]) => <button type="button" key={k} aria-pressed={acao === k} className={acao === k ? 'ativo' : ''} onClick={() => abrir(acao === k ? undefined : k)}>{r}</button>)}</div>}
+      {naMesa.map((s) => <p key={s.id} className="avaliacao atencao"><b>● Solicitação {s.numero}</b> {NOME_PEDIDO[s.tipo].toLowerCase()} de {num(saldoDaMesa(s), 0)} contratos{s.lote ? ` do ${s.lote}` : ''}: {NOME_SITUACAO[s.situacao].toLowerCase()}. <Link to="/mesa">Lance por lá</Link>, para o pedido ser baixado junto.</p>)}
+      {abertos > 0 && !naMesa.length && !impedeSolicitar(t, 'liquidacao', p.hoje) && <p className="sub">A mesa ainda não executou? <Link to={pedir('liquidacao')}>Solicitar liquidação</Link>{p.podeRolar !== false && !impedeSolicitar(t, 'rolagem', p.hoje) && <> ou <Link to={pedir('rolagem')}>solicitar rolagem</Link></>}.</p>}
       {abertos > 0 && acao === 'rolagem' && <Rolagem key={abertos} t={t} hoje={p.hoje} lote={p.lote} embarque={p.embarque} equilibrio={p.equilibrio} aoCancelar={() => abrir()} aoRolar={(id) => { abrir(); p.aoRolar(id); }} />}
       {abertos > 0 && acao && acao !== 'rolagem' && <>
         <div className="grade-campos">

@@ -25,16 +25,17 @@ export function useVenda() {
   const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray().then(doUltimoRelatorio), []);
   const embarques = useLiveQuery(() => banco.embarques.toArray().then((e) => e.filter((x) => x.cabecas > 0)), []);
   const avisosEmbarque = useLiveQuery(() => banco.avisosEmbarque.toArray(), []);
+  const solicitacoes = useLiveQuery(() => banco.solicitacoes.toArray(), []);
   const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').toArray().then((x) => x.sort((a, b) => nomeFrigorifico(a).localeCompare(nomeFrigorifico(b), 'pt-BR'))), []);
   return useMemo(() => {
-    if (!compras || !gravadas || !gravadasTravas || !fechamentos || !gravados || !lotesMb || !frigorificos || !embarques || !avisosEmbarque) return null;
+    if (!compras || !gravadas || !gravadasTravas || !fechamentos || !gravados || !lotesMb || !frigorificos || !embarques || !avisosEmbarque || !solicitacoes) return null;
     const travas = gravadasTravas.map((t) => comFechamentos(t, fechamentos, hojeISO()));
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));
     // lote do Multbovinos sem cadastro entra com o plano da calculadora
     const { lotes: calculados, semPlano } = lotesCalculados(lotesMb, gravados, fazendaDoMultbovinos);
     const lotes = [...comRelatorio(comEmbarques(gravados, embarques, lotesMb), lotesMb), ...calculados].map((l) => comPrazo(l, avisosEmbarque));
-    return { semPlano, gravados, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, fechamentos, lotes, lotesMb, embarques, avisosEmbarque, frigorificos, hoje: hojeISO() };
-  }, [compras, gravadas, gravadasTravas, fechamentos, gravados, lotesMb, frigorificos, embarques, avisosEmbarque]);
+    return { semPlano, gravados, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, fechamentos, lotes, lotesMb, embarques, avisosEmbarque, solicitacoes, frigorificos, hoje: hojeISO() };
+  }, [compras, gravadas, gravadasTravas, fechamentos, gravados, lotesMb, frigorificos, embarques, avisosEmbarque, solicitacoes]);
 }
 export type DadosVenda = NonNullable<ReturnType<typeof useVenda>>;
 

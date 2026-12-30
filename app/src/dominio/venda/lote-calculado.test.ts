@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import { BASE_PADRAO, calcular } from '../precificacao/motor';
-import { ehCalculado, lotesCalculados, planoDaCalculadora } from './lote-calculado';
+import { castracaoMuda, ehCalculado, lotesCalculados, planoDaCalculadora } from './lote-calculado';
 import { contaLote, travasDoLote, type Lote, type Trava } from './plataforma';
 
 const mb = (x: Partial<LoteMultbovinos['retrato']> = {}, y: Partial<LoteMultbovinos> = {}): LoteMultbovinos => ({
@@ -33,6 +33,19 @@ describe('lote do Multbovinos com o plano da calculadora', () => {
   it('chegou pesado, ou o peso não combina com os dias: vai direto para a engorda', () => {
     expect(lote(mb({ pesoInicialKg: 451, ultimoPesoKg: 455 }))).toMatchObject({ recria: undefined, engordaData: '2026-09-01', engordaPesoKg: 451 });
     expect(lote(mb({ ultimoPesoKg: 450, dataUltimoPeso: '2026-09-08' })).recria).toBeUndefined();
+  });
+  it('Angus castrado usa a categoria Angus da calculadora; no Nelore não muda nada', () => {
+    // pesos do ROO-238 B
+    const angus = mb({ dataEntrada: '2026-07-09', pesoInicialKg: 210.2, ultimoPesoKg: 341.1, dataUltimoPeso: '2026-11-17' }, { raca: 'ABERDEEN ANGUS' });
+    const q = BASE_PADRAO.fazendas.Verde.quebra;
+    const conta = (regra: 'Angus' | 'Angus Macho') => calcular(BASE_PADRAO, { fazenda: 'Verde', regra, arroba: 210.2 / (1 - q) / 30, b3: 350, agio: 0, comissao: 0, km: 0, cab: 60 })!;
+    for (const [castrado, regra] of [[true, 'Angus'], [false, 'Angus Macho'], [undefined, 'Angus Macho']] as const) {
+      const plano = planoDaCalculadora(angus, 'Verde', castrado)!, r = conta(regra), c = contaLote({ ...lote(angus), ...plano });
+      expect(plano).toMatchObject({ engordaDias: r.diasEngorda, engordaGmd: Math.round(r.gmdE * 1000) / 1000 });
+      expect(Math.abs(c.pesoEntradaEngordaKg - r.pesoAlvo)).toBeLessThan(0.2);
+    }
+    expect(planoDaCalculadora(mb(), 'Verde', true)).toEqual(planoDaCalculadora(mb(), 'Verde'));
+    expect([castracaoMuda('ABERDEEN ANGUS', 'Macho'), castracaoMuda('ABERDEEN ANGUS', 'Fêmea'), castracaoMuda('NELORE', 'Macho')]).toEqual([true, false, false]);
   });
   it('sem peso ou sem premissa não inventa número', () => {
     expect(planoDaCalculadora(mb({ pesoInicialKg: undefined, ultimoPesoKg: undefined }), 'Verde')).toBeNull();

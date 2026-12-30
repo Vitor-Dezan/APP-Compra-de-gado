@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { dataBR, num } from '../../../src/ui/formato';
 import { caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, posicoesSemLote, venceu } from '../../../src/dominio/venda/plataforma';
+import { NOME_SITUACAO, pedidoDoAviso } from '../../../src/dominio/venda/solicitacao';
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
 import { mesCurto, nomeFazenda, type DadosVenda } from '../dados';
 import { GraficoExposicao, Titulo } from '../ui';
@@ -45,6 +46,7 @@ export default function Painel({ d }: { d: DadosVenda }) {
   const escolhido = f.meses.find((m) => m.mes === mes);
   const tipos = [...new Set(f.avisos.map((a) => a.tipo))];
   const filtrados = tipo ? f.avisos.filter((a) => a.tipo === tipo) : f.avisos;
+  const pedidoNaMesa = (a: (typeof f.avisos)[number]) => { const s = pedidoDoAviso(a, d.solicitacoes); return s && <em className="na-mesa"> Solicitação {s.numero}: {NOME_SITUACAO[s.situacao].toLowerCase()}.</em>; };
   const atual = d.hoje.slice(0, 7);
   const lotesDoMes = escolhido ? f.lotes.filter((l) => !l.embarcadoEm).map((l) => ({ l, c: contaLote(l, f.travas) })).filter(({ c }) => { const m = c.dataEmbarque.slice(0, 7); return (m < atual ? atual : m) === escolhido.mes; }) : [];
   const comprasDoMes = escolhido ? posicoesSemLote(f.posicoes, f.lotes).map((p) => ({ p, c: contaPosicao(p, f.travas) })).filter(({ c }) => c.mesTrava === escolhido.mes) : [];
@@ -88,7 +90,8 @@ export default function Painel({ d }: { d: DadosVenda }) {
           <button type="button" className={tipo ? '' : 'ativo'} onClick={() => setTipo('')}>Todos</button>
           {tipos.map((t) => <button type="button" key={t} className={tipo === t ? 'ativo' : ''} onClick={() => setTipo(t)}>{t} {f.avisos.filter((a) => a.tipo === t).length}</button>)}
         </div>}
-        <ul className="avisos">{filtrados.slice(0, todos ? undefined : 8).map((a, i) => <li key={i} className={a.nivel}><Link to={a.rota}><b>{a.nivel === 'grave' ? '▲' : '●'} {a.tipo}</b><span>{a.texto}</span></Link></li>)}</ul>
+        {verTravas && f.avisos.some((a) => a.pedido) && (!tipo || filtrados.some((a) => a.pedido)) && <p className="sub"><Link to="/mesa">Solicitar à mesa a liquidação ou a rolagem</Link></p>}
+        <ul className="avisos">{filtrados.slice(0, todos ? undefined : 8).map((a, i) => <li key={i} className={a.nivel}><Link to={a.rota}><b>{a.nivel === 'grave' ? '▲' : '●'} {a.tipo}</b><span>{a.texto}{verTravas && pedidoNaMesa(a)}</span></Link></li>)}</ul>
         {filtrados.length > 8 && <button type="button" className="btn-sec" onClick={() => setTodos(!todos)}>{todos ? 'Mostrar menos' : `Mostrar os ${filtrados.length}`}</button>}
       </section>
     </>
