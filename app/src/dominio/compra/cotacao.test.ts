@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BancoLocal } from '../../dados/banco-local';
 import { salvarCotacao } from '../../dados/cotacoes';
 import { criarOportunidade } from '../../dados/oportunidades';
-import { acharFornecedor, buscarCotacoes, calcularCotacao, oportunidadeDaCotacao, previstoXRealizado } from './cotacao';
+import { acharFornecedor, buscarCotacoes, calcularCotacao, impedeJuntar, oportunidadeDaCotacao, oportunidadeDasCotacoes, previstoXRealizado } from './cotacao';
 import { contratoB3, somarDias } from './datas';
 import type { Cotacao, Oportunidade, Usuario } from './tipos';
 
@@ -124,5 +124,32 @@ describe('busca do cálculo pelo fornecedor', () => {
     const bps = [{ numeroBP: '1113', nome: 'JOÃO DA SILVA' }, { numeroBP: '2', nome: 'ANA' }, { numeroBP: '3', nome: 'ANA' }];
     for (const t of ['joao da silva', '1113', '1113 – João da Silva']) expect(acharFornecedor(t, bps)?.numeroBP).toBe('1113');
     for (const t of ['joao', 'ana', '', undefined]) expect(acharFornecedor(t, bps)).toBeUndefined();
+  });
+});
+
+describe('várias categorias do mesmo produtor', () => {
+  const macho = { ...cotacaoSalva(), quantidade: 100, arroba: 13 };
+  const femea: Cotacao = { ...macho, id: 'cot-2', sexo: 'Fêmea', categoria: 'Fêmea', categoriaGTA: 'F13-24', quantidade: 100, arroba: 10, precoB3: 377, valorMaximo: 400 };
+  const juntas = () => { let n = 0; return oportunidadeDasCotacoes([macho, femea], () => `i${++n}`); };
+  it('vira uma oportunidade com uma linha por cálculo', () => {
+    const p = juntas();
+    expect(p.itens!.map((i) => [i.categoriaGTA, i.quantidade, i.valorArrobaReferencia])).toEqual([['M13-24', 100, 400], ['F13-24', 100, 377]]);
+    expect(p).toMatchObject({ cotacaoId: 'cot-1', cotacaoIds: ['cot-1', 'cot-2'], precoB3: 390 });
+  });
+  it('só junta mesmo produtor, mesma fazenda e cálculo livre', () => {
+    expect(impedeJuntar([macho, femea])).toBeNull();
+    expect(impedeJuntar([macho, { ...femea, fornecedorNome: 'Outro', fornecedorBP: undefined }])).toContain('mesmo fornecedor');
+    expect(impedeJuntar([macho, { ...femea, fazendaId: 'JB' }])).toContain('mesma fazenda');
+    expect(impedeJuntar([macho, { ...femea, oportunidadeId: 'x' }])).toContain('já virou');
+  });
+  it('cada cálculo é comparado só com a linha dele, com a B3 dela', () => {
+    const p = juntas();
+    const op = { id: 'op', numero: 1, controle: '', fornecedorBP: '', responsavelTecnicoId: '', tipoCompra: 'normal', compraNegociada: null, status: 'oportunidade_aberta', anexos: [], criadoEm: '', criadoPor: '',
+      ...p, itens: p.itens!.map((i, k) => ({ ...i, valorArrobaNegociado: k ? 390 : 430 })) } as Oportunidade;
+    const m = previstoXRealizado(macho, op, [], [macho, femea]);
+    const f = previstoXRealizado(femea, op, [], [macho, femea]);
+    expect([m.cabecas.realizado, f.cabecas.realizado]).toEqual([100, 100]);
+    expect([m.valorArroba.realizado, f.valorArroba.realizado].map((x) => Math.round(x!))).toEqual([430, 390]);
+    expect(m.valorMaximoAtual).toBe(previstoXRealizado(macho, { ...op, itens: [op.itens[0]], cotacaoIds: undefined, precoB3: 400 }).valorMaximoAtual);
   });
 });

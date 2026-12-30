@@ -22,6 +22,8 @@ import type {
   ResponsavelTecnico,
 } from '../dominio/compra/tipos';
 
+import type { FechamentoB3 } from '../dominio/venda/derivativo';
+
 export interface ControleSync {
   /** false = ainda não foi enviado ao servidor */
   sincronizado?: 0 | 1;
@@ -36,6 +38,8 @@ export class BancoLocal extends Dexie {
   desembarques!: Table<Desembarque & ControleSync, string>;
   parceiros!: Table<ParceiroBP, string>;
   condicoesPagamento!: Table<CondicaoPagamento, string>;
+  /** um registro por pregão, trazido pelo robô */
+  fechamentosB3!: Table<FechamentoB3 & ControleSync, string>;
   auditoria!: Table<RegistroAuditoria & ControleSync, string>;
   /** conteúdo dos anexos (o metadado fica dentro da oportunidade/negociação) */
   arquivos!: Table<{ id: string; blob: Blob }, string>;
@@ -102,6 +106,11 @@ export class BancoLocal extends Dexie {
     this.version(7).stores({
       embarques: 'id, sincronizado',
       avisosEmbarque: 'id, sincronizado',
+    }).upgrade(async (tx) => {
+      await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
+    });
+    this.version(8).stores({
+      fechamentosB3: 'id, sincronizado',
     }).upgrade(async (tx) => {
       await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
     });

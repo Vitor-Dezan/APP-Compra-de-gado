@@ -7,7 +7,7 @@ import { BASE_PADRAO, cabecasPadrao, type BasePremissas } from '../precificacao/
 import { calcularOportunidade, tipoComissao, type CalculoLinha, type IndicadoresCompra } from './calculos';
 import { CATEGORIAS_GTA, RACAS } from './cadastros-padrao';
 import { cotarLinha, type CotacaoLinha } from './ponte-calculadora';
-import type { AnimalPesado, Oportunidade } from './tipos';
+import type { AnimalPesado, ItemOportunidade, Oportunidade } from './tipos';
 import { validarLinhasContraPesagem, type ErroValidacao } from './validacoes';
 
 export interface LinhaVisao {
@@ -24,6 +24,10 @@ export interface VisaoOportunidade {
   /** comissão em R$/@ usada na calculadora */
   comissaoPorArrobaCalculadora: number;
 }
+
+/** Várias cotações em uma oportunidade: cada categoria abate em um mês e tem o seu preço da B3, o da linha. */
+export const precoB3DaLinha = (op: Pick<Oportunidade, 'cotacaoIds' | 'precoB3'>, item: Pick<ItemOportunidade, 'valorArrobaReferencia'>) =>
+  ((op.cotacaoIds?.length ?? 0) > 1 && item.valorArrobaReferencia ? item.valorArrobaReferencia : op.precoB3);
 
 export function visaoOportunidade(
   op: Oportunidade,
@@ -44,7 +48,7 @@ export function visaoOportunidade(
       cat && raca
         ? cotarLinha(B, item, arrobaCalculadora, cat, raca, {
             fazendaId: op.fazendaId,
-            precoB3: op.precoB3 ?? 0,
+            precoB3: precoB3DaLinha(op, item) ?? 0,
             comissaoPorArroba: comissaoPorArrobaCalculadora,
             distanciaKm: op.distanciaKm ?? 0,
             cabecasPorCarreta: arrobaCalculadora > 0 ? cabecasPadrao(B, arrobaCalculadora) : 0,

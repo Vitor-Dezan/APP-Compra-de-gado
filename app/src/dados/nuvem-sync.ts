@@ -4,7 +4,7 @@ import { liveQuery } from 'dexie';
 import { banco } from './banco-local';
 import { nuvem } from './nuvem';
 import { usuarioAtual } from './sessao';
-import { contarPendentes, recomecarParceiros, sincronizar, type RegistroNuvem, type RespostaEnvio, type Servidor } from './sincronizacao';
+import { contarPendentes, esquecerOQueNaoVe, recomecarParceiros, sincronizar, type RegistroNuvem, type RespostaEnvio, type Servidor } from './sincronizacao';
 
 const servidor: Servidor = {
   async enviar(itens) {
@@ -50,9 +50,15 @@ export async function sincronizarAgora(): Promise<void> {
     mudar({ estado: 'enviando' });
     // duas abas abertas não sincronizam ao mesmo tempo
     const rodar = async () => {
-      const perfis = [...usuarioAtual().perfis].sort().join();
+      const u = usuarioAtual();
+      // só o cargo quando não há ajuste, como já estava guardado nos aparelhos
+      const ajustes = Object.entries(u.acessos ?? {}).sort().map((x) => x.join(':')).join();
+      const perfis = [...u.perfis].sort().join() + (ajustes && '|' + ajustes);
       const antes = localStorage.getItem('compra-gado.perfis-sync');
-      if (antes !== null && antes !== perfis) await recomecarParceiros(banco);
+      if (antes !== null && antes !== perfis) {
+        await recomecarParceiros(banco);
+        await esquecerOQueNaoVe(banco, u);
+      }
       localStorage.setItem('compra-gado.perfis-sync', perfis);
       return sincronizar(banco, servidor);
     };

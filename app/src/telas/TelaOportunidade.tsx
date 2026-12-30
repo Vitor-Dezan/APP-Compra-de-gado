@@ -12,13 +12,14 @@ import {
 } from '../dados/oportunidades';
 import { abrirNegociacao, negociacaoDaOportunidade } from '../dados/negociacoes';
 import { itensAjustados, podePesar } from '../dados/pesagem';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import type { Congelados } from '../dominio/congelar';
 import { congeladosItem, congeladosOportunidade, negociacaoFechada } from '../dominio/compra/congelar';
 import { AvisoCongelado } from '../ui/Congelado';
 import { validarLinhasContraPesagem, type ErroValidacao } from '../dominio/compra/validacoes';
 import { previstoXPesado } from '../dominio/compra/pesagem';
-import { acharFornecedor, oportunidadeDaCotacao, previstoXRealizado } from '../dominio/compra/cotacao';
+import { acharFornecedor, impedeJuntar, itemDaCotacao, oportunidadeDasCotacoes, previstoXRealizado } from '../dominio/compra/cotacao';
 import { tipoComissao } from '../dominio/compra/calculos';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import type { AnimalPesado, Cotacao, ItemOportunidade, Oportunidade, QualidadeAnimal, TipoComissao } from '../dominio/compra/tipos';
@@ -70,8 +71,12 @@ export default function TelaOportunidade() {
   const negociacao = useLiveQuery(() => (nova || !id ? undefined : negociacaoDaOportunidade(banco, id)), [id, nova]);
   // cálculo da calculadora: o que vai abrir a oportunidade nova ou o que originou esta
   const cotacaoNova = useSearchParams()[0].get('cotacao');
-  const cotacaoId = nova ? cotacaoNova : salva?.cotacaoId;
-  const cotacao = useLiveQuery(() => (cotacaoId ? banco.cotacoes.get(cotacaoId) : undefined), [cotacaoId]);
+  const idsCotacao = nova ? cotacaoNova : (salva?.cotacaoIds?.join(',') ?? salva?.cotacaoId);
+  const cotacoes = useLiveQuery(async () => (idsCotacao ? (await banco.cotacoes.bulkGet(idsCotacao.split(','))).filter((c): c is Cotacao => !!c) : []), [idsCotacao]);
+  const cotacao = cotacoes?.[0];
+  /** outros cálculos do mesmo produtor e fazenda, ainda sem oportunidade */
+  const irmas = useLiveQuery(async () => (nova && cotacao && !cotacao.oportunidadeId
+    ? (await banco.cotacoes.toArray()).filter((c) => !cotacoes!.some((x) => x.id === c.id) && (c.fornecedorNome || c.fornecedorBP) && !impedeJuntar([cotacao, c])).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)) : []), [nova, cotacoes]) ?? [];
 
   const [op, setOp] = useState<Oportunidade | null>(nova ? rascunho() : null);
   const [alterado, setAlterado] = useState(false);
@@ -97,10 +102,10 @@ export default function TelaOportunidade() {
 
   // oportunidade nova a partir de um cálculo salvo: já nasce com fazenda, B3, distância, comissão e a linha
   useEffect(() => {
-    if (nova && cotacao && !cotacao.oportunidadeId && !alterado) {
-      setOp((atual) => (atual && !atual.cotacaoId ? { ...atual, ...oportunidadeDaCotacao(cotacao, novoItem().id) } : atual));
+    if (nova && cotacoes?.length && !cotacoes.some((c) => c.oportunidadeId) && !alterado) {
+      setOp((atual) => (atual && !atual.cotacaoId ? { ...atual, ...oportunidadeDasCotacoes(cotacoes, () => novoItem().id) } : atual));
     }
-  }, [nova, cotacao, alterado]);
+  }, [nova, cotacoes, alterado]);
 
   // o cálculo tem o nome, mas não o BP: acha pelo nome ou abre o cadastro
   const [cadastrando, setCadastrando] = useState<{ nome?: string } | null>(null);
@@ -123,7 +128,7 @@ export default function TelaOportunidade() {
 
   const v = useMemo(() => (op ? visaoOportunidade(op, animais) : null), [op, animais]);
   const pesados = animais.filter((a) => !a.excluido).length;
-  const podeAnexar = podeFazer(u, 'originador') && op?.status !== 'compra_finalizada';
+  const podeAnexar = podeMexer(u, 'oportunidade') && op?.status !== 'compra_finalizada';
   const podeEditar = podeAnexar && !(salva && negociacaoFechada(salva));
   // o que já estava gravado quando a etapa fechou; o que ficou em branco ainda se completa
   const presos = congeladosOportunidade(salva ?? undefined);
@@ -141,8 +146,14 @@ export default function TelaOportunidade() {
   function usarCalculo(c: Cotacao) {
     setCadastrando(null);
     tratada.current = '';
-    mudar({ fornecedorBP: '', ...oportunidadeDaCotacao(c, novoItem().id) });
+    mudar({ fornecedorBP: '', ...oportunidadeDasCotacoes([c], () => novoItem().id) });
     nav('/oportunidades/nova?cotacao=' + c.id, { replace: true });
+  }
+  /** outra categoria do mesmo produtor entra como mais uma linha */
+  function juntarCalculo(c: Cotacao) {
+    const ids = [...(op!.cotacaoIds ?? [op!.cotacaoId!]), c.id];
+    mudar({ itens: [...op!.itens, itemDaCotacao(c, novoItem().id)], cotacaoIds: ids });
+    nav('/oportunidades/nova?cotacao=' + ids.join(','), { replace: true });
   }
   const mudarItem = (idx: number, p: Partial<ItemOportunidade>) =>
     mudar({ itens: op.itens.map((it, k) => (k === idx ? { ...it, ...p } : it)) });
@@ -290,7 +301,15 @@ export default function TelaOportunidade() {
             : op.status === 'compra_finalizada' ? 'Para corrigir, o Gestor reabre a compra em Pedido SAP e fechamento.' : 'Para corrigir, o Gestor reabre a negociação.'} />
 
         {nova && op.cotacaoId && cotacao && (
-          <p className="info">Base de cálculo: {cotacao.fornecedorNome ?? 'sem fornecedor'}, {dataBR(cotacao.criadoEm)}, máximo de {brl(cotacao.valorMaximo)}/@.</p>
+          <p className="info">Base de cálculo: {cotacao.fornecedorNome ?? 'sem fornecedor'}, {cotacoes!.map((c) => `${c.categoria} com máximo de ${brl(c.valorMaximo)}/@`).join('; ')}. {cotacoes!.length > 1 && 'Cada categoria é uma linha e usa o preço da B3 dela.'}</p>
+        )}
+        {nova && op.cotacaoId && irmas.length > 0 && (
+          <div className="juntar-calculos">
+            <div>
+              <b>Este produtor tem mais {irmas.length === 1 ? 'um cálculo' : `${irmas.length} cálculos`} sem oportunidade</b>
+              <ul>{irmas.slice(0, 6).map((c) => <li key={c.id}>{dataBR(c.criadoEm)}: {c.categoria}, {num(c.arroba)} @{c.quantidade ? `, ${c.quantidade} cab.` : ''}, máximo {brl(c.valorMaximo)}/@ <button type="button" className="link" onClick={() => juntarCalculo(c)}>Juntar nesta oportunidade</button></li>)}</ul>
+            </div>
+          </div>
         )}
 
         <fieldset disabled={!podeEditar} className="grade-campos">
@@ -417,7 +436,7 @@ export default function TelaOportunidade() {
         <Card titulo="Frete" valor={`${brl(ind.fretePorCabeca)}/cab`} sub={`${brl(ind.fretePorArroba)}/@`} />
       </section>
 
-      {cotacao && <PainelPrevistoRealizado op={op} cotacao={cotacao} animais={animais} nova={nova} />}
+      {cotacoes?.map((c) => <PainelPrevistoRealizado key={c.id} op={op} cotacao={c} irmas={cotacoes} animais={animais} nova={nova} />)}
 
       <section className="painel" data-campo="itens">
         <div className="titulo-acoes">
@@ -593,9 +612,9 @@ export default function TelaOportunidade() {
 }
 
 /** Cálculo da calculadora (previsto) conferido com a oportunidade como está agora (realizado). */
-function PainelPrevistoRealizado(p: { op: Oportunidade; cotacao: Cotacao; animais: AnimalPesado[]; nova: boolean }) {
+function PainelPrevistoRealizado(p: { op: Oportunidade; cotacao: Cotacao; irmas: Cotacao[]; animais: AnimalPesado[]; nova: boolean }) {
   const { cotacao: c } = p;
-  const pr = previstoXRealizado(c, p.op, p.animais);
+  const pr = previstoXRealizado(c, p.op, p.animais, p.irmas);
   const dif = pr.valorArroba.diferenca;
   const linhas: [string, string, string][] = [
     ['Cabeças', c.quantidade ? num(c.quantidade, 0) : '—', num(pr.cabecas.realizado, 0)],
@@ -606,7 +625,7 @@ function PainelPrevistoRealizado(p: { op: Oportunidade; cotacao: Cotacao; animai
   ];
   return (
     <section className="painel">
-      <h3>Previsto (calculadora) × realizado</h3>
+      <h3>Previsto (calculadora) × realizado{p.irmas.length > 1 && `: ${c.categoria}`}</h3>
       <p className="sub">
         Cálculo salvo em {dataBR(c.criadoEm)} · {c.categoria} · abate previsto em {dataBR(c.dataAbatePrevista)}
         {p.nova && ' · a oportunidade nova já vem com fazenda, B3, distância, comissão e a linha deste cálculo.'}

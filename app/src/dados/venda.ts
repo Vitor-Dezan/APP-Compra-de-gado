@@ -2,7 +2,9 @@
 import type { BancoLocal } from './banco-local';
 import { ErroDeRegra } from './compra';
 import { novoId } from './oportunidades';
-import { podeFazer } from './sessao';
+import { podeMexer } from '../dominio/acessos';
+import { hojeISO } from '../dominio/compra/datas';
+import { comFechamentos } from '../dominio/venda/derivativo';
 import { igual, juntar } from './sincronizacao';
 import type { ParceiroBP, Usuario } from '../dominio/compra/tipos';
 import { nomeFrigorifico, type FrigorificoLido } from '../dominio/venda/frigorificos';
@@ -18,9 +20,21 @@ export type TabelaVenda = 'posicoes' | 'travas' | 'lotes' | 'avisosEmbarque';
 interface Registros { posicoes: PosicaoGravada; travas: Trava; lotes: Lote; avisosEmbarque: AvisoEmbarque }
 const agora = () => new Date().toISOString();
 
-function exigirPerfil(u: Usuario) {
-  if (!podeFazer(u, 'financeiro')) throw new ErroDeRegra(['A plataforma de venda é só para Gestor e Financeiro.']);
+function exigir(u: Usuario, p: 'lotes' | 'travas') {
+  if (!podeMexer(u, p)) throw new ErroDeRegra([`Seu acesso não permite mudar ${p === 'lotes' ? 'lotes e avisos' : 'compras a travar e travas'}. Peça ao Gestor.`]);
 }
+const PROCESSO_DE = { posicoes: 'travas', travas: 'travas', lotes: 'lotes', avisosEmbarque: 'lotes' } as const;
+/** com o que os fechamentos da B3 dizem dela hoje */
+const lerTrava = async (db: BancoLocal, id: string) => {
+  const t = await db.travas.get(id);
+  return t && comFechamentos(t, await db.fechamentosB3.toArray(), hojeISO());
+};
+const CALCULADOS = { lotes: ['embarcadoEm', 'embarques', 'acerto', 'prazo'], travas: ['acumulado', 'acumulando', 'tocouEm'], posicoes: [], avisosEmbarque: [] } as const;
+const semCalculados = <T extends object>(tabela: TabelaVenda, reg: T): T => {
+  const r = { ...reg } as Record<string, unknown>;
+  for (const k of CALCULADOS[tabela]) delete r[k];
+  return r as T;
+};
 
 /** Campos já congelados do registro, como está gravado agora. */
 async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: string }): Promise<{ campos: Congelados; livre?: (depois: Lote) => boolean }> {
@@ -40,7 +54,7 @@ async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: stri
  * meio tempo. Campo de etapa concluída é recusado, a não ser na `correcao` do Gestor.
  */
 export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela: K, reg: Registros[K], base?: Registros[K], correcao = false): Promise<void> {
-  exigirPerfil(u);
+  exigir(u, PROCESSO_DE[tabela]);
   if (correcao && u.perfis.includes('gestor')) return gravar(db, u, tabela, reg, base);
   const { campos, livre } = await congeladosDe(db, tabela, reg);
   return gravar(db, u, tabela, reg, base, (antes, depois) => (livre?.(depois as Lote) ? [] : mudancasCongeladas(campos, antes, depois)));
@@ -59,15 +73,14 @@ async function gravar<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela:
     // compra do app sem nada gravado também congela: o que chega aqui já é mudança
     const erros = conferir && (antes || tabela === 'posicoes') ? conferir(antes ?? {}, junto) : [];
     if (erros.length) throw new ErroDeRegra(erros);
-    // embarque e acerto são só do Multbovinos: não ficam gravados no lote
-    if (tabela === 'lotes') for (const k of ['embarcadoEm', 'embarques', 'acerto'] as const) delete (junto as Partial<Lote>)[k];
     const carimbo = antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id };
-    await t.put({ ...junto, ...carimbo, sincronizado: 0 });
+    // embarque e acerto são do Multbovinos, e o acumulado, da B3: não ficam gravados
+    await t.put({ ...semCalculados(tabela, junto), ...carimbo, sincronizado: 0 });
   });
 }
 
 export async function excluirVenda(db: BancoLocal, u: Usuario, tabela: TabelaVenda, id: string): Promise<void> {
-  exigirPerfil(u);
+  exigir(u, PROCESSO_DE[tabela]);
   const erro = await impedeExcluir(db, u, tabela, id);
   if (erro) throw new ErroDeRegra([erro]);
   await db.transaction('rw', db.table(tabela), db.exclusoes, async () => {
@@ -97,7 +110,7 @@ async function impedeExcluir(db: BancoLocal, u: Usuario, tabela: TabelaVenda, id
  * que já tem trava.
  */
 export async function escolherApartes(db: BancoLocal, u: Usuario, compra: CompraDoApp, n: number, correcao = false): Promise<void> {
-  exigirPerfil(u);
+  exigir(u, 'travas');
   if (!Number.isInteger(n) || n < 1 || n > 20) throw new ErroDeRegra(['Informe de 1 a 20 apartes.']);
   const id = idEscolhaAparte(compra.op.id);
   await db.transaction('rw', db.posicoes, db.travas, db.lotes, async () => {
@@ -131,17 +144,17 @@ function validarLiquidacao(t: Trava, l: Omit<Liquidacao, 'id'>) {
 }
 
 export async function liquidarTrava(db: BancoLocal, u: Usuario, id: string, l: Omit<Liquidacao, 'id'>): Promise<void> {
-  exigirPerfil(u);
-  await db.transaction('rw', db.travas, async () => {
-    const t = await db.travas.get(id);
+  exigir(u, 'travas');
+  await db.transaction('rw', db.travas, db.fechamentosB3, async () => {
+    const t = await lerTrava(db, id);
     if (!t) throw new ErroDeRegra(['Trava não encontrada.']);
     validarLiquidacao(t, l);
-    await db.travas.put({ ...t, liquidacoes: [...t.liquidacoes, { ...l, id: novoId() }], alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
+    await db.travas.put({ ...semCalculados('travas', t), liquidacoes: [...t.liquidacoes, { ...l, id: novoId() }], alteradoEm: agora(), alteradoPor: u.id, sincronizado: 0 });
   });
 }
 
 export async function desfazerLiquidacao(db: BancoLocal, u: Usuario, id: string, liquidacaoId: string): Promise<void> {
-  exigirPerfil(u);
+  exigir(u, 'travas');
   await db.transaction('rw', db.travas, async () => {
     const t = await db.travas.get(id);
     if (!t) return;
@@ -158,10 +171,11 @@ export async function rolarTrava(
   p: { data: string; contratos: number; precoSaida?: number; /** rola só a parte deste lote */ soLote?: string;
     nova: Pick<Trava, 'mesVencimento' | 'valorTravado' | 'ferramenta' | 'contraparte' | 'base' | 'angus' | 'bonificacoes' | 'custoOpcao'> },
 ): Promise<string> {
-  exigirPerfil(u);
-  return db.transaction('rw', db.travas, async () => {
-    const t = await db.travas.get(id);
+  exigir(u, 'travas');
+  return db.transaction('rw', db.travas, db.fechamentosB3, async () => {
+    const t = await lerTrava(db, id);
     if (!t) throw new ErroDeRegra(['Trava não encontrada.']);
+    if (t.acumulando) throw new ErroDeRegra(['O acumulador ainda está correndo. Role depois do último pregão.']);
     validarLiquidacao(t, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem' });
     if (!p.nova.mesVencimento || p.nova.mesVencimento <= t.mesVencimento) throw new ErroDeRegra(['O novo vencimento precisa ser depois do atual.']);
     if (!(p.nova.valorTravado > 0) || (p.nova.ferramenta !== 'termo' && !p.nova.contraparte.trim())) throw new ErroDeRegra(['Informe o valor travado e o banco da nova trava.']);
@@ -188,7 +202,8 @@ export interface ResultadoImportar { novos: number; atualizados: number; mantido
 
 /** Importa a planilha. O que já foi alterado na plataforma não é sobrescrito. */
 export async function importarPlanilha(db: BancoLocal, u: Usuario, imp: Pick<Importacao, 'posicoes' | 'travas' | 'lotes'>): Promise<ResultadoImportar> {
-  exigirPerfil(u);
+  exigir(u, 'lotes');
+  exigir(u, 'travas');
   const r = { novos: 0, atualizados: 0, mantidos: 0 };
   await db.transaction('rw', db.posicoes, db.travas, db.lotes, async () => {
     for (const tabela of ['posicoes', 'travas', 'lotes'] as const) {
@@ -225,7 +240,7 @@ export async function trocarFrigorifico(db: BancoLocal, u: Usuario, nomeAntigo: 
  * os outros tipos. Se o nome ou a cidade mudou no SAP, os lotes e avisos desse BP acompanham.
  */
 export async function importarFrigorificos(db: BancoLocal, u: Usuario, lidos: FrigorificoLido[]): Promise<{ novos: number; atualizados: number }> {
-  exigirPerfil(u);
+  exigir(u, 'lotes');
   return db.transaction('rw', db.parceiros, db.lotes, db.avisosEmbarque, async () => {
     let novos = 0;
     for (const f of lidos) {
@@ -245,7 +260,7 @@ export async function importarFrigorificos(db: BancoLocal, u: Usuario, lidos: Fr
 
 /** Sai da lista de frigoríficos. O cadastro do BP continua, para quem também é fornecedor. */
 export async function tirarFrigorifico(db: BancoLocal, u: Usuario, numeroBP: string): Promise<void> {
-  exigirPerfil(u);
+  exigir(u, 'lotes');
   await db.transaction('rw', db.parceiros, db.lotes, async () => {
     const p = await db.parceiros.get(numeroBP);
     if (!p) return;
@@ -276,7 +291,7 @@ export interface ResultadoMultbovinos { atualizados: string[]; novos: LoteMultbo
 
 /** Guarda o retrato nos lotes que já existem; os que faltam são devolvidos para cadastrar. */
 export async function aplicarMultbovinos(db: BancoLocal, u: Usuario, lotes: LoteMultbovinos[]): Promise<ResultadoMultbovinos> {
-  exigirPerfil(u);
+  exigir(u, 'lotes');
   const r: ResultadoMultbovinos = { atualizados: [], novos: [], repetidos: [] };
   await db.transaction('rw', db.lotes, db.lotesMultbovinos, async () => {
     // fica guardado para buscar na hora de escolher ou criar o lote finalidade
@@ -304,7 +319,7 @@ export async function aplicarMultbovinos(db: BancoLocal, u: Usuario, lotes: Lote
  * desfeita) fica com zero cabeças e deixa de aparecer.
  */
 export async function gravarEmbarques(db: BancoLocal, u: Usuario, embarques: Embarque[]): Promise<number> {
-  exigirPerfil(u);
+  exigir(u, 'lotes');
   return db.transaction('rw', db.embarques, async () => {
     const gravados = await db.embarques.toArray();
     const antes = new Map(gravados.map((g) => [g.id, g]));

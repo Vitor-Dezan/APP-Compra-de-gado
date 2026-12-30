@@ -143,7 +143,8 @@ describe('dia do embarque', () => {
   it('segunda a quinta é o padrão; sexta avisa e sugere a quinta', () => {
     expect(diaSemana('2027-01-01')).toBe('sexta');
     expect(avisosDoDia('2026-12-28', [])).toEqual([]);
-    expect(avisosDoDia('2027-01-01', [])[0]).toContain('sexta');
+    expect(avisosDoDia('2027-01-01', []).join(' ')).toMatch(/Feriado: Confraternização.*sexta/);
+    expect(avisosDoDia('2027-01-08', [])[0]).toContain('sexta');
     expect(diaMaisPerto('2027-01-01', [], {}, '2026-12-27')).toBe('2026-12-31');
     expect(diaMaisPerto('2027-01-01', [], {}, '2027-01-01')).toBe('2027-01-04');
   });
@@ -154,7 +155,7 @@ describe('dia do embarque', () => {
     expect(diaMaisPerto('2027-01-01', a, { frigorifico: 'A' }, '2026-12-27')).toBe('2027-01-04');
   });
   it('dias escolhidos trocam o padrão', () => {
-    expect(avisosDoDia('2027-01-01', [{ id: ID_DIAS, dias: [1, 5] }])).toEqual([]);
+    expect(avisosDoDia('2027-01-08', [{ id: ID_DIAS, dias: [1, 5] }])).toEqual([]);
     expect([textoDias([1, 2, 3, 4]), textoDias([5, 1])]).toEqual(['segunda a quinta', 'segunda e sexta']);
   });
 });

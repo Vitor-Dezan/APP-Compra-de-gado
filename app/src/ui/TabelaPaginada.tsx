@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { useGuardado } from './guardado';
 import { Icone } from './Bloco';
 import { colunasVisiveis, guardarColunas } from './colunas-guardadas';
 
@@ -31,14 +32,17 @@ export function TabelaPaginada<T>(props: {
   vazio?: string;
   /** título na barra da tabela, com o contador ao lado */
   titulo?: string;
+  /** separa a página e a busca lembradas quando a mesma tela tem abas */
+  aba?: string;
 }) {
+  const [tela] = useState(() => `${location.pathname}${location.hash.split('?')[0]}|${props.nomeExportacao}|${props.aba ?? ''}|`);
   const porPagina = props.porPagina ?? 10;
-  const [busca, setBusca] = useState('');
-  const [pagina, setPagina] = useState(1);
+  const [busca, setBusca] = useGuardado(tela + 'busca', '');
+  const [pagina, setPagina] = useGuardado(tela + 'pagina', 1);
   const [verFiltros, setVerFiltros] = useState(false);
   const [verColunas, setVerColunas] = useState(false);
   const [visiveis, setVisiveis] = useState(() => colunasVisiveis(props.nomeExportacao, props.colunas));
-  const [ordem, setOrdem] = useState<{ id: string; asc: boolean } | null>(null);
+  const [ordem, setOrdem] = useGuardado<{ id: string; asc: boolean } | null>(tela + 'ordem', null);
 
   const filtradas = useMemo(() => {
     const termo = normalizar(busca);

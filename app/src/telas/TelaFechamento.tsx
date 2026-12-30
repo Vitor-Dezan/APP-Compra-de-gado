@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { carregarCompra, finalizarCompra, pendenciasDe, reabrirCompra, salvarPedidoSAP } from '../dados/compra';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import { chegada, montarFechamento, pendenciasFechamento, type Secao } from '../dominio/compra/fechamento';
 import { ROTULO_STATUS } from '../dominio/compra/status';
 import { baixar, baixarCSV } from '../integracoes/arquivo';
@@ -43,7 +44,7 @@ export default function TelaFechamento() {
 
   const { op, animais } = compra;
   const finalizada = op.status === 'compra_finalizada';
-  const pode = podeFazer(u, 'financeiro') && !finalizada;
+  const pode = podeMexer(u, 'pedido') && !finalizada;
   const pendencias = pendenciasFechamento(compra);
   const linhasSAP = linhasPedidoSAP(op, animais);
   const fornecedor = cad.parceiros.find((p) => p.numeroBP === op.fornecedorBP);

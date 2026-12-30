@@ -6,6 +6,8 @@ import { lotesCalculados } from '../../src/dominio/venda/lote-calculado';
 import { banco } from '../../src/dados/banco-local';
 import { comprasFinalizadas } from '../../src/dados/venda';
 import { hojeISO } from '../../src/dominio/compra/datas';
+import { comFechamentos } from '../../src/dominio/venda/derivativo';
+import { comPrazo } from '../../src/dominio/venda/dia-embarque';
 import { FAZENDAS_CADASTRO } from '../../src/dominio/compra/cadastros-padrao';
 import type { LoteMultbovinos } from '../../src/integracoes/multbovinos-lotes';
 import { comApartes, comEmbarques, comRelatorio, FAZENDAS_VENDA, juntarPosicoes, nomesDeLote, normalizarLote, posicoesDaCompra, type Posicao, type Trava } from '../../src/dominio/venda/plataforma';
@@ -17,20 +19,22 @@ export const URL_COMPRA = (import.meta.env.VITE_URL_COMPRA as string | undefined
 export function useVenda() {
   const compras = useLiveQuery(() => comprasFinalizadas(banco), []);
   const gravadas = useLiveQuery(() => banco.posicoes.toArray(), []);
-  const travas = useLiveQuery(() => banco.travas.toArray(), []);
+  const gravadasTravas = useLiveQuery(() => banco.travas.toArray(), []);
+  const fechamentos = useLiveQuery(() => banco.fechamentosB3.orderBy('id').toArray(), []);
   const gravados = useLiveQuery(() => banco.lotes.toArray(), []);
   const lotesMb = useLiveQuery(() => banco.lotesMultbovinos.orderBy('id').toArray().then(doUltimoRelatorio), []);
   const embarques = useLiveQuery(() => banco.embarques.toArray().then((e) => e.filter((x) => x.cabecas > 0)), []);
   const avisosEmbarque = useLiveQuery(() => banco.avisosEmbarque.toArray(), []);
   const frigorificos = useLiveQuery(() => banco.parceiros.where('tipos').equals('frigorifico').toArray().then((x) => x.sort((a, b) => nomeFrigorifico(a).localeCompare(nomeFrigorifico(b), 'pt-BR'))), []);
   return useMemo(() => {
-    if (!compras || !gravadas || !travas || !gravados || !lotesMb || !frigorificos || !embarques || !avisosEmbarque) return null;
+    if (!compras || !gravadas || !gravadasTravas || !fechamentos || !gravados || !lotesMb || !frigorificos || !embarques || !avisosEmbarque) return null;
+    const travas = gravadasTravas.map((t) => comFechamentos(t, fechamentos, hojeISO()));
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));
     // lote do Multbovinos sem cadastro entra com o plano da calculadora
     const { lotes: calculados, semPlano } = lotesCalculados(lotesMb, gravados, fazendaDoMultbovinos);
-    const lotes = [...comRelatorio(comEmbarques(gravados, embarques, lotesMb), lotesMb), ...calculados];
-    return { semPlano, gravados, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, lotes, lotesMb, embarques, avisosEmbarque, frigorificos, hoje: hojeISO() };
-  }, [compras, gravadas, travas, gravados, lotesMb, frigorificos, embarques, avisosEmbarque]);
+    const lotes = [...comRelatorio(comEmbarques(gravados, embarques, lotesMb), lotesMb), ...calculados].map((l) => comPrazo(l, avisosEmbarque));
+    return { semPlano, gravados, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, fechamentos, lotes, lotesMb, embarques, avisosEmbarque, frigorificos, hoje: hojeISO() };
+  }, [compras, gravadas, gravadasTravas, fechamentos, gravados, lotesMb, frigorificos, embarques, avisosEmbarque]);
 }
 export type DadosVenda = NonNullable<ReturnType<typeof useVenda>>;
 

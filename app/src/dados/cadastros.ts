@@ -4,7 +4,7 @@
  */
 import type { BancoLocal } from './banco-local';
 import { ErroDeRegra } from './compra';
-import { podeFazer } from './sessao';
+import { podeMexer } from '../dominio/acessos';
 import type { CondicaoPagamento, LocalRecepcao, ParceiroBP, Usuario } from '../dominio/compra/tipos';
 
 /**
@@ -32,7 +32,7 @@ export async function criarParceiro(db: BancoLocal, u: Usuario, f: { numeroBP: s
   const numeroBP = f.numeroBP.trim();
   const nome = f.nome.trim().replace(/\s+/g, ' ').toUpperCase();
   const erros: string[] = [];
-  if (!podeFazer(u, 'originador') && !podeFazer(u, 'financeiro')) erros.push(`Seu cargo não permite cadastrar ${rotulo}.`);
+  if (!podeMexer(u, 'cadastros')) erros.push(`Seu cargo não permite cadastrar ${rotulo}.`);
   if (!/^\d{1,10}$/.test(numeroBP)) erros.push('Informe o nº BP do SAP, só com números.');
   if (nome.length < 3) erros.push(`Informe o nome do ${rotulo}.`);
   const doc = (f.cpfCnpj ?? '').replace(/\D/g, '');
@@ -54,7 +54,7 @@ export async function criarParceiro(db: BancoLocal, u: Usuario, f: { numeroBP: s
   });
 }
 
-export const podeCadastrarLocal = (u: Usuario) => podeFazer(u, 'recepcao') || podeFazer(u, 'financeiro');
+export const podeCadastrarLocal = (u: Usuario) => podeMexer(u, 'baias');
 
 /**
  * Baias, currais, pastos ou lotes de recepção. Aceita vários nomes de uma vez,

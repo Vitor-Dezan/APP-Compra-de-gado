@@ -4,7 +4,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { aprovarNegociacao, negociacaoDaOportunidade, reabrirNegociacao, salvarNegociacao } from '../dados/negociacoes';
 import { abrirAnexo, ANEXOS_ACEITOS, anexarArquivo } from '../dados/oportunidades';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer, podeVer } from '../dominio/acessos';
 import { congeladosNegociacao } from '../dominio/compra/congelar';
 import { AvisoCongelado } from '../ui/Congelado';
 import { conferirNegociacao, parcelasDaNegociacao, resumoNegociacao, situacaoNegociacao } from '../dominio/compra/negociacao';
@@ -86,12 +87,12 @@ export default function TelaNegociacao() {
   }
 
   const aprovada = !!neg.aprovadaEm;
-  const podeNegociar = podeFazer(u, 'originador') && !aprovada;
+  const podeNegociar = podeMexer(u, 'negociacao') && !aprovada;
   const finalizada = op.status === 'compra_finalizada';
   // carretas, aparte e preços da B3 são do dia a dia do embarque: valem também depois de aprovada
-  const podeEmbarque = podeFazer(u, 'originador') && !finalizada;
+  const podeEmbarque = podeMexer(u, 'negociacao') && !finalizada;
   // data de pagamento e observações financeiras: o financeiro ajusta mesmo depois de aprovada
-  const podeFinanceiro = (podeFazer(u, 'financeiro') || podeFazer(u, 'originador')) && !finalizada;
+  const podeFinanceiro = podeMexer(u, 'financeiro') && !finalizada;
   const ehGestor = u.perfis.includes('gestor');
   const fornecedor = cad.parceiros.find((p) => p.numeroBP === op.fornecedorBP);
   const corretor = cad.parceiros.find((p) => p.numeroBP === op.corretorBP);
@@ -210,7 +211,7 @@ export default function TelaNegociacao() {
       <AvisoCongelado campos={congeladosNegociacao(neg, op)} gestor={false} dica={finalizada ? 'Para corrigir, o Gestor reabre a compra em Pedido SAP e fechamento.' : op.numeroPedidoSAP ? 'Para mudar as carretas, apague antes o nº do pedido SAP.' : 'Para corrigir, o Gestor reabre a negociação.'} />
 
       <nav className="abas" role="tablist" aria-label="Abas da negociação">
-        {ABAS.map((a) => (
+        {ABAS.filter((a) => a !== 'Dados financeiros' || podeVer(u, 'financeiro')).map((a) => (
           <button key={a} role="tab" aria-selected={aba === a} className={aba === a ? 'ativa' : ''} onClick={() => setAba(a)}>
             {!aprovada && (etapas.find((e) => e.aba === a)?.faltam.length ?? 0) > 0 && <i className="ponto-falta" title="Falta preencher" />}
             {a}{a === 'GTAs' && gtas.length ? ` (${gtas.length})` : ''}{a === 'Anexos' && neg.anexos.length ? ` (${neg.anexos.length})` : ''}
@@ -351,7 +352,7 @@ export default function TelaNegociacao() {
               <h3>GTAs emitidas</h3>
               <p className="sub">{num(gtas.reduce((s, g) => s + cabecasDaGTA(g), 0), 0)} de {num(r.quantidade, 0)} animais em GTA. Pode lançar agora ou depois de finalizar a negociação.</p>
             </div>
-            {podeFazer(u, 'financeiro') && !finalizada && <Link className="btn" to={`/oportunidades/${op.id}/gta/nova`} onClick={(e) => { if (alterado) { e.preventDefault(); void salvar().then((ok) => ok && navegar(`/oportunidades/${op.id}/gta/nova`)); } }}>+ Adicionar GTA</Link>}
+            {podeMexer(u, 'gta') && !finalizada && <Link className="btn" to={`/oportunidades/${op.id}/gta/nova`} onClick={(e) => { if (alterado) { e.preventDefault(); void salvar().then((ok) => ok && navegar(`/oportunidades/${op.id}/gta/nova`)); } }}>+ Adicionar GTA</Link>}
           </div>
           <div className="tabela-rolagem">
             <table>
@@ -379,7 +380,7 @@ export default function TelaNegociacao() {
               </tbody>
             </table>
           </div>
-          {!podeFazer(u, 'financeiro') && !finalizada && <p className="info">Quem lança a GTA é o perfil Financeiro/administrativo ou o Gestor.</p>}
+          {!podeMexer(u, 'gta') && !finalizada && <p className="info">Seu acesso às GTAs é só para ver.</p>}
           </>
         )}
 

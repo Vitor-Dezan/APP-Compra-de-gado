@@ -52,20 +52,16 @@ export function useUsuario(): Usuario {
   );
 }
 
-/** Gestor vê e faz tudo. */
-export function podeFazer(u: Usuario, perfil: Perfil): boolean {
-  return u.perfis.includes('gestor') || u.perfis.includes(perfil);
-}
 
 /** Gestor e administrador criam pessoas, mudam cargo e senha. Quem confere é o servidor. */
 export const podeGerirUsuarios = (u: Usuario) => !!u.administrador || u.perfis.includes('gestor');
 
 /* ---------------------------------------------------------------- login */
 
-interface FichaNuvem { id: string; nome: string; email: string; perfis: Perfil[]; ativo: boolean; administrador: boolean; trocar_senha: boolean }
+interface FichaNuvem { id: string; nome: string; email: string; perfis: Perfil[]; acessos?: Usuario['acessos']; ativo: boolean; administrador: boolean; trocar_senha: boolean }
 
 export const daFicha = (f: FichaNuvem): Usuario => ({
-  id: f.id, nome: f.nome, email: f.email, perfis: f.perfis, ativo: f.ativo, administrador: f.administrador, trocarSenha: f.trocar_senha,
+  id: f.id, nome: f.nome, email: f.email, perfis: f.perfis, acessos: f.acessos, ativo: f.ativo, administrador: f.administrador, trocarSenha: f.trocar_senha,
 });
 
 const BLOQUEADO = 'Este acesso não está liberado. Fale com o administrador.';
@@ -127,6 +123,8 @@ export async function trocarSenha(senha: string): Promise<void> {
 }
 
 export const ROTULO_PERFIL: Record<Perfil, string> = {
+  gestor_fazenda: 'Gestor de fazenda',
+  administrativo_fazenda: 'Administrativo de fazenda',
   originador: 'Originador',
   balanceiro: 'Balanceiro',
   recepcao: 'Recepção',

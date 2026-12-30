@@ -4,6 +4,7 @@ import { alterarUsuario, criarUsuario, listarUsuarios, redefinirSenha } from '..
 import { Link } from 'react-router-dom';
 import type { Perfil, Usuario } from '../dominio/compra/tipos';
 import { TabelaPaginada } from '../ui/TabelaPaginada';
+import AcessosPorAba from './AcessosPorAba';
 
 const NOVO: Usuario = { id: '', nome: '', email: '', perfis: [], ativo: true, administrador: false };
 
@@ -108,10 +109,11 @@ export default function TelaUsuarios() {
           </div>
           <h4>Cargo</h4>
           <div className="opcoes-perfil">
-            {(Object.entries(ROTULO_PERFIL) as [Perfil, string][]).map(([k, r]) => (
+            {(['gestor', 'gestor_fazenda', 'administrativo_fazenda', 'originador', 'balanceiro', 'recepcao', 'financeiro'] as Perfil[]).map((k) => [k, ROTULO_PERFIL[k]] as const).map(([k, r]) => (
               <label key={k}><input type="checkbox" checked={edicao.perfis.includes(k)} onChange={(e) => setEdicao({ ...edicao, perfis: e.target.checked ? [...edicao.perfis, k] : edicao.perfis.filter((x) => x !== k) })} />{r}</label>
             ))}
           </div>
+          {!!edicao.perfis.length && <AcessosPorAba u={edicao} aoMudar={(acessos) => setEdicao({ ...edicao, acessos })} />}
           {edicao.id !== eu.id && (eu.administrador || edicao.id) && (
             <div className="opcoes-perfil">
               {eu.administrador && <label><input type="checkbox" checked={!!edicao.administrador} onChange={(e) => setEdicao({ ...edicao, administrador: e.target.checked })} />Administrador (também altera outros administradores)</label>}
@@ -136,6 +138,7 @@ export default function TelaUsuarios() {
           { id: 'nome', titulo: 'Nome', texto: (u) => u.nome },
           { id: 'email', titulo: 'E-mail', texto: (u) => u.email },
           { id: 'perfis', titulo: 'Cargo', texto: (u) => u.perfis.map((x) => ROTULO_PERFIL[x]).join(', ') },
+          { id: 'acessos', titulo: 'Acessos', texto: (u) => { const n = u.perfis.includes('gestor') ? 0 : Object.keys(u.acessos ?? {}).length; return n ? `Ajustado em ${n} ${n === 1 ? 'aba' : 'abas'}` : 'Padrão do cargo'; } },
           { id: 'adm', titulo: 'Administrador', texto: (u) => (u.administrador ? 'Sim' : 'Não') },
           { id: 'sit', titulo: 'Acesso', texto: (u) => (!u.ativo ? 'Bloqueado' : u.trocarSenha ? 'Aguardando 1º acesso' : 'Liberado') },
         ]}

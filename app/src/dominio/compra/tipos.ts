@@ -17,13 +17,15 @@ export type Data = string;
 
 export type Sexo = 'M' | 'F';
 
-export type Perfil = 'originador' | 'balanceiro' | 'recepcao' | 'gestor' | 'financeiro';
+export type Perfil = 'originador' | 'balanceiro' | 'recepcao' | 'gestor' | 'financeiro' | 'gestor_fazenda' | 'administrativo_fazenda';
 
 export interface Usuario {
   id: Id;
   nome: string;
   email: string;
   perfis: Perfil[];
+  /** o que muda do padrão do cargo, por aba (ver dominio/acessos) */
+  acessos?: Partial<Record<string, 0 | 1 | 2>>;
   ativo: boolean;
   /** cria, altera e bloqueia usuários */
   administrador?: boolean;
@@ -248,6 +250,8 @@ export interface Oportunidade extends Carimbo {
   anexos: Anexo[];
   /** cotação da calculadora que originou a oportunidade (previsto × realizado) */
   cotacaoId?: Id;
+  /** todas, quando a oportunidade juntou várias categorias do mesmo produtor */
+  cotacaoIds?: Id[];
   /** nº do pedido de compra no SAP (45000xxxxx); obrigatório para finalizar */
   numeroPedidoSAP?: string;
   /** IDs usuais que não entraram na fazenda (mortos/faltantes), fora da exportação ao Multbovinos */

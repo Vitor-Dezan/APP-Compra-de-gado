@@ -9,7 +9,8 @@ import { congeladosTrava } from '../../../src/dominio/venda/congelar';
 import { AvisoCongelado, CamposCongelados } from '../../../src/ui/Congelado';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
-import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, contratosADividir, partesDaTrava, textoLotes, venceu, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
+import { useGuardado } from '../../../src/ui/guardado';
+import { apartesDaCompra, contaLote, contaPosicao, contratosAbertos, contratosFixados, FERRAMENTAS, nomeAparte, nomeFerramenta, nomesDeLote, normalizarLote, precoFinalTrava, resultadoTrava, situacaoTrava, contratosADividir, partesDaTrava, textoLotes, venceu, type Ferramenta, type Trava } from '../../../src/dominio/venda/plataforma';
 import { comLotes, dividirPorIgual, linhasDaTrava, type LinhaLote } from '../../../src/dominio/venda/rateio';
 import { ARROBAS_POR_CONTRATO, conferirMes, vencimentoTrava } from '../../../src/dominio/venda/trava';
 import { bancosUsados, fazendaDaTrava, mesBR, mesCurto, nomeFazenda, nomesParaLote, type DadosVenda } from '../dados';
@@ -17,12 +18,14 @@ import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
 import { Duplo, Erros, Escolha, EscolhaBanco, Numero, Numeros, Texto, Tipo, Titulo } from '../ui';
 import { Avaliacao } from './Compras';
 import { Encerrados, Encerramento } from './Encerramento';
+import { AcompanhaDerivativo, FechamentoDoDia } from './Derivativo';
+import { acumular, codigoB3, ehAcumulador, validarDerivativo } from '../../../src/dominio/venda/derivativo';
 
 const PONTOS: Record<Ferramenta, string> = {
   ndf: 'Se o mercado subir, há valor a pagar no vencimento. A venda física é feita à parte.',
   termo: 'Há compromisso de entregar os animais. Sem uma opção de compra (call), a alta não é aproveitada.',
-  acumulador: 'Fechamento abaixo do gatilho: o dia não trava. Acima do nível: trava o dobro da quantidade.',
-  knockin: 'Garante o piso e deixa ganhar na alta até a barreira. Se ela for tocada, o preço volta a ficar preso no piso.',
+  acumulador: 'Fechou acima do preço de fixação: fixa o dobro no dia. Entre o gatilho e ele: fixa uma porção. No gatilho ou abaixo: não fixa, e continua no próximo pregão. Não tem preço mínimo garantido.',
+  knockin: 'A put garante o preço mínimo. Enquanto a barreira não for tocada, a alta é livre; se tocar, o máximo passa a ser a call, até o fim.',
 };
 type Linha = { t: Trava; fazenda?: string; hoje: string };
 const COLUNAS: Coluna<Linha>[] = [
@@ -31,7 +34,7 @@ const COLUNAS: Coluna<Linha>[] = [
   { id: 'lote', titulo: 'Lote', texto: ({ t }) => [textoLotes(t), t.pedido].filter(Boolean).join(' · ') || '—', celula: ({ t }) => <Duplo a={textoLotes(t) ?? '—'} b={t.pedido} /> },
   { id: 'fazenda', titulo: 'Fazenda', texto: ({ fazenda }) => nomeFazenda(fazenda), visivel: false },
   { id: 'data', titulo: 'Negociada em', texto: ({ t }) => t.data, celula: ({ t }) => dataBR(t.data) },
-  { id: 'contratos', titulo: 'Contratos', numero: true, texto: ({ t }) => num(t.contratos, 0) },
+  { id: 'contratos', titulo: 'Contratos', numero: true, texto: ({ t }) => num(contratosFixados(t), 0), celula: ({ t }) => (t.acumulado == null ? num(t.contratos, 0) : <Duplo a={num(t.acumulado, 1)} b={`máx. ${num(t.contratos, 0)}`} />) },
   { id: 'abertos', titulo: 'Em aberto', numero: true, texto: ({ t }) => num(contratosAbertos(t), 0), celula: ({ t }) => <strong>{num(contratosAbertos(t), 0)}</strong> },
   { id: 'final', titulo: 'Valor final R$/@', numero: true, texto: ({ t }) => brl(precoFinalTrava(t)) },
   { id: 'situacao', titulo: 'Situação', texto: ({ t, hoje }) => situacaoTrava(t, hoje), celula: ({ t, hoje }) => <span className={'chip s-' + situacaoTrava(t, hoje).toLowerCase()}>{situacaoTrava(t, hoje)}</span> },
@@ -44,8 +47,8 @@ const FILTROS: Filtro<Linha>[] = [
 
 export function ListaTravas({ d }: { d: DadosVenda }) {
   const ir = useNavigate();
-  const [ver, setVer] = useState<'abertas' | 'encerradas' | 'todas'>('abertas');
-  const linhas = useMemo(() => d.travas.filter((t) => ver === 'todas' || contratosAbertos(t) > 0 === (ver === 'abertas'))
+  const [ver, setVer] = useGuardado<'abertas' | 'encerradas' | 'todas'>('travas', 'abertas');
+  const linhas = useMemo(() => d.travas.filter((t) => ver === 'todas' || (contratosAbertos(t) > 0 || !!t.acumulando) === (ver === 'abertas'))
     .sort((a, b) => (ver === 'abertas' ? a.mesVencimento.localeCompare(b.mesVencimento) : b.data.localeCompare(a.data))).map((t) => ({ t, fazenda: fazendaDaTrava(d, t), hoje: d.hoje })), [d, ver]);
   const { filtradas, barra } = useFiltros('travas', linhas, FILTROS);
   const abertos = filtradas.reduce((s, { t }) => s + (venceu(t, d.hoje) ? 0 : contratosAbertos(t)), 0);
@@ -54,8 +57,9 @@ export function ListaTravas({ d }: { d: DadosVenda }) {
       <Titulo titulo="Travas" sub={`${num(abertos, 0)} contratos em aberto na lista, ${num(abertos * ARROBAS_POR_CONTRATO, 0)} @`} acoes={<Link className="btn" to="/travas/nova">Lançar trava</Link>} />
       <div className="segmentado">{([['abertas', 'Em aberto'], ['encerradas', 'Encerradas'], ['todas', 'Todas']] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
       {barra}
+      <FechamentoDoDia d={d} />
       <section className="painel">
-        <TabelaPaginada key={ver} titulo="Travas" linhas={filtradas} colunas={COLUNAS} chave={({ t }) => t.id} aoAbrir={({ t }) => ir(`/travas/${t.id}`)} nomeExportacao="travas" buscaPlaceholder="Lote, pedido ou banco" vazio="Nenhuma trava com estes filtros." />
+        <TabelaPaginada key={ver} aba={ver} titulo="Travas" linhas={filtradas} colunas={COLUNAS} chave={({ t }) => t.id} aoAbrir={({ t }) => ir(`/travas/${t.id}`)} nomeExportacao="travas" buscaPlaceholder="Lote, pedido ou banco" vazio="Nenhuma trava com estes filtros." />
       </section>
     </>
   );
@@ -99,7 +103,14 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
   const [linhas, setLinhas] = useState<LinhaLote[] | null>(null);
   const lotesDaTela = linhas ?? linhasDaTrava(t);
   const nomesDaTela = lotesDaTela.flatMap((l) => nomesDeLote(l.lote));
-  const m = (x: Partial<Trava>) => { if (!editada) setBase(inicial); setEditada({ ...t, ...x }); setAviso(''); };
+  const m = (x: Partial<Trava>) => {
+    if (!editada) setBase(inicial);
+    const n = { ...t, ...x };
+    // o máximo do acumulador sai das próprias regras
+    if (ehAcumulador(n) && !campos.contratos) n.contratos = acumular(n, [], '').maximo;
+    setEditada(n); setAviso('');
+  };
+  const acumulador = t.ferramenta === 'acumulador', fence = t.ferramenta === 'knockin';
   const posicao = d.posicoes.find((p) => p.id === t.posicaoId);
   const final = precoFinalTrava(t);
   const irmaos = posicao && !inicial ? apartesDaCompra(posicao, d.posicoes) : [];
@@ -120,7 +131,9 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
     if (!t.contraparte.trim() && t.ferramenta !== 'termo') e.push('Escolha o banco.');
     if (!(t.contratos > 0)) e.push('Informe a quantidade de contratos.');
     if (t.contratos < t.liquidacoes.reduce((s, l) => s + l.contratos, 0)) e.push('A quantidade não pode ser menor que os contratos já liquidados.');
-    if (!(t.valorTravado > 0)) e.push('Informe o valor travado.');
+    if (!(t.valorTravado > 0)) e.push(acumulador ? 'Informe o preço de fixação.' : fence ? 'Informe a put.' : 'Informe o valor travado.');
+    // as antigas, sem estes campos, continuam podendo ser salvas
+    if (!inicial || t.gatilho || t.porDia || t.call || t.barreira) e.push(...validarDerivativo(t));
     // trava antiga, dividida por igual, só pede a divisão se alguém mexer nos lotes
     const r = linhas || !inicial || partesDaTrava(t) ? comLotes(t, lotesDaTela) : { trava: t, erros: [] };
     e.push(...r.erros);
@@ -141,15 +154,17 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
         sub={inicial && <>{situacaoTrava(t, d.hoje)}{posicao && <> · <Link to={`/compras/${encodeURIComponent(posicao.id)}`}>compra {posicao.pedido ?? posicao.fornecedor}</Link>{posicao.apartes && `, ${nomeAparte(posicao)}`}</>}{anterior && <> · <Link to={`/travas/${anterior.id}`}>rolada de {mesBR(anterior.mesVencimento)}</Link></>}{seguintes.map((s) => <span key={s.id}> · <Link to={`/travas/${s.id}`}>rolada para {mesBR(s.mesVencimento)}</Link></span>)}</>} />
       <section className="painel">
         <Numeros itens={[
-          ['Quantidade', `${num(t.contratos * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.contratos, 0)} contratos`],
+          t.acumulado != null ? ['Fixado até hoje', `${num(t.acumulado * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.acumulado, 1)} de até ${num(t.contratos, 0)} contratos`]
+            : [acumulador ? 'Máximo' : 'Quantidade', `${num(t.contratos * ARROBAS_POR_CONTRATO, 0)} @`, `${num(t.contratos, 0)} contratos`],
           ['Em aberto', num(contratosAbertos(t), 0), 'contratos'],
-          ['Valor final', `${brl(final)}/@`, 'com base, bônus e opção'],
-          ['Valor fixado', brl(final * t.contratos * ARROBAS_POR_CONTRATO)],
+          [fence ? 'Preço mínimo' : 'Valor final', `${brl(final)}/@`, 'com base, bônus e opção'],
+          [fence ? 'Mínimo garantido' : 'Valor fixado', brl(final * contratosFixados(t) * ARROBAS_POR_CONTRATO)],
           ['Resultado', t.liquidacoes.length ? brl(resultadoTrava(t)) : '—', t.ferramenta === 'termo' ? 'termo é entrega física' : 'só dos liquidados'],
         ]} />
         {contratosAbertos(t) > 0 && lotes.map((l) => { const c = contaLote(l); const s = t.mesVencimento && conferirMes(t.mesVencimento, c.dataEmbarque); return s && s !== 'casada' ? <p key={l.id} className={'avaliacao ' + (s === 'rolar' ? 'ruim' : 'atencao')}><b>{s === 'rolar' ? '▲' : '●'} {l.nome}</b> embarca em {dataBR(c.dataEmbarque)}. {s === 'rolar' ? 'A trava vence antes: precisa rolar.' : 'A trava vence depois do embarque.'}</p> : null; })}
         {posicao && t.valorTravado > 0 && <Avaliacao p={posicao} preco={final} />}
       </section>
+      {inicial && !editada && <AcompanhaDerivativo d={d} t={t} />}
       <section className="painel">
         <h2>Negociação</h2>
         <AvisoCongelado campos={presos} gestor={u.perfis.includes('gestor')} corrigindo={corrigindo} aoCorrigir={() => { setCorrigindo(true); setAviso(''); }} dica="O contrato assinado, a observação e o que está em branco ainda podem ser preenchidos. Para mudar de mês, use a rolagem. Só o Gestor corrige." />
@@ -160,22 +175,34 @@ function Formulario({ d, inicial, posicaoId, loteId }: { d: DadosVenda; inicial?
           <div><b>Planejado na calculadora: {brl(planejado)}/@</b><span>Preço de venda usado para calcular a compra. O gestor decide se continua com ele.</span></div>
           <div className="segmentado">
             <button type="button" className={t.valorTravado === planejado ? 'ativo' : ''} onClick={() => m({ valorTravado: planejado })}>Continuar com este valor</button>
-            <button type="button" className={t.valorTravado !== planejado ? 'ativo' : ''} onClick={() => { if (t.valorTravado === planejado) m({ valorTravado: 0 }); setTimeout(() => document.querySelector<HTMLInputElement>('[aria-label="Valor travado (R$/@)"]')?.focus()); }}>Usar outro valor</button>
+            <button type="button" className={t.valorTravado !== planejado ? 'ativo' : ''} onClick={() => { if (t.valorTravado === planejado) m({ valorTravado: 0 }); setTimeout(() => document.querySelector<HTMLInputElement>('[aria-label="Valor travado (R$/@)"], [aria-label^="Preço de fixação"], [aria-label^="Put comprada"]')?.focus()); }}>Usar outro valor</button>
           </div>
         </div>}
         <div className="grade-campos">
           <Escolha c="ferramenta" r="Ferramenta" v={t.ferramenta} m={(v) => m({ ferramenta: v as Ferramenta })} op={FERRAMENTAS} />
           <EscolhaBanco c="contraparte" r="Banco" v={t.contraparte} m={(v) => m({ contraparte: v })} bancos={bancosUsados(d.travas)} termo={t.ferramenta === 'termo'} />
           <Texto c="data" r="Data da negociação" tipo="date" v={t.data} m={(v) => m({ data: v ?? '' })} />
-          <Texto c="mesVencimento" r="Mês de vencimento" tipo="month" v={t.mesVencimento} m={(v) => m({ mesVencimento: v ?? '' })} dica={t.mesVencimento ? `Termina em ${dataBR(vencimentoTrava(t.mesVencimento))}, último dia do mês.` : undefined} />
-          <Numero c="contratos" r="Contratos (330 @ cada)" inteiro v={t.contratos} m={(v) => { if (linhas?.length === 1) setLinhas([{ lote: linhas[0].lote }]); m({ contratos: v ?? 0 }); }} />
-          <Numero c="valorTravado" r="Valor travado (R$/@)" v={t.valorTravado || undefined} m={(v) => m({ valorTravado: v ?? 0 })} />
+          <Texto c="mesVencimento" r={acumulador || fence ? 'Contrato de referência (mês)' : 'Mês de vencimento'} tipo="month" v={t.mesVencimento} m={(v) => m({ mesVencimento: v ?? '' })} dica={t.mesVencimento ? `${acumulador || fence ? `${codigoB3(t.mesVencimento)} na B3. ` : ''}Termina em ${dataBR(vencimentoTrava(t.mesVencimento))}, último dia do mês.` : undefined} />
+          {acumulador && <>
+            <Texto c="inicio" r="Primeiro pregão" tipo="date" v={t.inicio} perto={t.data} m={(v) => m({ inicio: v })} />
+            <Texto c="expiracao" r="Último pregão (expiração)" tipo="date" v={t.expiracao} perto={t.mesVencimento ? vencimentoTrava(t.mesVencimento) : undefined} m={(v) => m({ expiracao: v })} dica={ehAcumulador(t) ? `${acumular(t, [], '').pregoes} pregões.` : undefined} />
+            <Numero c="gatilho" r="Gatilho (R$/@)" v={t.gatilho} m={(v) => m({ gatilho: v })} dica="Fechou nele ou abaixo: o dia não fixa." />
+            <Numero c="porDia" r="Contratos por pregão" v={t.porDia} m={(v) => m({ porDia: v })} dica={t.porDia ? `${num(t.porDia * ARROBAS_POR_CONTRATO, 0)} @ por dia; na dobra, ${num(2 * t.porDia * ARROBAS_POR_CONTRATO, 0)} @.` : 'A porção de um dia, sem a dobra.'} />
+          </>}
+          {fence && <>
+            <Numero c="call" r="Call vendida (R$/@)" v={t.call} m={(v) => m({ call: v })} dica="Preço máximo, só se a barreira for tocada." />
+            <Numero c="barreira" r="Barreira KI (R$/@)" v={t.barreira} m={(v) => m({ barreira: v })} dica="Acima da call." />
+            <Texto c="expiracao" r="Expiração" tipo="date" v={t.expiracao} perto={t.mesVencimento ? vencimentoTrava(t.mesVencimento) : undefined} m={(v) => m({ expiracao: v })} dica={t.expiracao ? undefined : 'Vazia, vale o último dia do mês.'} />
+          </>}
+          {(acumulador || fence) && <Escolha c="fechamento" r="Preço do dia na B3" v={t.fechamento ?? 'ajuste'} m={(v) => m({ fechamento: v as Trava['fechamento'] })} op={[{ id: 'ajuste', nome: 'Preço de ajuste' }, { id: 'ultimo', nome: 'Último negócio' }]} />}
+          <Numero c="contratos" r={acumulador ? 'Máximo de contratos' : 'Contratos (330 @ cada)'} inteiro={!acumulador} travado={acumulador && ehAcumulador(t)} dica={acumulador ? '2 × contratos por pregão × pregões. O mínimo é zero.' : undefined} v={t.contratos} m={(v) => { if (linhas?.length === 1) setLinhas([{ lote: linhas[0].lote }]); m({ contratos: v ?? 0 }); }} />
+          <Numero c="valorTravado" r={acumulador ? 'Preço de fixação (R$/@)' : fence ? 'Put comprada (R$/@)' : 'Valor travado (R$/@)'} v={t.valorTravado || undefined} m={(v) => m({ valorTravado: v ?? 0 })} />
           <Numero c="base" r="Base (%)" pct v={t.base} m={(v) => m({ base: v })} />
           <Numero c="angus" r="Bonificação Angus (%)" pct v={t.angus} m={(v) => m({ angus: v })} />
           <Numero c="bonificacoes" r="Outras bonificações (R$/@)" v={t.bonificacoes} m={(v) => m({ bonificacoes: v })} dica="EU, Hilton, couro e outras" />
-          <Numero c="custoOpcao" r="Custo da opção (R$/@)" v={t.custoOpcao} m={(v) => m({ custoOpcao: v })} />
-          {(t.ferramenta === 'acumulador' || t.ferramenta === 'knockin' || t.descricao) && <Texto c="descricao" largo r="Nível, gatilho ou barreira" v={t.descricao} m={(v) => m({ descricao: v })} />}
-          {t.ferramenta === 'knockin' && <label className="check"><input type="checkbox" checked={!!t.tocouBarreira} onChange={(e) => m({ tocouBarreira: e.target.checked })} />O mercado tocou a barreira</label>}
+          <Numero c="custoOpcao" r={acumulador || fence ? 'Custo da estrutura (R$/@)' : 'Custo da opção (R$/@)'} v={t.custoOpcao} m={(v) => m({ custoOpcao: v })} />
+          {t.descricao && <Texto c="descricao" largo r="Nível, gatilho ou barreira" v={t.descricao} m={(v) => m({ descricao: v })} />}
+          {fence && !t.tocouEm && <label className="check"><input type="checkbox" checked={!!t.tocouBarreira} onChange={(e) => m({ tocouBarreira: e.target.checked || undefined })} />O banco avisou que a barreira foi tocada</label>}
         </div>
         <LotesDaTrava preso={!!campos.lote} d={d} t={{ ...t, lote: nomesDaTela.join(' / ') }} linhas={lotesDaTela} porIgual={!linhas && !!inicial && !partesDaTrava(t)} aoMudar={(x) => { m({}); setLinhas(x); }} />
         <h3>Vínculos</h3>

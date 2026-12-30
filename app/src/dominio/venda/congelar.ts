@@ -38,7 +38,7 @@ export function congeladosTrava(t: Trava | undefined): Congelados {
   const c: Congelados = {};
   if (!t) return c;
   congelar(c, t, NEGOCIO, 'a trava já foi salva', true);
-  congelar(c, t, { contraparte: 'Banco', descricao: 'Nível, gatilho ou barreira', posicaoId: 'Compra', numeroContrato: 'Número do contrato' }, 'a trava já foi salva');
+  congelar(c, t, { contraparte: 'Banco', inicio: 'Primeiro pregão', expiracao: 'Último pregão', gatilho: 'Gatilho', porDia: 'Contratos por pregão', call: 'Call vendida', barreira: 'Barreira', fechamento: 'Preço do dia', descricao: 'Nível, gatilho ou barreira', posicaoId: 'Compra', numeroContrato: 'Número do contrato' }, 'a trava já foi salva');
   // trava antiga em vários lotes ainda precisa dizer quantos contratos são de cada um
   if (contratosLiquidados(t) > 0 && (nomesDeLote(t.lote).length === 1 || partesDaTrava(t)))
     congelar(c, t, { lote: 'Lotes da trava', porLote: 'Contratos por lote' }, 'já há contrato liquidado ou rolado', true);
@@ -68,11 +68,10 @@ export function congeladosLote(l: Lote | undefined, travas: Trava[]): Congelados
   if (l.embarcadoEm) {
     const m = 'o lote já embarcou';
     congelar(c, l, { ...IDENTIDADE, ...PLANO, ...ENTRADA, ...VENDA }, m);
-    congelar(c, l, { mortes: 'Mortes', enfermos: 'Enfermos', balcao: 'Venda no balcão' }, m, true);
+    congelar(c, l, { mortes: 'Mortes', enfermos: 'Enfermos' }, m, true);
     // nome antigo da planilha, sem BP, ainda pode ganhar o do cadastro
     if (l.frigorificoBP) congelar(c, l, { frigorifico: 'Frigorífico' }, m);
   }
-  if (l.recebido) congelar(c, l, { ov: 'OV', recebimentoEm: 'Recebimento previsto', recebido: 'Pagamento recebido' }, 'o pagamento já foi recebido');
   if (entradaConfirmada(l)) congelar(c, l, ENTRADA, 'a entrada na engorda já foi confirmada');
   if (temTrava(l, travas)) congelar(c, l, { ...IDENTIDADE, ...PLANO }, 'o lote já tem trava');
   else if (l.posicaoId) congelar(c, l, IDENTIDADE, 'o lote já nasceu da compra');

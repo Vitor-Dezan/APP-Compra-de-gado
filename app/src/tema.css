@@ -204,3 +204,17 @@ tr.clicavel:hover td.seta .icone { color: var(--destaque); }
 .aviso-versao small { color: var(--rotulo); font-size: 13px; }
 .congelado { margin: 8px 0 14px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 .congelado > span { flex: 1 1 260px; }
+
+/* cálculos do mesmo produtor que vão para uma oportunidade só */
+.juntar-calculos { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; margin: 12px 0; padding: 12px 16px; border: 1px solid var(--borda); border-left: 4px solid var(--dourado); border-radius: 8px; }
+.juntar-calculos ul { margin: 6px 0 0; padding-left: 18px; }
+.juntar-calculos li { margin: 4px 0; }
+.marca-juntar { width: 20px; height: 20px; }
+
+/* acesso por aba, na ficha do usuário */
+.tabela-acessos { margin-bottom: 14px; }
+.tabela-acessos th:not(:first-child), .tabela-acessos td:not(:first-child) { text-align: center; width: 92px; }
+.tabela-acessos small { display: block; color: var(--caramelo); }
+.tabela-acessos input { width: 20px; height: 20px; }
+.so-ver { border: 0; margin: 0; padding: 0; min-width: 0; }
+.tabela-acessos input[type='radio'] { border: 0; box-shadow: none; background: none; min-height: 0; width: 18px; height: 18px; padding: 0; }

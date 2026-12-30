@@ -16,9 +16,12 @@ import { BASE_PADRAO } from '../../../src/dominio/precificacao/motor';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { NovoParceiro } from '../../../src/ui/NovoParceiro';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
+import { useGuardado } from '../../../src/ui/guardado';
+import { podeMexer, podeVer } from '../../../src/dominio/acessos';
 import { comMultbovinos, contaLote, contratosAbertos, contratosDoLote, nomesDeLote, situacaoTrava, contaPosicao, FAZENDAS_VENDA, loteDaPosicao, nomeAparte, nomeFerramenta, entradasPossiveis, posicoesSemLote, precoFinalTrava, sisbovDoLote, situacaoNoventena, somarAcertos, travasSemLote, type Lote } from '../../../src/dominio/venda/plataforma';
 import { ehCalculado, planoDaCalculadora } from '../../../src/dominio/venda/lote-calculado';
-import { avisosDoDia, diaMaisPerto, diaSemana, type AvisoEmbarque } from '../../../src/dominio/venda/dia-embarque';
+import { textoPrazo } from '../../../src/dominio/calendario';
+import { avisosDoDia, comPrazo, diaMaisPerto, diaSemana, type AvisoEmbarque } from '../../../src/dominio/venda/dia-embarque';
 import { conferirMes, noventena } from '../../../src/dominio/venda/trava';
 import { fazendaDoMultbovinos, mesBR, mesCurto, nomeFazenda, nomesParaLote, noMultbovinos, type DadosVenda } from '../dados';
 import { fFazenda, fDia, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
@@ -41,7 +44,7 @@ function Frigorifico({ l, lista }: { l: Lote; lista: ParceiroBP[] }) {
     const f = lista.find((x) => x.numeroBP === bp);
     try { await salvarVenda(banco, u, 'lotes', { ...l, frigorifico: f && nomeFrigorifico(f), frigorificoBP: f?.numeroBP }, l); setErro(''); } catch (e) { setErro(errosDe(e).join(' ')); }
   }
-  return <span onClick={(e) => e.stopPropagation()}><SelecaoFrigorifico preso={!!l.embarcadoEm && !!l.frigorificoBP} l={l} lista={lista} classe="na-lista" rotulo={`Frigorífico do lote ${l.nome}`} aoEscolher={(bp) => void gravar(bp)} />{erro && <small className="negativo">{erro}</small>}</span>;
+  return <span onClick={(e) => e.stopPropagation()}><SelecaoFrigorifico preso={!podeMexer(u, 'lotes') || (!!l.embarcadoEm && !!l.frigorificoBP)} l={l} lista={lista} classe="na-lista" rotulo={`Frigorífico do lote ${l.nome}`} aoEscolher={(bp) => void gravar(bp)} />{erro && <small className="negativo">{erro}</small>}</span>;
 }
 /** Só o que está no cadastro. O nome antigo, da planilha, continua aparecendo até ganhar o nº BP. */
 function SelecaoFrigorifico(p: { preso?: boolean; l: Lote; lista: ParceiroBP[]; aoEscolher: (bp: string) => void; classe?: string; rotulo: string }) {
@@ -74,7 +77,7 @@ const colunas = (frigorificos: ParceiroBP[], avisos: AvisoEmbarque[], hoje: stri
   { id: 'frigorifico', titulo: 'Frigorífico', texto: ({ l }) => l.frigorifico ?? '—', celula: ({ l }) => (l.embarcadoEm ? l.frigorifico ?? '—' : <Frigorifico l={l} lista={frigorificos} />) },
   { id: 'negociado', titulo: 'Data negociada', texto: ({ l }) => l.embarqueNegociado ?? '—', celula: ({ l }) => (l.embarqueNegociado ? dataBR(l.embarqueNegociado) : '—'), visivel: false },
   { id: 'noventena', titulo: 'Noventena', texto: ({ c }) => (c.noventena ? NOVENTENA[situacaoNoventena(c.noventena, hoje)][0] : 'Sem data'), celula: ({ c }) => (c.noventena ? <Duplo a={<span className={'chip ' + NOVENTENA[situacaoNoventena(c.noventena, hoje)][1]}>{NOVENTENA[situacaoNoventena(c.noventena, hoje)][0]}</span>} b={`${c.noventena.liberadoEm <= hoje ? 'desde' : 'libera'} ${dataBR(c.noventena.liberadoEm)}`} /> : <span className="apagado">Sem data</span>) },
-  { id: 'trava', titulo: 'Contratos travados', texto: ({ c, l }) => (l.balcao && !c.contratosTravados ? 'Balcão' : `${num(c.contratosTravados, 1)} de ${num(c.contratos, 1)}`), celula: ({ c, l }) => (l.balcao && !c.contratosTravados ? <span className="chip">Balcão</span> : <Progresso feito={Math.round(c.contratosTravados * 10) / 10} total={Math.round(c.contratos * 10) / 10} />) },
+  { id: 'trava', titulo: 'Contratos travados', texto: ({ c }) => `${num(c.contratosTravados, 1)} de ${num(c.contratos, 1)}`, celula: ({ c }) => <Progresso feito={Math.round(c.contratosTravados * 10) / 10} total={Math.round(c.contratos * 10) / 10} /> },
   { id: 'preco', titulo: 'Trava R$/@', numero: true, texto: ({ c }) => brl(c.precoEhTrava ? c.precoTravado : c.preco), celula: ({ c }) => (c.precoEhTrava ? <Duplo a={brl(c.precoTravado)} b={`com bônus ${brl(c.precoDerivativo)}`} /> : brl(c.preco)) },
   { id: 'bonus', titulo: 'Com bonificação R$/@', numero: true, texto: ({ c }) => brl(c.preco), visivel: false },
   { id: 'gpd', titulo: 'GPD kg/dia', numero: true, texto: ({ l }) => num(l.multbovinos?.gpd, 3), visivel: false },
@@ -86,20 +89,22 @@ const FILTROS: Filtro<Linha>[] = [
 
 export function ListaLotes({ d }: { d: DadosVenda }) {
   const ir = useNavigate();
-  const [ver, setVer] = useState<'fazenda' | 'engorda' | 'programacao' | 'embarcados' | 'semlote'>('fazenda');
+  const [ver, setVer] = useGuardado<'fazenda' | 'engorda' | 'programacao' | 'embarcados' | 'semlote'>('lotes', 'fazenda');
   const [avisos, setAvisos] = useState(false);
   const todas = useMemo(() => d.lotes.filter((l) => !l.embarcadoEm).map((l) => ({ l, c: contaLote(l, d.travas) }))
     .sort((a, b) => a.c.dataEmbarque.localeCompare(b.c.dataEmbarque)), [d]);
-  const cols = useMemo(() => colunas(d.frigorificos, d.avisosEmbarque, d.hoje), [d.frigorificos, d.avisosEmbarque, d.hoje]);
+  const u = useUsuario();
+  const mexe = podeMexer(u, 'lotes'), verTravas = podeVer(u, 'travas');
+  const cols = useMemo(() => colunas(d.frigorificos, d.avisosEmbarque, d.hoje).filter((c) => verTravas || c.id !== 'trava'), [d.frigorificos, d.avisosEmbarque, d.hoje, verTravas]);
   const { filtradas: linhas, barra } = useFiltros('lotes', todas, FILTROS);
   const semLote = useMemo(() => posicoesSemLote(d.posicoes, d.lotes).map((p) => ({ p, c: contaPosicao(p, d.travas) })).filter((x) => x.c.dataVenda >= d.hoje).sort((a, b) => a.c.dataVenda.localeCompare(b.c.dataVenda)), [d]);
   const calculados = linhas.filter(({ l }) => ehCalculado(l)).length;
   const meses = [...new Set(linhas.map((x) => x.c.dataEmbarque.slice(0, 7)))];
   return (
     <>
-      <Titulo titulo="Lotes e embarques" sub={ver === 'embarcados' ? `Embarques registrados no Multbovinos desde ${dataBR(INICIO)}` : ver === 'engorda' ? 'Programação de quem sai da recria' : `${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><button type="button" className="btn-sec" aria-expanded={avisos} onClick={() => setAvisos(!avisos)}>Avisos de embarque</button><BotaoRobo /><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
-      {avisos && <AvisosEmbarque d={d} />}
-      <div className="segmentado">{([['fazenda', 'Na fazenda'], ['engorda', 'Entrada na engorda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados'], ['semlote', `Compras sem lote (${semLote.length})`]] as const).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
+      <Titulo titulo="Lotes e embarques" sub={ver === 'embarcados' ? `Embarques registrados no Multbovinos desde ${dataBR(INICIO)}` : ver === 'engorda' ? 'Programação de quem sai da recria' : `${linhas.length} ${linhas.length === 1 ? 'lote' : 'lotes'}, ${num(linhas.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cabeças`} acoes={<><button type="button" className="btn-sec" aria-expanded={avisos} onClick={() => setAvisos(!avisos)}>Avisos e feriados</button><BotaoRobo /><Link className="btn" to="/lotes/novo">Criar lote</Link></>} />
+      {avisos && (mexe ? <AvisosEmbarque d={d} /> : <><p className="info">Seu acesso aqui é só para ver.</p><fieldset disabled className="so-ver"><AvisosEmbarque d={d} /></fieldset></>)}
+      <div className="segmentado">{([['fazenda', 'Na fazenda'], ['engorda', 'Entrada na engorda'], ['programacao', 'Programação'], ['embarcados', 'Embarcados'], ['semlote', `Compras sem lote (${semLote.length})`]] as const).filter(([k]) => k !== 'semlote' || (mexe && verTravas)).map(([k, r]) => <button type="button" key={k} className={ver === k ? 'ativo' : ''} onClick={() => setVer(k)}>{r}</button>)}</div>
       {ver === 'semlote' ? <section className="painel">
         <h2>Compras sem lote finalidade</h2>
         <p className="sub">O lote nasce com o GMD da recria e da engorda, os dias, o rendimento e os custos usados para calcular a compra.</p>
@@ -113,7 +118,7 @@ export function ListaLotes({ d }: { d: DadosVenda }) {
       {barra}
       <section className="painel">
         {ver === 'fazenda' && calculados > 0 && <p className="sub">{calculados} {calculados === 1 ? 'lote veio' : 'lotes vieram'} do Multbovinos com o plano da calculadora: GMD, dias, rendimento e custos. Abra o lote para ajustar.{d.semPlano.length > 0 && ` Sem peso ou premissa para calcular: ${d.semPlano.map((m) => m.nome).join(', ')}.`}</p>}
-        {ver !== 'programacao' ? <TabelaPaginada key={ver} titulo="Lotes" linhas={linhas} colunas={cols} chave={(x) => x.l.id} aoAbrir={(x) => ir(`/lotes/${x.l.id}`)} nomeExportacao="lotes" buscaPlaceholder="Lote, baia ou frigorífico" vazio="Nenhum lote com estes filtros." />
+        {ver !== 'programacao' ? <TabelaPaginada key={ver} aba={ver} titulo="Lotes" linhas={linhas} colunas={cols} chave={(x) => x.l.id} aoAbrir={(x) => ir(`/lotes/${x.l.id}`)} nomeExportacao="lotes" buscaPlaceholder="Lote, baia ou frigorífico" vazio="Nenhum lote com estes filtros." />
           : <div className="programacao">{meses.map((m) => { const xs = linhas.filter((x) => x.c.dataEmbarque.startsWith(m)); return (
             <section key={m}><h3>{mesCurto(m)} <small>{num(xs.reduce((s, x) => s + x.c.cabecasVenda, 0), 0)} cab. · {num(xs.reduce((s, x) => s + x.c.arrobas, 0), 0)} @</small></h3>
               <ul>{xs.map(({ l, c }) => { const ruim = avisosDoDia(c.dataEmbarque, d.avisosEmbarque, l); return <li key={l.id} className={c.dataEmbarque < d.hoje ? 'atrasado' : ''}><Link to={`/lotes/${l.id}`} title={ruim.join(' ') || undefined}><time>{c.dataEmbarque.slice(8)}<small className={ruim.length ? 'dia-ruim' : ''}>{ruim.length > 0 && '▲ '}{diaSemana(c.dataEmbarque)}</small></time><b>{l.nome}</b><span>{num(c.cabecasVenda, 0)} {l.sexo.toLowerCase()} {l.raca}{l.baia ? ` · ${l.baia}` : ''}</span><em>{l.frigorifico ?? 'Definir frigorífico'}</em></Link></li>; })}</ul></section>); })}
@@ -155,7 +160,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   const venda = useRef<HTMLHeadingElement>(null);
   // veio de um aviso ou da trava: já mostra a parte certa da tela
   useEffect(() => { (rolar || trava ? encerrar : novoFrigorifico ? venda : null)?.current?.scrollIntoView({ block: 'start' }); }, []);
-  const l = editado ?? inicial!;
+  const l = comPrazo(editado ?? inicial!, d.avisosEmbarque);
   const m = (x: Partial<Lote>) => { if (!editado) setBase(inicial); setEditado({ ...l, ...x }); setAviso(''); };
   const imposto = (BASE_PADRAO.fazendas as unknown as Record<string, { imposto?: number }>)[l.fazenda]?.imposto ?? 0;
   // lote ainda não salvo: a trava da compra dele já aparece
@@ -212,18 +217,18 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
 
   return (
     <CamposCongelados.Provider value={campos}>
-      <Titulo voltar={['/lotes', 'Lotes e embarques']} titulo={inicial ? `Lote ${l.nome}` : 'Novo lote finalidade'} sub={inicial && `${nomeFazenda(l.fazenda)} · ${l.sexo} ${l.raca}`} acoes={inicial && !l.embarcadoEm && <Link className="btn" to={`/travas/nova?lote=${l.id}`}>Lançar trava</Link>} />
+      <Titulo voltar={['/lotes', 'Lotes e embarques']} titulo={inicial ? `Lote ${l.nome}` : 'Novo lote finalidade'} sub={inicial && `${nomeFazenda(l.fazenda)} · ${l.sexo} ${l.raca}`} acoes={inicial && !l.embarcadoEm && podeMexer(u, 'travas') && <Link className="btn" to={`/travas/nova?lote=${l.id}`}>Lançar trava</Link>} />
       <section className="painel">
         <ol className="linha-tempo">
           {rec && <li className={rec.data <= d.hoje ? 'feito' : ''}><b>Recria</b><span>{dataBR(rec.data)}</span><small>{num(rec.pesoKg, 1)} kg</small></li>}
           <li className={c.dataEntradaEngorda <= d.hoje ? 'feito' : ''}><b>Engorda</b><span>{dataBR(c.dataEntradaEngorda)}</span><small>{num(c.pesoEntradaEngordaKg, 1)} kg{l.engordaData ? '' : ' previsto'}</small></li>
           <li className={l.embarcadoEm ? 'feito' : ''}><b>Embarque</b><span>{dataBR(c.dataEmbarque)}</span><small className={diaRuim.length ? 'dia-ruim' : ''}>{diaRuim.length > 0 && '▲ '}{diaSemana(c.dataEmbarque)}</small><small>{num(c.pesoSaidaKg, 1)} kg{l.embarcadoEm ? '' : l.embarqueNegociado ? ' · data negociada' : ' projetado'}</small></li>
-          <li className={l.recebido ? 'feito' : ''}><b>Recebimento</b><span>{dataBR(c.dataRecebimento)}</span><small>{brl(l.acerto ?? c.faturamento)}</small></li>
+          <li className={l.acerto != null && c.dataRecebimento <= d.hoje ? 'feito' : ''}><b>Recebimento</b><span>{dataBR(c.dataRecebimento)}</span><small>{brl(l.acerto ?? c.faturamento)}</small></li>
         </ol>
         <Numeros itens={[
           ['Cabeças para venda', num(c.cabecasVenda, 0), l.mortes || l.enfermos ? `${l.mortes ?? 0} mortes, ${l.enfermos ?? 0} enfermos` : undefined],
           ['Arrobas', num(c.arrobas, 0), `${num(c.arrobasPorCabeca)} por cabeça`],
-          ['Contratos', num(c.contratos), `${num(c.contratosTravados, 1)} travados`],
+          ['Contratos', num(c.contratos), podeVer(u, 'travas') ? `${num(c.contratosTravados, 1)} travados` : undefined],
           c.precoEhTrava ? ['Preço da trava', `${brl(c.precoTravado)}/@`, `com bonificação: ${brl(c.preco)}/@`] : ['Preço', c.preco ? `${brl(c.preco)}/@` : '—', c.preco ? 'digitado no lote' : undefined],
           ['Ponto de equilíbrio', c.equilibrio ? `${brl(c.equilibrio)}/@` : '—', c.equilibrio ? 'sem juros e frete' : 'faltam custos do lote'],
           ['Noventena', c.noventena ? NOVENTENA[situacaoNoventena(c.noventena, d.hoje, !!l.embarcadoEm)][0] : '—', c.noventena ? `${c.noventena.liberadoEm <= d.hoje ? 'liberado desde' : 'libera em'} ${dataBR(c.noventena.liberadoEm)}, 90 dias da certificação` : 'sem data do SISBOV'],
@@ -297,7 +302,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
               <button type="button" className={x.sugerida ? 'btn' : 'btn-sec'} aria-label={`Confirmar a ${x.ordem}ª pesagem`} onClick={() => confirmar({ engordaData: x.data, engordaPesoKg: x.pesoKg })}>{x.sugerida ? 'Confirmar' : 'Usar esta'}</button>
             </li>)}</ul>}
             {outra ? <div className="grade-campos">
-              <Texto r="Data da entrada" tipo="date" v={outra.data} m={(v) => setOutra({ ...outra, data: v })} />
+              <Texto r="Data da entrada" tipo="date" perto={entrada?.data} v={outra.data} m={(v) => setOutra({ ...outra, data: v })} />
               <Numero r="Peso na entrada (kg)" v={outra.pesoKg} m={(v) => setOutra({ ...outra, pesoKg: v })} />
               <div className="botoes"><button type="button" className="btn" disabled={!outra.data || !outra.pesoKg || outra.data > d.hoje} onClick={() => { confirmar({ engordaData: outra.data, engordaPesoKg: outra.pesoKg }); setOutra(undefined); }}>Confirmar outra data</button><button type="button" className="btn-sec" onClick={() => setOutra(undefined)}>Cancelar</button></div>
               {outra.data && outra.data > d.hoje && <p className="sub">A data ainda não chegou.</p>}
@@ -305,7 +310,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
           </div>)}
         <div className="grade-campos">
           <Texto c="baia" r="Baia" v={l.baia} m={(v) => m({ baia: v })} />
-          <Texto c="engordaData" r={rec ? 'Entrada real na engorda' : 'Entrada na engorda'} tipo="date" v={l.engordaData} m={(v) => m({ engordaData: v })} dica={c.engordaProjetada && `Projetada: ${dataBR(c.engordaProjetada.data)}`} />
+          <Texto c="engordaData" r={rec ? 'Entrada real na engorda' : 'Entrada na engorda'} tipo="date" perto={c.engordaProjetada?.data} v={l.engordaData} m={(v) => m({ engordaData: v })} dica={c.engordaProjetada && `Projetada: ${dataBR(c.engordaProjetada.data)}`} />
           <Numero c="engordaPesoKg" r={rec ? 'Peso real de entrada (kg)' : 'Peso de entrada (kg)'} v={l.engordaPesoKg} m={(v) => m({ engordaPesoKg: v })} dica={c.engordaProjetada && `Projetado: ${num(c.engordaProjetada.pesoKg, 1)} kg. Ao preencher o real, o embarque se ajusta sozinho.`} />
           <Numero c="engordaGmd" r="GMD da engorda (kg/dia)" v={l.engordaGmd} m={(v) => m({ engordaGmd: v ?? 0 })} />
           <Numero c="engordaDias" r="Dias de engorda" inteiro v={l.engordaDias} m={(v) => m({ engordaDias: v ?? 0 })} />
@@ -328,12 +333,10 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         <div className="grade-campos">
           <label>Frigorífico do abate<SelecaoFrigorifico preso={!!campos.frigorificoBP} l={l} lista={d.frigorificos} rotulo="Frigorífico do abate" aoEscolher={(bp) => { if (bp === '+') { setCadastrando(true); return; } const f = d.frigorificos.find((x) => x.numeroBP === bp); m({ frigorifico: f && nomeFrigorifico(f), frigorificoBP: f?.numeroBP }); }} />
             {l.frigorifico && !l.frigorificoBP && <small>Nome da planilha, sem BP. Escolha um do cadastro.</small>}</label>
-          <Texto c="embarqueNegociado" r="Data negociada com o frigorífico" tipo="date" v={l.embarqueNegociado} m={(v) => m({ embarqueNegociado: v })} dica={!l.embarqueNegociado ? 'Vazia usa a projetada.' : (diaSemana(l.embarqueNegociado) + '. ') + (dif ? `${num(Math.abs(dif), 0)} ${Math.abs(dif) === 1 ? 'dia' : 'dias'} ${dif < 0 ? 'antes' : 'depois'} da projetada: cerca de ${num(c.pesoSaidaKg + dif * l.engordaGmd, 1)} kg.` : 'Igual à projetada.')} />
+          <Texto c="embarqueNegociado" r="Data negociada com o frigorífico" tipo="date" perto={c.embarqueProjetado} aviso={(x) => avisosDoDia(x, d.avisosEmbarque, l).join(' ') || undefined} v={l.embarqueNegociado} m={(v) => m({ embarqueNegociado: v })} dica={!l.embarqueNegociado ? 'Vazia usa a projetada.' : (diaSemana(l.embarqueNegociado) + '. ') + (dif ? `${num(Math.abs(dif), 0)} ${Math.abs(dif) === 1 ? 'dia' : 'dias'} ${dif < 0 ? 'antes' : 'depois'} da projetada: cerca de ${num(c.pesoSaidaKg + dif * l.engordaGmd, 1)} kg.` : 'Igual à projetada.')} />
           <Numero c="precoVenda" r="Preço de venda (R$/@)" v={l.precoVenda ?? c.precoDerivativo} m={(v) => m({ precoVenda: v })} dica={l.precoVenda != null ? (c.precoDerivativo ? `Digitado. O do derivativo é ${brl(c.precoDerivativo)}: apague para voltar a ele.` : 'Digitado.') : c.precoDerivativo ? 'Veio do derivativo.' : 'Virá do derivativo quando houver trava.'} />
           <Texto c="ov" r="OV" v={l.ov} m={(v) => m({ ov: v })} />
-          <Texto c="recebimentoEm" r="Recebimento previsto" tipo="date" v={l.recebimentoEm} m={(v) => m({ recebimentoEm: v })} />
-          <label className="check"><input type="checkbox" checked={!!l.balcao} disabled={!!campos.balcao} onChange={(e) => m({ balcao: e.target.checked || undefined })} />Venda no balcão (preço do dia)</label>
-          <label className="check"><input type="checkbox" checked={!!l.recebido} disabled={!!campos.recebido} onChange={(e) => m({ recebido: e.target.checked || undefined })} />Pagamento recebido</label>
+          <Texto c="recebimentoEm" r="Recebimento previsto" tipo="date" v={l.recebimentoEm} perto={contaLote({ ...l, recebimentoEm: undefined }).dataRecebimento} m={(v) => m({ recebimentoEm: v })} dica={l.recebimentoEm ? undefined : `Vazia usa ${dataBR(c.dataRecebimento)}, ${l.prazo ? `${textoPrazo(l.prazo)} depois do embarque` : '31 dias depois do embarque'}.`} />
           <Texto largo r="Observação" v={l.observacao} m={(v) => m({ observacao: v })} />
         </div>
         {cadastrando && <NovoParceiro tipo="frigorifico" nome={l.frigorificoBP ? undefined : l.frigorifico} aoCancelar={() => setCadastrando(false)} aoCriar={(b) => { setCadastrando(false); m({ frigorifico: nomeFrigorifico(b), frigorificoBP: b.numeroBP }); }} />}

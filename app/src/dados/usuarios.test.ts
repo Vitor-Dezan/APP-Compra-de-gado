@@ -47,6 +47,13 @@ describe('administração de usuários', () => {
     await atender({ ...criar, acao: 'alterar', id: 'u', ativo: false }, adm, s);
     expect(log.at(-1)).toBe('bloqueio u true');
   });
+  it('guarda o acesso por aba e recusa aba ou nível que não existe', async () => {
+    const { s, log } = servico();
+    await atender({ ...criar, acao: 'alterar', id: 'u', perfis: ['gestor_fazenda'], acessos: { gta: 1 } }, gestor, s);
+    expect(log.find((x) => x.startsWith('altera u'))).toContain('"acessos":{"gta":1}');
+    await expect(atender({ ...criar, acessos: { cofre: 2 } }, gestor, s)).rejects.toThrow('Acesso');
+    await expect(atender({ ...criar, acessos: { gta: 3 } }, gestor, s)).rejects.toThrow('Acesso');
+  });
   it('gestor cria, muda cargo e senha, mas não mexe em administrador nem vira um', async () => {
     const { s, log } = servico();
     await atender(criar, gestor, s);

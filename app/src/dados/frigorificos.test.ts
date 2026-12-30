@@ -45,6 +45,6 @@ describe('gravar os frigoríficos', () => {
     await expect(tirarFrigorifico(db, u, '10')).rejects.toThrow('L1');
     await tirarFrigorifico(db, u, '11');
     expect((await db.parceiros.get('11'))!.tipos).toEqual([]);
-    await expect(importarFrigorificos(db, { ...u, perfis: ['recepcao'] }, [])).rejects.toThrow('Financeiro');
+    await expect(importarFrigorificos(db, { ...u, perfis: ['recepcao'] }, [])).rejects.toThrow('acesso');
   });
 });

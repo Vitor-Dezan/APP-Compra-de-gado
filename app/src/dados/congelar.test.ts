@@ -128,8 +128,7 @@ describe('venda: etapa concluída congela', () => {
     await expect(salvarVenda(db, financeiro, 'lotes', { ...l, mortes: 1 })).rejects.toThrow('Mortes');
     expect(await trocarFrigorifico(db, financeiro, 'VELHO', { numeroBP: '7', nome: 'FRIGO' })).toBe(1);
     await expect(salvarVenda(db, financeiro, 'lotes', { ...(await db.lotes.get('l'))!, frigorifico: 'OUTRO', frigorificoBP: '8' })).rejects.toThrow('Frigorífico');
-    await salvarVenda(db, financeiro, 'lotes', { ...(await db.lotes.get('l'))!, ov: '123', recebido: true });
-    await expect(salvarVenda(db, financeiro, 'lotes', { ...(await db.lotes.get('l'))!, ov: '124' })).rejects.toThrow('recebido');
+    await salvarVenda(db, financeiro, 'lotes', { ...(await db.lotes.get('l'))!, ov: '123', recebimentoEm: '2027-07-20' });
   });
   it('entrada na engorda que bate com uma pesagem já está confirmada', () => {
     const retrato = { em: '2027-04-01', cabecas: 100, semSisbov: 0, fornecedores: [], pesagens: [{ data: '2026-11-01', pesoKg: 250, animais: 100 }, { data: '2027-03-31', pesoKg: 370, animais: 100 }] };

@@ -5,9 +5,13 @@ import { useCongelado } from '../../src/ui/Congelado';
 import { num } from '../../src/ui/formato';
 import { FERRAMENTAS, type Ferramenta, type MesExposicao } from '../../src/dominio/venda/plataforma';
 import { mesCurto } from './dados';
+import { CampoData } from './CampoData';
+import { ultimaLista } from './rastro';
 
-export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => void; tipo?: string; lista?: string[]; largo?: boolean; dica?: string; travado?: boolean; c?: string }) {
+/** `perto` = data prevista: o calendário abre nela. `aviso` marca os dias com algum aviso. */
+export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => void; tipo?: string; lista?: string[]; largo?: boolean; dica?: string; travado?: boolean; c?: string; perto?: string; aviso?: (data: string) => string | undefined }) {
   const preso = useCongelado(p.c);
+  if (p.tipo === 'date') return <CampoData r={p.r} v={p.v} m={p.m} perto={p.perto} aviso={p.aviso} dica={p.dica} travado={p.travado || !!preso} titulo={preso && `Congelado: ${preso.motivo}`} />;
   const id = 'l-' + p.r.replace(/\W+/g, '');
   return (
     <label className={p.largo ? 'largo' : ''}>{p.r}
@@ -17,9 +21,9 @@ export function Texto(p: { r: string; v?: string; m: (v: string | undefined) => 
     </label>
   );
 }
-export function Numero(p: { r: string; v?: number; m: (v: number | undefined) => void; casas?: number; inteiro?: boolean; pct?: boolean; dica?: string; c?: string }) {
+export function Numero(p: { r: string; v?: number; m: (v: number | undefined) => void; casas?: number; inteiro?: boolean; pct?: boolean; dica?: string; c?: string; travado?: boolean }) {
   const preso = useCongelado(p.c);
-  return <label title={preso && `Congelado: ${preso.motivo}`}>{p.r}<CampoNumero somenteLeitura={!!preso} rotulo={p.r} valor={p.v} aoMudar={p.m} casas={p.casas} inteiro={p.inteiro} escala={p.pct ? 100 : 1} />{p.dica && <small>{p.dica}</small>}</label>;
+  return <label title={preso && `Congelado: ${preso.motivo}`}>{p.r}<CampoNumero somenteLeitura={!!preso || !!p.travado} rotulo={p.r} valor={p.v} aoMudar={p.m} casas={p.casas} inteiro={p.inteiro} escala={p.pct ? 100 : 1} />{p.dica && <small>{p.dica}</small>}</label>;
 }
 export function Escolha(p: { r: string; v?: string; m: (v: string) => void; op: { id: string; nome: string }[]; vazio?: string; c?: string; travado?: boolean }) {
   const preso = useCongelado(p.c);
@@ -42,10 +46,12 @@ export function Erros({ e }: { e: string[] }) {
 export function Numeros({ itens }: { itens: [string, string, string?][] }) {
   return <dl className="numeros">{itens.map(([r, v, d]) => <div key={r}><dt>{r}</dt><dd>{v}</dd>{d && <small>{d}</small>}</div>)}</dl>;
 }
+/** O voltar leva para a lista de onde a pessoa veio; `voltar` é a de quem abriu a tela direto. */
 export function Titulo(p: { voltar?: [string, string]; titulo: string; sub?: ReactNode; acoes?: ReactNode }) {
+  const voltar = p.voltar && ultimaLista(p.voltar);
   return (
     <div className="titulo-tela">
-      <div>{p.voltar && <Link className="voltar" to={p.voltar[0]}>{p.voltar[1]}</Link>}<h1>{p.titulo}</h1>{p.sub && <p>{p.sub}</p>}</div>
+      <div>{voltar && <Link className="voltar" to={voltar[0]} state={{ voltou: true }}>{voltar[1]}</Link>}<h1>{p.titulo}</h1>{p.sub && <p>{p.sub}</p>}</div>
       {p.acoes && <div className="botoes">{p.acoes}</div>}
     </div>
   );

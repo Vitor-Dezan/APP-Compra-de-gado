@@ -6,17 +6,21 @@ import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
 import { mesCurto, nomeFazenda, type DadosVenda } from '../dados';
 import { GraficoExposicao, Titulo } from '../ui';
 import { Bloco } from '../../../src/ui/Bloco';
+import { podeVer } from '../../../src/dominio/acessos';
+import { useUsuario } from '../../../src/dados/sessao';
 
 export default function Painel({ d }: { d: DadosVenda }) {
   const [fazenda, setFazenda] = useState('');
   const [mes, setMes] = useState<string>();
   const [tipo, setTipo] = useState('');
   const [todos, setTodos] = useState(false);
+  const u = useUsuario();
+  const verTravas = podeVer(u, 'travas');
   const f = useMemo(() => {
     const da = <T extends { fazenda?: string }>(v: T[]) => (fazenda ? v.filter((x) => x.fazenda === fazenda) : v);
     const posicoes = da(d.posicoes), lotes = da(d.lotes), travas = da(d.travas);
-    return { posicoes, lotes, travas, meses: exposicao(posicoes, lotes, travas, d.hoje).slice(0, 12), avisos: conferencias(posicoes, lotes, travas, d.hoje, d.avisosEmbarque), caixa: caixaPorMes(lotes, travas, d.hoje.slice(0, 7)) };
-  }, [d, fazenda]);
+    return { posicoes, lotes, travas, meses: exposicao(posicoes, lotes, travas, d.hoje).slice(0, 12), avisos: conferencias(posicoes, lotes, travas, d.hoje, d.avisosEmbarque, d.fechamentos).filter((a) => verTravas || (a.rota.startsWith('/lotes') && !/trava|contrato/i.test(a.texto))), caixa: caixaPorMes(lotes, travas, d.hoje.slice(0, 7)) };
+  }, [d, fazenda, verTravas]);
   const fazendas = [...new Set([...d.posicoes, ...d.lotes].map((x) => x.fazenda))].filter(Boolean).sort();
 
   if (!d.posicoes.length && !d.lotes.length && !d.travas.length)
@@ -53,14 +57,14 @@ export default function Painel({ d }: { d: DadosVenda }) {
         </select>} />
       <h2 className="grupo">Situação da venda</h2>
       <div className="blocos">
-        <div className="bloco"><b>Produção travada</b><small>{num(producao, 0)} @ a vender</small><span className="valor">{num(pct * 100, 0)}<sub>%</sub></span><div className="medidor" aria-hidden="true"><i style={{ width: `${pct * 100}%` }} /></div></div>
+        {verTravas && <><div className="bloco"><b>Produção travada</b><small>{num(producao, 0)} @ a vender</small><span className="valor">{num(pct * 100, 0)}<sub>%</sub></span><div className="medidor" aria-hidden="true"><i style={{ width: `${pct * 100}%` }} /></div></div>
         <Bloco icone="alert" titulo="Sem trava" sub="Exposto ao preço do dia" valor={num(sem / ARROBAS_POR_CONTRATO, 0)} un="contratos" pe={`${num(sem, 0)} @`} />
         <Bloco para="/compras" icone="cart" titulo="Compras a travar" sub="Contratos a executar" valor={num(pendentes, 0)} />
-        <Bloco para="/travas" icone="locked" titulo="Travas" sub="Contratos em aberto" valor={num(f.travas.reduce((s, t) => s + (venceu(t, d.hoje) ? 0 : contratosAbertos(t)), 0), 0)} />
+        <Bloco para="/travas" icone="locked" titulo="Travas" sub="Contratos em aberto" valor={num(f.travas.reduce((s, t) => s + (venceu(t, d.hoje) ? 0 : contratosAbertos(t)), 0), 0)} /></>}
         <Bloco para="/lotes" icone="shipping-status" titulo="Lotes e embarques" sub="Lotes na fazenda" valor={num(f.lotes.filter((l) => !l.embarcadoEm).length, 0)} />
-        <Bloco para="/caixa" icone="money-bills" titulo="Caixa" sub={proximo ? `A receber em ${mesCurto(proximo.mes)}` : 'A receber'} valor={v >= 1e6 ? num(v / 1e6, 1) : num(v / 1e3, 0)} un={v >= 1e6 ? 'mi' : 'mil'} pe={proximo?.lotesSemPreco ? `${proximo.lotesSemPreco} lotes sem preço` : 'em reais'} />
+        {podeVer(u, 'caixa') && <Bloco para="/caixa" icone="money-bills" titulo="Caixa" sub={proximo ? `A receber em ${mesCurto(proximo.mes)}` : 'A receber'} valor={v >= 1e6 ? num(v / 1e6, 1) : num(v / 1e3, 0)} un={v >= 1e6 ? 'mi' : 'mil'} pe={proximo?.lotesSemPreco ? `${proximo.lotesSemPreco} lotes sem preço` : 'em reais'} />}
       </div>
-      <section className="painel">
+      {verTravas && <section className="painel">
         <h2>Arrobas a vender por mês</h2>
         <p className="sub">Clique em um mês para ver os lotes e as compras dele.</p>
         {f.meses.length ? <GraficoExposicao meses={f.meses} escolhido={mes} aoEscolher={(m) => setMes(m === mes ? undefined : m)} /> : <p>Nenhuma venda prevista.</p>}
@@ -76,7 +80,7 @@ export default function Painel({ d }: { d: DadosVenda }) {
             </table></div>
           </div>
         )}
-      </section>
+      </section>}
       <section className="painel">
         <h2>Conferência</h2>
         <p className="sub">{f.avisos.length ? `${f.avisos.length} pontos para resolver` : 'Nada pendente: travas, lotes e datas estão casados.'}</p>

@@ -12,7 +12,8 @@ import {
   registrarAnimais,
   type NovoAnimal,
 } from '../dados/pesagem';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import { pesagemCongelada } from '../dominio/compra/congelar';
 import { AvisoCongelado } from '../ui/Congelado';
 import { animaisAtivos, proximoIdUsual } from '../dominio/compra/calculos';
@@ -92,7 +93,7 @@ export default function TelaPesagem() {
 
   // negociada com a pesagem concluída: os pesos só mudam na correção do Gestor
   const presa = podePesar(op) && pesagemCongelada(op, mapa ?? undefined);
-  const pode = podeFazer(u, 'balanceiro') && podePesar(op) && (!presa || corrigindo);
+  const pode = podeMexer(u, 'pesagem') && podePesar(op) && (!presa || corrigindo);
   const cat = cad.categorias.find((c) => c.codigo === ultima.categoriaGTA);
   const sexo: Sexo = ultima.sexo ?? cat?.sexo ?? 'M';
   const descCat = (cod: string) => cad.categorias.find((c) => c.codigo === cod)?.descricao ?? cod;

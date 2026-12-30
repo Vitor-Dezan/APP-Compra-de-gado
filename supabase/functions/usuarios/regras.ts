@@ -3,7 +3,9 @@
  * cargo, bloqueiam e definem senha. Só um administrador mexe em administrador
  * ou dá esse acesso (senão um gestor poderia tomar a conta dele). Sem dependência do Supabase, para poder testar.
  */
-export const PERFIS = ['originador', 'balanceiro', 'recepcao', 'gestor', 'financeiro'];
+export const PERFIS = ['originador', 'balanceiro', 'recepcao', 'gestor', 'financeiro', 'gestor_fazenda', 'administrativo_fazenda'];
+/** abas com acesso ajustável por pessoa (as mesmas de app/src/dominio/acessos.ts) */
+export const PROCESSOS = ['calculadora', 'oportunidade', 'pesagem', 'negociacao', 'financeiro', 'gta', 'pedido', 'desembarque', 'baias', 'cadastros', 'lotes', 'travas', 'caixa'];
 
 export interface Pedido {
   acao: 'criar' | 'alterar' | 'redefinir_senha';
@@ -11,6 +13,8 @@ export interface Pedido {
   nome?: string;
   email?: string;
   perfis?: string[];
+  /** 0 = não vê, 1 = só vê, 2 = vê e mexe */
+  acessos?: Record<string, number>;
   administrador?: boolean;
   ativo?: boolean;
   /** senha escolhida por quem administra; vazia = o servidor sorteia uma */
@@ -23,6 +27,7 @@ export interface Ficha {
   nome: string;
   email: string;
   perfis: string[];
+  acessos: Record<string, number>;
   administrador: boolean;
   ativo: boolean;
   trocar_senha: boolean;
@@ -70,7 +75,9 @@ function limpar(p: Pedido) {
   if (!nome) throw new ErroPedido('Informe o nome.');
   if (!perfis.length) throw new ErroPedido('Escolha pelo menos um perfil.');
   if (perfis.some((x) => !PERFIS.includes(x))) throw new ErroPedido('Perfil desconhecido.');
-  return { nome, email, perfis };
+  const acessos = p.acessos ?? {};
+  if (typeof acessos !== 'object' || Array.isArray(acessos) || Object.entries(acessos).some(([k, n]) => !PROCESSOS.includes(k) || ![0, 1, 2].includes(n))) throw new ErroPedido('Acesso desconhecido.');
+  return { nome, email, perfis, acessos };
 }
 
 /** Senha digitada: mesma regra do aplicativo. */
@@ -104,12 +111,12 @@ export async function atender(p: Pedido, quem: { id: string; administrador: bool
   if (alvoAdm === null) throw new ErroPedido('Usuário não encontrado.', 404);
   if (alvoAdm && !quem.administrador) throw new ErroPedido('Só um administrador altera outro administrador.', 403);
   if (p.acao === 'alterar') {
-    const { nome, perfis } = limpar(p);
+    const { nome, perfis, acessos } = limpar(p);
     const ativo = p.ativo !== false;
     const administrador = p.administrador === true;
     if (p.id === quem.id && (!ativo || administrador !== quem.administrador)) throw new ErroPedido('Você não pode bloquear nem tirar o seu próprio acesso de administrador.');
     if (p.id === quem.id && !administrador && !perfis.includes('gestor')) throw new ErroPedido('Você não pode tirar o seu próprio cargo de gestor.');
-    await s.alterarFicha(p.id, { nome, perfis, administrador, ativo, alterado_por: quem.id });
+    await s.alterarFicha(p.id, { nome, perfis, acessos, administrador, ativo, alterado_por: quem.id });
     await s.bloquear(p.id, !ativo);
     return { id: p.id };
   }

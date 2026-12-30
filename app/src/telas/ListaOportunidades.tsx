@@ -1,3 +1,5 @@
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -12,6 +14,7 @@ import { TabelaPaginada, type Coluna } from '../ui/TabelaPaginada';
 type Linha = Oportunidade & { cab: number; arrobas: number; valor: number; mediaNeg: number };
 
 export default function ListaOportunidades() {
+  const u = useUsuario();
   const nav = useNavigate();
   const cad = useCadastros();
   const ops = useLiveQuery(() => banco.oportunidades.orderBy('numero').reverse().toArray(), []);
@@ -64,7 +67,7 @@ export default function ListaOportunidades() {
     <section className="painel">
       <div className="titulo-acoes">
         <h2>Oportunidades de compra</h2>
-        <Link to="/oportunidades/nova" className="btn">+ Nova oportunidade</Link>
+        {podeMexer(u, 'oportunidade') && <Link to="/oportunidades/nova" className="btn">+ Nova oportunidade</Link>}
       </div>
       {ops === undefined ? (
         <p className="sub">Carregando…</p>

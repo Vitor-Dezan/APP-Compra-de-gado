@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { banco } from '../dados/banco-local';
 import { criarCondicaoPendente, importarBPs, importarCondicoes } from '../dados/cadastros';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import {
   COLUNAS_MODELO_BP,
   COLUNAS_MODELO_CONDICAO,
@@ -35,7 +36,7 @@ function baixar(nome: string, conteudo: string) {
 export default function TelaCadastros() {
   const u = useUsuario();
   const cad = useCadastros();
-  const pode = podeFazer(u, 'financeiro') || podeFazer(u, 'originador');
+  const pode = podeMexer(u, 'cadastros');
   const [msg, setMsg] = useState<{ ok?: string; erros?: string[] }>({});
   const [novoFrigorifico, setNovoFrigorifico] = useState(false);
   const [novaCond, setNovaCond] = useState({ descricao: '', dias: '' });

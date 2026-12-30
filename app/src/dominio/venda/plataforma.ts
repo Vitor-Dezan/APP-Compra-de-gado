@@ -10,16 +10,18 @@ import { totaisDesembarque } from '../compra/gta';
 import { APARTE_PADRAO, estimarAparte } from '../compra/aparte';
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import type { AnimalPesado, Carimbo, Cotacao, Desembarque, GTA, Negociacao, Oportunidade, ParametrosAparte } from '../compra/tipos';
-import { visaoOportunidade } from '../compra/visao-oportunidade';
+import { precoB3DaLinha, visaoOportunidade } from '../compra/visao-oportunidade';
 import { avisosDoDia, diaSemana, type AvisoEmbarque } from './dia-embarque';
-import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba, vencimentoTrava } from './trava';
+import { somarPrazo, type Prazo } from '../calendario';
+import { ajusteFence, ehAcumulador, ehFenceKI, fimDaTrava, pregoesSemFechamento, type FechamentoB3 } from './derivativo';
+import { ARROBAS_POR_CONTRATO, conferirMes, contratosPendentes, DIAS_ATE_LANCAR, DIAS_RECEBIMENTO, necessidadeTrava, noventena, projetarLote, resultadoNDF, valorFinalArroba, vencimentoTrava } from './trava';
 
 export type Ferramenta = 'ndf' | 'termo' | 'acumulador' | 'knockin';
 export const FERRAMENTAS: { id: Ferramenta; nome: string; cor: string }[] = [
   { id: 'ndf', nome: 'NDF', cor: '#168eff' },
   { id: 'termo', nome: 'Termo', cor: '#c87b00' },
   { id: 'acumulador', nome: 'Acumulador', cor: '#8b47d7' },
-  { id: 'knockin', nome: 'Knock-in', cor: '#df1278' },
+  { id: 'knockin', nome: 'Fence com KI', cor: '#df1278' },
 ];
 export const nomeFerramenta = (f?: Ferramenta) => FERRAMENTAS.find((x) => x.id === f)?.nome ?? '—';
 /** percentual usado nas compras de novembro e dezembro de 2026 */
@@ -126,8 +128,25 @@ export interface Trava extends Partial<Carimbo> {
   bonificacoes?: number;
   custoOpcao?: number;
   descricao?: string;
-  /** knock-in: o mercado tocou a barreira */
+  /** fence com KI: alguém marcou que o mercado tocou a barreira */
   tocouBarreira?: boolean;
+  /** acumulador: primeiro pregão */
+  inicio?: string;
+  /** último pregão (vazio na fence = último dia do mês) */
+  expiracao?: string;
+  /** acumulador: fechamento no gatilho ou abaixo não fixa nada no dia */
+  gatilho?: number;
+  /** acumulador: contratos por pregão; dobra acima do preço de fixação. Nele, `contratos` é o máximo */
+  porDia?: number;
+  /** fence: a put comprada é o `valorTravado` */
+  call?: number;
+  barreira?: number;
+  /** preço do dia que vale na conta (vazio = ajuste) */
+  fechamento?: 'ajuste' | 'ultimo';
+  /** calculados com os fechamentos da B3, não ficam gravados */
+  acumulado?: number;
+  acumulando?: boolean;
+  tocouEm?: string;
   posicaoId?: string;
   pedido?: string;
   /** um ou mais lotes finalidade, separados por " / " */
@@ -236,8 +255,7 @@ export interface Lote extends Partial<Carimbo> {
   frigorificoBP?: string;
   /** data combinada com o frigorífico: passa a valer no lugar da projetada */
   embarqueNegociado?: string;
-  /** venda no balcão: preço do dia, sem trava antecipada */
-  balcao?: boolean;
+
   precoVenda?: number;
   dataSisbov?: string;
   custoDiaRecria?: number;
@@ -253,7 +271,10 @@ export interface Lote extends Partial<Carimbo> {
   recebimentoEm?: string;
   /** acerto do frigorífico (valor líquido, R$): vem do Multbovinos, depois que todos os animais têm valor */
   acerto?: number;
+  /** marcação antiga, fora da tela: só evita cobrar o que já foi pago */
   recebido?: boolean;
+  /** prazo do frigorífico, tirado dos avisos: não fica gravado no lote */
+  prazo?: Prazo;
   multbovinos?: RetratoMultbovinos;
   observacao?: string;
 }
@@ -410,7 +431,7 @@ export function posicoesDaCompra(c: CompraDoApp, B: BasePremissas = BASE_PADRAO)
       arrobasAbate: m((l) => l.r?.arrobaAbate) ?? c.cotacao?.arrobaAbate ?? 0,
       dias: Math.round(m((l) => l.r?.dias) ?? c.cotacao?.dias ?? 0),
       valorCompra: m((l) => l.i.valorArrobaNegociado),
-      precoPrevisto: (semB3 ? c.cotacao?.precoB3 : op.precoB3) || undefined,
+      precoPrevisto: (semB3 ? c.cotacao?.precoB3 : m((l) => precoB3DaLinha(op, l.i))) || undefined,
       equilibrio: m((l) => (l.r && l.i.valorArrobaNegociado ? equilibrioDaCompra(l.r, l.i.valorArrobaNegociado, B) : null)),
       percentual: PERCENTUAL_PADRAO,
       compradas: linhas.reduce((s, l) => s + l.i.quantidade, 0),
@@ -479,9 +500,11 @@ export const nomeAparte = (p: Pick<Posicao, 'aparte' | 'apartes'>) => (p.apartes
 /* ---------------------------------------------------------------- travas */
 
 export const contratosLiquidados = (t: Trava) => t.liquidacoes.reduce((s, l) => s + l.contratos, 0);
-export const contratosAbertos = (t: Trava) => Math.max(0, t.contratos - contratosLiquidados(t));
+/** no acumulador, só o que já foi fixado até hoje */
+export const contratosFixados = (t: Trava) => t.acumulado ?? t.contratos;
+export const contratosAbertos = (t: Trava) => Math.max(0, contratosFixados(t) - contratosLiquidados(t));
 /** contratos que protegem ou protegeram (os rolados contam na trava nova) */
-const contratosDaTrava = (t: Trava) => t.contratos - t.liquidacoes.filter((l) => l.tipo !== 'liquidacao').reduce((s, l) => s + l.contratos, 0);
+const contratosDaTrava = (t: Trava) => contratosFixados(t) - t.liquidacoes.filter((l) => l.tipo !== 'liquidacao').reduce((s, l) => s + l.contratos, 0);
 
 const loteDaLiquidacao = (l: Liquidacao) => l.loteRolado ?? (l.lote ? normalizarLote(l.lote) : undefined);
 /** quantos contratos foram para cada lote; vazio nas travas antigas, divididas por igual */
@@ -502,7 +525,9 @@ function parteDoLote(t: Trava, lote: string, conta: (l: Liquidacao) => boolean):
   const soma = (de: (n?: string) => boolean) => t.liquidacoes.reduce((s, l) => s + (conta(l) && de(loteDaLiquidacao(l)) ? l.contratos : 0), 0);
   const k = nomes.indexOf(nome);
   const fracao = k < 0 ? 1 / Math.max(1, nomes.length) : partes[k] / partes.reduce((s, x) => s + x, 0);
-  return Math.max(0, (contratosADividir(t) - soma((n) => !n)) * fracao - soma((n) => n === nome));
+  // o acumulador vai enchendo: cada lote leva a sua proporção do que já foi fixado
+  const total = contratosADividir(t) - t.contratos + contratosFixados(t);
+  return Math.max(0, (total - soma((n) => !n)) * fracao - soma((n) => n === nome));
 }
 /** contratos em aberto de cada lote, quando a trava é dividida entre vários */
 export function contratosDoLote(t: Trava, lote?: string): number {
@@ -521,17 +546,19 @@ export function resultadoTrava(t: Trava): number {
   if (t.ferramenta === 'termo') return 0;
   return t.liquidacoes.reduce((s, l) => {
     if (l.preco == null) return s;
+    if (ehFenceKI(t)) return s + ajusteFence(t, l.preco, !!t.tocouBarreira || (!!t.tocouEm && t.tocouEm <= l.data)) * l.contratos * ARROBAS_POR_CONTRATO;
     const r = resultadoNDF(t.valorTravado, l.preco, l.contratos);
-    // knock-in sem tocar a barreira: garante o piso e não paga na alta
+    // antigas, sem a call e a barreira: sem tocar, garante o piso e não paga na alta
     return s + (t.ferramenta === 'knockin' && !t.tocouBarreira ? Math.max(0, r) : r);
   }, 0);
 }
 
-export type SituacaoTrava = 'Aberta' | 'Parcial' | 'Liquidada' | 'Rolada' | 'Vencida';
+export type SituacaoTrava = 'Acumulando' | 'Aberta' | 'Parcial' | 'Liquidada' | 'Rolada' | 'Vencida';
 /** passou do último dia do mês com contrato em aberto: não protege mais, só falta o preço de liquidação */
 export const venceu = (t: Trava, hoje: string) => contratosAbertos(t) > 0 && !!t.mesVencimento && vencimentoTrava(t.mesVencimento) < hoje;
 export function situacaoTrava(t: Trava, hoje?: string): SituacaoTrava {
   if (hoje && venceu(t, hoje)) return 'Vencida';
+  if (t.acumulando) return 'Acumulando';
   if (!t.liquidacoes.length) return 'Aberta';
   if (contratosAbertos(t) > 0) return 'Parcial';
   return t.liquidacoes.every((l) => l.tipo === 'rolagem') ? 'Rolada' : 'Liquidada';
@@ -681,7 +708,7 @@ export function contaLote(l: Lote, travas: Trava[] = [], impostoPct = 0) {
   const pesoReal = l.embarcadoEm ? media((l.embarques ?? []).map((e) => ({ x: e.pesoKg, q: e.cabecas }))) : undefined;
   if (pesoReal) { const porCabeca = (pesoReal * l.rc) / 15; Object.assign(p, { pesoSaidaKg: pesoReal, arrobasPorCabeca: porCabeca, arrobas: porCabeca * cabecasDoLote(l), contratos: (porCabeca * cabecasDoLote(l)) / ARROBAS_POR_CONTRATO }); }
   const inicio = l.recria ?? (real ? { data: l.engordaData!, pesoKg: l.engordaPesoKg! } : undefined);
-  const recebimento = l.recebimentoEm ?? somarDias(embarque, 31);
+  const recebimento = l.recebimentoEm ?? (l.prazo ? somarPrazo(embarque, l.prazo) : somarDias(embarque, DIAS_RECEBIMENTO));
   const ligadas = travasDoLote(l, travas);
   // trava dividida entre vários lotes: conta só a parte deste
   const doLote = new Map(ligadas.map((t) => [t, parteDoLote(t, l.nome, (x) => x.tipo !== 'liquidacao')]));
@@ -774,7 +801,7 @@ export function exposicao(posicoes: Posicao[], lotes: Lote[], travas: Trava[], h
 
 export interface Aviso {
   nivel: 'grave' | 'atencao';
-  tipo: 'Rolar trava' | 'Trava vencida' | 'Falta travar' | 'Noventena' | 'Dia do embarque' | 'Liquidar trava' | 'Frigorífico' | 'Embarque atrasado' | 'Quantidade' | 'Recebimento' | 'Preço';
+  tipo: 'Barreira tocada' | 'Acumulador terminou' | 'Fechamento da B3' | 'Rolar trava' | 'Trava vencida' | 'Falta travar' | 'Noventena' | 'Dia do embarque' | 'Liquidar trava' | 'Frigorífico' | 'Embarque atrasado' | 'Quantidade' | 'Recebimento' | 'Preço';
   texto: string;
   /** tela que resolve */
   rota: string;
@@ -795,8 +822,12 @@ export const INICIO = '2026-12-28';
 /** a liquidação da trava é avisada a partir de um dia antes do embarque programado */
 export const DIAS_AVISO_LIQUIDAR = 1;
 
+/** o recebimento é avisado a partir de alguns dias antes */
+export const DIAS_AVISO_RECEBER = 3;
+const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+
 /** A "Conferência entre as etapas" do processo, feita sozinha. */
-export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string, avisosEmbarque: AvisoEmbarque[] = []): Aviso[] {
+export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[], hoje: string, avisosEmbarque: AvisoEmbarque[] = [], fechamentos: FechamentoB3[] = []): Aviso[] {
   const a: Aviso[] = [];
   const daqui = (dias: number) => somarDias(hoje, dias);
   const liquidar = (l: Lote, ligadas: Trava[], quando: string) => {
@@ -811,6 +842,18 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
     if (venceu(t, hoje) && vencimentoTrava(t.mesVencimento) >= INICIO)
       a.push({ nivel: 'grave', tipo: 'Trava vencida', rota: rotaEncerrar(t, lotes), texto: `${nomeFerramenta(t.ferramenta)} ${t.contraparte} (${textoLotes(t) || t.pedido || 'sem lote'}) terminou em ${br(vencimentoTrava(t.mesVencimento))}. Lance o preço de liquidação de ${contratosAbertos(t)} contratos.` });
   }
+  const semFechamento = new Set<string>();
+  for (const t of travas) {
+    if (!(ehAcumulador(t) || ehFenceKI(t)) || fimDaTrava(t) < INICIO || (!t.acumulando && !contratosAbertos(t))) continue;
+    const quem = `${nomeFerramenta(t.ferramenta)} ${t.contraparte}`, rota = `/travas/${t.id}`;
+    pregoesSemFechamento(t, fechamentos, hoje).forEach((d) => semFechamento.add(d));
+    if (t.tocouEm) a.push({ nivel: 'grave', tipo: 'Barreira tocada', rota, texto: `${quem}: a barreira foi tocada em ${br(t.tocouEm)}. A call de ${reais(t.call!)} está ativa até o fim da estrutura.` });
+    if (ehAcumulador(t) && !t.acumulando) a.push({ nivel: 'atencao', tipo: 'Acumulador terminou', rota, texto: `${quem} terminou em ${br(t.expiracao!)} com ${contratosFixados(t)} contratos fixados. Confira com o banco.` });
+  }
+  if (semFechamento.size) {
+    const d = [...semFechamento].sort();
+    a.push({ nivel: 'atencao', tipo: 'Fechamento da B3', rota: '/travas', texto: `Falta o fechamento da B3 de ${d.slice(0, 3).map(br).join(', ')}${d.length > 3 ? ` e mais ${d.length - 3} dias` : ''}. O acumulador e a barreira ficam sem a conta destes dias.` });
+  }
   for (const l of lotes) {
     const c = contaLote(l, travas);
     // embarque de antes do início, feito ou só programado, não é cobrado
@@ -819,6 +862,10 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
       if (l.embarques?.length) liquidar(l, c.travas, `embarcou em ${br(l.embarcadoEm)}`);
       if (l.ov && !l.recebido && l.acerto == null && c.dataRecebimento < hoje)
         a.push({ nivel: 'atencao', tipo: 'Recebimento', rota: `/lotes/${l.id}`, texto: `${l.nome}: recebimento previsto para ${br(c.dataRecebimento)} ainda sem acerto.` });
+      if (!l.recebido && c.dataRecebimento >= hoje && c.dataRecebimento <= daqui(DIAS_AVISO_RECEBER)) {
+        const valor = l.acerto ?? c.faturamento;
+        a.push({ nivel: 'atencao', tipo: 'Recebimento', rota: `/lotes/${l.id}`, texto: `${l.nome}: ${l.frigorifico ?? 'frigorífico'} paga ${c.dataRecebimento === hoje ? 'hoje' : `em ${br(c.dataRecebimento)} (${diaSemana(c.dataRecebimento)})`}${valor ? `, ${l.acerto == null ? 'previsto ' : ''}${reais(valor)}` : ''}.` });
+      }
       continue;
     }
     if (c.dataEmbarque < hoje) a.push({ nivel: 'grave', tipo: 'Embarque atrasado', rota: `/lotes/${l.id}`, texto: `${l.nome}: embarque era ${br(c.dataEmbarque)}. Registre o embarque ou ajuste os dias.` });

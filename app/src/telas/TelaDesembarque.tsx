@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { pendenciasDe, salvarDesembarque } from '../dados/compra';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import type { Desembarque, OcorrenciaDesembarque } from '../dominio/compra/tipos';
 import { quantidadeNaGTA, type ErroValidacao } from '../dominio/compra/validacoes';
 import { CampoNumero } from '../ui/CampoNumero';
@@ -52,7 +53,7 @@ export default function TelaDesembarque() {
   if (dados === undefined) return <section className="painel"><p>Carregando…</p></section>;
   if (!dados) return <section className="painel"><p>GTA não encontrada.</p><Link className="voltar" to="/desembarque">Voltar para o desembarque</Link></section>;
   const { g, op, d } = dados;
-  const pode = d ? u.perfis.includes('gestor') : podeFazer(u, 'recepcao');
+  const pode = d ? u.perfis.includes('gestor') : podeMexer(u, 'desembarque');
   const ausentes = Object.values(linhas).reduce((s, l) => s + (l.mortos ?? 0) + (l.faltantes ?? 0), 0);
   const desc = (c: string) => cad.categorias.find((x) => x.codigo === c)?.descricao ?? c;
   const daGTA = g.linhas.map((l) => l.categoriaGTA);

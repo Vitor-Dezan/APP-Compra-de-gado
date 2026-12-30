@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { carregarCompra, excluirGTA, pendenciasDe, salvarGTA } from '../dados/compra';
 import { novoId } from '../dados/oportunidades';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import { avisosGTA, cabecasDaGTA, linhasPendentesGTA } from '../dominio/compra/gta';
 import type { GTA, LinhaGTA } from '../dominio/compra/tipos';
 import { CampoNumero } from '../ui/CampoNumero';
@@ -54,7 +55,7 @@ export default function TelaGTA() {
   const { op, gtas, desembarques } = compra;
   const desembarcada = desembarques.some((d) => d.gtaId === g.id);
   const comPedido = !nova && !!op.numeroPedidoSAP;
-  const pode = podeFazer(u, 'financeiro') && !desembarcada && !comPedido && op.status !== 'compra_finalizada';
+  const pode = podeMexer(u, 'gta') && !desembarcada && !comPedido && op.status !== 'compra_finalizada';
   const avisos = avisosGTA(op.itens, [...gtas.filter((x) => x.id !== g.id), g], cad.categorias);
   const mudar = (p: Partial<GTA>) => { setG({ ...g, ...p }); setErros([]); };
   const mudarLinha = (k: number, p: Partial<LinhaGTA>) => mudar({ linhas: g.linhas.map((l, j) => (j === k ? { ...l, ...p } : l)) });

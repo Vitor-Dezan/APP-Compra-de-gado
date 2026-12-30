@@ -5,7 +5,8 @@ import { banco } from './dados/banco-local';
 import { baixarDadosDaEmpresa, premissasProntas } from './dados/empresa';
 import { iniciarSincronizacao, sincronizarAgora, useSituacaoNuvem } from './dados/nuvem-sync';
 import { semear } from './dados/semente';
-import { conferirAcesso, MODO_TESTE, podeFazer, podeGerirUsuarios, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
+import { podeVer, veVenda } from './dominio/acessos';
+import { conferirAcesso, MODO_TESTE, podeGerirUsuarios, ROTULO_PERFIL, sair, trocarPerfil, useUsuario } from './dados/sessao';
 import type { Perfil } from './dominio/compra/tipos';
 import Calculadora from './telas/Calculadora';
 import ListaNegociacoes from './telas/ListaNegociacoes';
@@ -63,7 +64,7 @@ function Inicio() {
       <div>
         <h2 className="grupo">Preço e cadastros</h2>
         <div className="blocos">
-          <Bloco para="/calculadora" icone="calculadora" titulo="Calculadora" sub="Valor máximo por @" />
+          {podeVer(u, 'calculadora') && <Bloco para="/calculadora" icone="calculadora" titulo="Calculadora" sub="Valor máximo por @" />}
           <Bloco para="/cadastros" icone="cadastros" titulo="Cadastros" sub="Parceiros, pagamentos e baias" />
           {(MODO_TESTE || podeGerirUsuarios(u)) && <Bloco para="/usuarios" icone="usuarios" titulo="Usuários" sub="Acessos, cargos e senhas" />}
           {!MODO_TESTE && <Bloco para="/minha-senha" icone="locked" titulo="Minha senha" sub="Trocar a minha senha" />}
@@ -99,14 +100,14 @@ function Cabecalho() {
               {Object.entries(ROTULO_PERFIL).map(([k, r]) => <option key={k} value={k}>{r}</option>)}
             </select>
           ) : <SituacaoNuvem />}
-          {URL_VENDA && podeFazer(u, 'financeiro') && <a href={URL_VENDA}>Venda<span className="nome-app"> de Gado</span> ↗</a>}
+          {URL_VENDA && veVenda(u) && <a href={URL_VENDA}>Venda<span className="nome-app"> de Gado</span> ↗</a>}
           {!MODO_TESTE && <button type="button" className="situacao" onClick={() => confirm((pendentes ? `Há ${pendentes} lançamentos que ainda não foram para a nuvem. ` : '') + 'Sair deste aparelho? Para entrar de novo precisa de internet.') && void sair()}>Sair</button>}
           <span className="usuario" title={u.nome} aria-label={u.nome}>{u.nome.slice(0, 1).toUpperCase()}</span>
         </div>
       </div>
       <nav className="abas-topo">
         <NavLink to="/" end>Página inicial</NavLink>
-        <NavLink to="/calculadora">Calculadora</NavLink>
+        {podeVer(u, 'calculadora') && <NavLink to="/calculadora">Calculadora</NavLink>}
         <NavLink to="/oportunidades">Oportunidades</NavLink>
         <NavLink to="/negociacoes">Negociações</NavLink>
         <NavLink to="/gtas">GTAs</NavLink>

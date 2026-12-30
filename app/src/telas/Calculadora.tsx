@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { banco } from '../dados/banco-local';
 import { salvarCotacao } from '../dados/cotacoes';
-import { podeFazer, useUsuario } from '../dados/sessao';
+import { useUsuario } from '../dados/sessao';
+import { podeMexer } from '../dominio/acessos';
 import { CATEGORIAS_GTA, rotuloBP } from '../dominio/compra/cadastros-padrao';
 import {
   acharFornecedor,
   calcularCotacao,
   categoriaGTAPadrao,
+  impedeJuntar,
   previstoXRealizado,
   type PrevistoRealizado,
 } from '../dominio/compra/cotacao';
@@ -54,6 +56,8 @@ export default function Calculadora() {
   const [embarque, setEmbarque] = useState(hojeISO);
   const [aviso, setAviso] = useState('');
   const [salvaId, setSalvaId] = useState<string | null>(null);
+  /** cálculos que vão para a mesma oportunidade */
+  const [marcados, setMarcados] = useState<string[]>([]);
 
   const qtd = lerNumero(quantidade);
   const calc = calcularCotacao({
@@ -94,7 +98,16 @@ export default function Calculadora() {
     setErro('');
     const c = await salvarCotacao(banco, u, { ...calc.cotacao, fornecedorNome: bp?.nome ?? fornecedor.trim().replace(/\s+/g, ' ').toUpperCase(), fornecedorBP: bp?.numeroBP });
     setSalvaId(c.id);
-    setAviso('Cálculo salvo. Na oportunidade nova, busque pelo nome do fornecedor.');
+    const antes = juntos.filter((x) => x.id !== c.id);
+    setMarcados(impedeJuntar([...antes, c]) ? [c.id] : [...antes.map((x) => x.id), c.id]);
+    setAviso('Cálculo salvo. Se o produtor tem outra categoria, calcule a próxima: todas vão para uma oportunidade só.');
+  }
+  /** mantém produtor, fazenda, B3, frete e data; muda só o animal */
+  function outraCategoria() {
+    setSalvaId(null);
+    setAviso('');
+    setQuantidade('');
+    document.getElementById('raca-calc')?.focus();
   }
 
   const historico = useLiveQuery(async (): Promise<LinhaHistorico[]> => {
@@ -111,12 +124,30 @@ export default function Calculadora() {
     }
     return cot.map((c) => {
       const op = c.oportunidadeId ? ops.get(c.oportunidadeId) : undefined;
-      return { c, op, pr: op ? previstoXRealizado(c, op, porOp.get(op.id) ?? []) : undefined };
+      return { c, op, pr: op ? previstoXRealizado(c, op, porOp.get(op.id) ?? [], cot.filter((x) => x.oportunidadeId === op.id)) : undefined };
     });
   }, []) ?? [];
+  const juntos = marcados.flatMap((id) => historico.find((l) => l.c.id === id && !l.op)?.c ?? []);
+  const naoJunta = juntos.length > 1 ? impedeJuntar(juntos) : null;
+  const marcar = (id: string) => setMarcados(marcados.includes(id) ? marcados.filter((x) => x !== id) : [...marcados, id]);
+  const criar = () => nav('/oportunidades/nova?cotacao=' + juntos.map((c) => c.id).join(','));
+  const resumoJuntos = juntos.length > 0 && podeMexer(u, 'oportunidade') && (
+    <div className="juntar-calculos" role="status">
+      <div>
+        <b>{juntos.length === 1 ? '1 cálculo escolhido' : `${juntos.length} cálculos para uma oportunidade só`}</b>
+        <ul>{juntos.map((c) => <li key={c.id}>{c.fornecedorNome ?? 'Sem fornecedor'}: {c.categoria}, {num(c.arroba)} @{c.quantidade ? `, ${c.quantidade} cab.` : ''}, máximo {brl(c.valorMaximo)}/@ <button type="button" className="link" aria-label={`Tirar ${c.categoria}`} onClick={() => marcar(c.id)}>Tirar</button></li>)}</ul>
+        {naoJunta && <p className="alerta">{naoJunta}</p>}
+      </div>
+      <button type="button" className="btn" disabled={!!naoJunta} onClick={criar}>{juntos.length > 1 ? 'Criar uma oportunidade com todos' : 'Criar oportunidade'}</button>
+    </div>
+  );
 
-  const podeCriar = podeFazer(u, 'originador');
+  const podeCriar = podeMexer(u, 'oportunidade');
   const colunas: Coluna<LinhaHistorico>[] = [
+    ...(podeCriar ? [{
+      id: 'juntar', titulo: 'Juntar', texto: () => '',
+      celula: (l: LinhaHistorico) => (l.op ? null : <input type="checkbox" className="marca-juntar" aria-label={`Juntar ${l.c.fornecedorNome ?? ''} ${l.c.categoria}`} checked={marcados.includes(l.c.id)} onChange={() => marcar(l.c.id)} />),
+    }] : []),
     { id: 'data', titulo: 'Data', texto: (l) => dataBR(l.c.criadoEm) },
     {
       id: 'fornecedor', titulo: 'Fornecedor', texto: (l) => [l.c.fornecedorNome, l.c.fornecedorBP && 'BP ' + l.c.fornecedorBP].filter(Boolean).join(' · ') || '—',
@@ -175,7 +206,7 @@ export default function Calculadora() {
         <div className="linha2">
           <label>
             Raça
-            <select value={raca} onChange={(e) => mexeu(setRaca)(e.target.value as Cotacao['raca'])}>
+            <select id="raca-calc" value={raca} onChange={(e) => mexeu(setRaca)(e.target.value as Cotacao['raca'])}>
               <option>Nelore</option>
               <option>Cruzado</option>
               <option>Angus</option>
@@ -258,13 +289,12 @@ export default function Calculadora() {
             {salvaId ? 'Cálculo salvo' : 'Salvar cálculo'}
           </button>
           {salvaId && podeCriar && (
-            <button className="btn-sec" onClick={() => nav('/oportunidades/nova?cotacao=' + salvaId)}>
-              Criar oportunidade com este cálculo ›
-            </button>
+            <button className="btn-sec" onClick={outraCategoria}>+ Outra categoria deste produtor</button>
           )}
         </div>
         {erro && <p className="alerta" role="alert">{erro}</p>}
         {aviso && <p className="ok" role="status">{aviso}</p>}
+        {resumoJuntos}
       </section>
 
       <section className="painel">
@@ -272,7 +302,9 @@ export default function Calculadora() {
         <p className="sub">
           Previsto = valor máximo da calculadora no dia do cálculo. Realizado = média do valor negociado na
           oportunidade (com o peso da pesagem, quando houver).
+          {podeCriar && ' Para juntar várias categorias do mesmo produtor, marque os cálculos em Juntar.'}
         </p>
+        {resumoJuntos}
         <TabelaPaginada
           linhas={historico}
           colunas={colunas}

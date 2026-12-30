@@ -200,3 +200,25 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .carga-bp > h2 + .sub { margin-top: 0; }
 .carga-bp td, .carga-bp th { vertical-align: middle; }
 .carga-bp input[type=checkbox] { width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; display: block; }
+
+/* calendário que abre perto da data prevista */
+.campo-data { position: relative; min-width: 0; }
+.campo-data input[type='date']::-webkit-calendar-picker-indicator { opacity: 0.7; pointer-events: none; }
+.campo-data input[type='date']:not(:disabled) { cursor: pointer; background: #fff; color: var(--texto); }
+.calendario { position: absolute; z-index: 15; top: 58px; left: 0; width: 292px; max-width: calc(100vw - 48px); background: #fff; border: 1px solid var(--contorno); border-radius: 12px; box-shadow: 0 10px 30px 0 rgba(34, 53, 72, 0.25); padding: 12px; }
+.mes-calendario { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.mes-calendario button { font: inherit; font-size: 20px; width: 38px; height: 34px; border: 0; background: none; color: var(--destaque); cursor: pointer; border-radius: 8px; }
+.dias-calendario { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.dias-calendario span { font-size: 12px; color: var(--rotulo); padding: 4px 0; }
+.dias-calendario button { font: inherit; height: 36px; border: 1px solid transparent; background: none; color: var(--texto); border-radius: 8px; cursor: pointer; padding: 0; }
+.dias-calendario button:hover, .mes-calendario button:hover { background: var(--sobre); }
+.dias-calendario .hoje { font-weight: 700; }
+.dias-calendario .com-aviso { color: var(--atencao); text-decoration: underline dotted; }
+.dias-calendario .previsto { border: 2px solid var(--destaque); font-weight: 700; }
+.dias-calendario .escolhido { background: var(--enfase); color: #fff; }
+.pe-calendario { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; }
+.escolhas-aviso { grid-column: 1 / -1; border: 0; margin: 0 0 10px; padding: 0; }
+.escolhas-aviso legend { padding: 0; color: var(--rotulo); font-size: 14px; }
+.escolhas-aviso .check small { color: var(--rotulo); }
+.avaliacao + .numeros { margin-top: 14px; }
+.calendario { scroll-margin: 12px; }

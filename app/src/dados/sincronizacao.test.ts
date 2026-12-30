@@ -11,13 +11,16 @@ import sql5 from '../../../supabase/migrations/0005_gestor_ve_usuarios.sql?raw';
 import sql4 from '../../../supabase/migrations/0004_plataforma_venda.sql?raw';
 import sql7 from '../../../supabase/migrations/0007_reimportar_arquivados.sql?raw';
 import sql9 from '../../../supabase/migrations/0009_embarques.sql?raw';
+import sql10 from '../../../supabase/migrations/0010_acessos_e_fechamentos.sql?raw';
+import { nivel, NIVEL_DO_CARGO, PROCESSOS, type Acessos } from '../dominio/acessos';
+import { PERFIS, PROCESSOS as PROCESSOS_SERVIDOR } from '../../../supabase/functions/usuarios/regras';
 import sql8 from '../../../supabase/migrations/0008_pedido_ao_robo.sql?raw';
 import { BancoLocal } from './banco-local';
 import { excluirGTA } from './compra';
 import { abrirNegociacao } from './negociacoes';
 import { anexarArquivo, criarOportunidade, novoItem, salvarOportunidade } from './oportunidades';
 import { concluirPesagem, registrarAnimais } from './pesagem';
-import { contarPendentes, igual, juntar, recomecarParceiros, sincronizar, type Servidor } from './sincronizacao';
+import { contarPendentes, esquecerOQueNaoVe, igual, juntar, recomecarParceiros, sincronizar, type Servidor } from './sincronizacao';
 import { aplicarMultbovinos, excluirVenda, importarPlanilha, liquidarTrava, salvarVenda, gravarEmbarques } from './venda';
 import { criarLocais } from './cadastros';
 import type { GTA, Perfil, Usuario } from '../dominio/compra/tipos';
@@ -31,6 +34,8 @@ const originador = usuario(2, 'originador');
 const balanceiro = usuario(3, 'balanceiro');
 const recepcao = usuario(4, 'recepcao');
 const financeiro = usuario(5, 'financeiro');
+const daFazenda = usuario(6, 'gestor_fazenda');
+const administrativo = usuario(7, 'administrativo_fazenda');
 
 let fila: Promise<unknown> = Promise.resolve();
 /** roda como o usuário, com as permissões de "authenticated" */
@@ -77,7 +82,8 @@ beforeAll(async () => {
   await pg.exec(sql7);
   await pg.exec(sql8);
   await pg.exec(sql9);
-  for (const u of [gestor, originador, balanceiro, recepcao, financeiro])
+  await pg.exec(sql10);
+  for (const u of [gestor, originador, balanceiro, recepcao, financeiro, daFazenda, administrativo])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
 
@@ -217,7 +223,7 @@ describe('base única entre aparelhos', () => {
 
 describe('segurança da base única', () => {
   it('o gestor vê a lista de usuários, os outros só a própria ficha, e ninguém grava direto', async () => {
-    expect(await como(gestor, 'select id from usuario')).toHaveLength(5);
+    expect(await como(gestor, 'select id from usuario')).toHaveLength(7);
     expect(await como(originador, 'select id from usuario')).toEqual([{ id: originador.id }]);
     for (const u of [gestor, originador]) {
       await como(u, "update usuario set perfis = '{gestor}', administrador = true").catch(() => null);
@@ -398,5 +404,93 @@ describe('pedido ao robô do Multbovinos', () => {
     await expect(como(gestor, 'select * from robo')).rejects.toThrow(/permission denied/);
     await expect(como(null, 'select * from robo')).rejects.toThrow(/permission denied/);
     await expect(como(gestor, "select robo_avisar('segredo')")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('acesso por aba', () => {
+  const ajustar = (u: Usuario, a: Acessos) => pg.exec(`update usuario set acessos = '${JSON.stringify(a)}' where id = '${u.id}'`);
+  /** a função só mostra o nível de quem está logado, e o app não a chama */
+  const niveis = async (u: Usuario) => {
+    await pg.exec(`set app.uid = '${u.id}'`);
+    return Object.fromEntries(await Promise.all(PROCESSOS.map(async (p) => [p.id, (await pg.query<{ n: number }>('select nivel($1) n', [p.id])).rows[0].n])));
+  };
+  it('a tabela do banco, a do servidor e a das telas são a mesma', async () => {
+    expect(PROCESSOS_SERVIDOR).toEqual(PROCESSOS.map((p) => p.id));
+    expect([...PERFIS].sort()).toEqual(Object.keys(NIVEL_DO_CARGO).sort());
+    for (const u of [gestor, originador, balanceiro, recepcao, financeiro, daFazenda, administrativo])
+      expect(await niveis(u)).toEqual(Object.fromEntries(PROCESSOS.map((p) => [p.id, nivel(u, p.id)])));
+    for (const a of [{ caixa: 1 }, { travas: 1, lotes: 0 }, { cadastros: 2, financeiro: 0 }, { gta: 1, calculadora: 0 }] as Acessos[]) {
+      await ajustar(administrativo, a);
+      expect(await niveis(administrativo)).toEqual(Object.fromEntries(PROCESSOS.map((p) => [p.id, nivel({ ...administrativo, acessos: a }, p.id)])));
+    }
+    await ajustar(administrativo, {});
+  });
+  it('gestor de fazenda pesa, mas não muda o preço nem vê a venda', async () => {
+    const a = aparelho();
+    const op = await criarOportunidade(a, originador, dados('Da fazenda'));
+    await sincronizar(a, servidor(originador));
+    const b = aparelho();
+    await sincronizar(b, servidor(daFazenda));
+    expect(await b.travas.count()).toBe(0);
+    const v = (await b.oportunidades.get(op.id))!;
+    await salvarOportunidade(b, daFazenda, { ...v, itens: [{ ...v.itens[0], quantidade: 90 }] });
+    expect((await sincronizar(b, servidor(daFazenda))).negados).toBe(0);
+    await salvarOportunidade(b, daFazenda, { ...(await b.oportunidades.get(op.id))!, freteTotal: 9 });
+    expect((await sincronizar(b, servidor(daFazenda))).negados).toBe(1);
+  });
+  it('liberado só para ver os lotes: recebe os lotes, sem as travas, e não grava', async () => {
+    await ajustar(administrativo, { lotes: 1 });
+    const eu = { ...administrativo, acessos: { lotes: 1 as const } };
+    const a = aparelho();
+    await sincronizar(a, servidor(eu));
+    expect([await a.lotes.count() > 0, await a.travas.count()]).toEqual([true, 0]);
+    const [l] = await a.lotes.toArray();
+    await expect(salvarVenda(a, eu, 'lotes', { ...l, baia: 'X' })).rejects.toThrow('acesso');
+    await a.lotes.update(l.id, { baia: 'X', sincronizado: 0 });
+    expect((await sincronizar(a, servidor(eu))).negados).toBe(1);
+    // tirou o acesso: o que já desceu some do aparelho
+    await a.lotes.update(l.id, { sincronizado: 1 });
+    await esquecerOQueNaoVe(a, administrativo);
+    expect(await a.lotes.count()).toBe(0);
+    await ajustar(administrativo, {});
+  });
+  it('financeiro grava o nº do pedido, mas não muda a linha da oportunidade', async () => {
+    const a = aparelho();
+    const op = await criarOportunidade(a, originador, dados('Pedido'));
+    await sincronizar(a, servidor(originador));
+    const b = aparelho();
+    await sincronizar(b, servidor(financeiro));
+    await b.oportunidades.update(op.id, { numeroPedidoSAP: '4500099990', sincronizado: 0 });
+    expect((await sincronizar(b, servidor(financeiro))).negados).toBe(0);
+    await b.oportunidades.update(op.id, { freteTotal: 1, sincronizado: 0 });
+    expect((await sincronizar(b, servidor(financeiro))).negados).toBe(1);
+  });
+});
+
+describe('fechamentos da B3 trazidos pelo robô', () => {
+  const enviar = (chave: string, f: unknown[] = [], u: Usuario | null = null) => como<{ r: { desde: string; tem: string[] } }>(u, 'select robo_fechamento($1, $2::jsonb) r', [chave, JSON.stringify(f)]).then((x) => x[0].r);
+  it('só com a chave; quem vê as travas recebe, e ninguém grava pela tela', async () => {
+    await pg.exec("update robo set chave_sha256 = encode(sha256(convert_to('chave-b3', 'UTF8')), 'hex') where id = 'multbovinos'");
+    const dia = (data: string, ajuste: number) => ({ data, contratos: { BGIF27: { ajuste } } });
+    await expect(enviar('outra', [dia('2026-12-29', 409)])).rejects.toThrow('Chave');
+    await expect(enviar('chave-b3', [], financeiro)).rejects.toThrow();
+    await expect(enviar('chave-b3', [{ data: 'ontem', contratos: {} }])).rejects.toThrow('inválido');
+    expect(await enviar('chave-b3', [dia('2026-12-28', 408), dia('2026-12-29', 1)])).toEqual({ desde: '2026-12-28', tem: ['2026-12-28', '2026-12-29'] });
+    // acumulador que começou antes: o robô precisa voltar até ele
+    const c = aparelho();
+    const mes = `${new Date().getUTCFullYear() + 1}-06`;
+    const cedo = new Date(Date.UTC(2026, 11, 10)).toISOString().slice(0, 10);
+    await salvarVenda(c, financeiro, 'travas', { id: 'acu', data: cedo, inicio: cedo, expiracao: `${mes}-20`, mesVencimento: mes, ferramenta: 'acumulador', contraparte: 'B', contratos: 10, valorTravado: 400, gatilho: 380, porDia: 1, liquidacoes: [], acumulado: 3 });
+    await sincronizar(c, servidor(financeiro));
+    expect((await c.travas.get('acu'))!.acumulado).toBeUndefined();
+    expect((await enviar('chave-b3')).desde).toBe(cedo);
+    await enviar('chave-b3', [dia('2026-12-29', 409)]);
+    const [a, b] = [aparelho(), aparelho()];
+    await sincronizar(a, servidor(financeiro));
+    expect((await a.fechamentosB3.get('2026-12-29'))!.contratos.BGIF27.ajuste).toBe(409);
+    await a.fechamentosB3.update('2026-12-29', { contratos: {}, sincronizado: 0 });
+    expect((await sincronizar(a, servidor(financeiro))).negados).toBe(1);
+    await sincronizar(b, servidor(originador));
+    expect(await b.fechamentosB3.count()).toBe(0);
   });
 });

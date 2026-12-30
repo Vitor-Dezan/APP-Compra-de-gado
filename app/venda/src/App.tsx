@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { useRastro } from './rastro';
+import { Acesso } from './SoVer';
+import { podeMexer, podeVer, veVenda } from '../../src/dominio/acessos';
+import { HashRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { baixarDadosDaEmpresa, premissasProntas } from '../../src/dados/empresa';
 import { iniciarSincronizacao, sincronizarAgora, useSituacaoNuvem } from '../../src/dados/nuvem-sync';
-import { conferirAcesso, MODO_TESTE, podeFazer, sair, useUsuario } from '../../src/dados/sessao';
+import { conferirAcesso, MODO_TESTE, sair, useUsuario } from '../../src/dados/sessao';
 import { TelaLogin, TelaTrocarSenha } from '../../src/telas/TelaLogin';
 import { URL_COMPRA, useVenda } from './dados';
 import Painel from './telas/Painel';
@@ -23,8 +26,7 @@ function Nuvem() {
 }
 
 function Topo() {
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useRastro();
   return null;
 }
 
@@ -36,13 +38,13 @@ function Conteudo() {
     <AvisoRobo d={d} />
     <Routes>
       <Route path="/" element={<Painel d={d} />} />
-      <Route path="/compras" element={<ListaCompras d={d} />} />
-      <Route path="/compras/:id" element={<TelaCompra d={d} />} />
-      <Route path="/travas" element={<ListaTravas d={d} />} />
-      <Route path="/travas/:id" element={<TelaTrava d={d} />} />
+      <Route path="/compras" element={<Acesso a="travas"><ListaCompras d={d} /></Acesso>} />
+      <Route path="/compras/:id" element={<Acesso a="travas" ficha><TelaCompra d={d} /></Acesso>} />
+      <Route path="/travas" element={<Acesso a="travas"><ListaTravas d={d} /></Acesso>} />
+      <Route path="/travas/:id" element={<Acesso a="travas" ficha><TelaTrava d={d} /></Acesso>} />
       <Route path="/lotes" element={<ListaLotes d={d} />} />
-      <Route path="/lotes/:id" element={<TelaLote d={d} />} />
-      <Route path="/caixa" element={<Caixa d={d} />} />
+      <Route path="/lotes/:id" element={<Acesso a="lotes" ficha><TelaLote d={d} /></Acesso>} />
+      <Route path="/caixa" element={<Acesso a="caixa"><Caixa d={d} /></Acesso>} />
       <Route path="/importar" element={<Importar d={d} />} />
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
@@ -55,7 +57,7 @@ export default function App() {
   const [recusado, setRecusado] = useState('');
   const [falha, setFalha] = useState('');
   const [, setVersao] = useState(0);
-  const pode = podeFazer(u, 'financeiro');
+  const pode = veVenda(u);
   const liberado = !!u.id && !u.trocarSenha && pode;
   const buscar = () => { setFalha(''); baixarDadosDaEmpresa().then(() => setVersao((v) => v + 1), (e: Error) => setFalha(e.message)); };
   useEffect(() => {
@@ -69,7 +71,7 @@ export default function App() {
 
   if (!u.id) return <>{recusado && <p className="erros" role="alert">{recusado}</p>}<TelaLogin titulo="Venda de Gado" /></>;
   if (u.trocarSenha) return <TelaTrocarSenha />;
-  if (!pode) return <section className="painel aviso-tela"><h2>Acesso só para Gestor e Financeiro</h2><p>Seu perfil não abre a plataforma de venda. Peça ao administrador para incluir o perfil Financeiro.</p>{!MODO_TESTE && <button type="button" className="btn" onClick={() => void sair()}>Sair</button>}</section>;
+  if (!pode) return <section className="painel aviso-tela"><h2>Seu acesso não inclui a venda</h2><p>Peça ao Gestor para liberar os lotes ou as travas em Usuários, no app de compra.</p>{!MODO_TESTE && <button type="button" className="btn" onClick={() => void sair()}>Sair</button>}</section>;
   if (!premissasProntas()) return <section className="painel aviso-tela">{falha ? <><p className="erros" role="alert">{falha}</p><button type="button" className="btn" onClick={buscar}>Tentar de novo</button></> : <p>Buscando os dados da empresa…</p>}</section>;
   return (
     <HashRouter>
@@ -87,11 +89,10 @@ export default function App() {
         </div>
         <nav className="abas-topo">
           <NavLink to="/" end>Página inicial</NavLink>
-          <NavLink to="/compras">Compras a travar</NavLink>
-          <NavLink to="/travas">Travas</NavLink>
+          {podeVer(u, 'travas') && <><NavLink to="/compras">Compras a travar</NavLink><NavLink to="/travas">Travas</NavLink></>}
           <NavLink to="/lotes">Lotes e embarques</NavLink>
-          <NavLink to="/caixa">Caixa</NavLink>
-          <NavLink to="/importar">Importar dados</NavLink>
+          {podeVer(u, 'caixa') && <NavLink to="/caixa">Caixa</NavLink>}
+          {podeMexer(u, 'lotes') && podeMexer(u, 'travas') && <NavLink to="/importar">Importar dados</NavLink>}
         </nav>
       </div>
       <main><Conteudo /></main>

@@ -166,7 +166,7 @@ export function lerPlanilha(abas: Aba[]): Importacao {
         recria: recriaData && pesoRec ? { pasto: texto(v('Pasto (REC)')), data: recriaData, pesoKg: pesoRec, gmd: numero(v('GMD (REC)')) ?? 0, dias: numero(v('Dias (REC)')) ?? 0 } : undefined,
         baia: texto(v('Baia')), engordaData, engordaPesoKg: peso, engordaGmd: numero(v('GMD (EN)')) ?? 0,
         engordaDias: numero(v('Dias (EN)')) ?? (embarque ? Math.round((Date.parse(embarque) - Date.parse(engordaData)) / 864e5) : 0), rc,
-        frigorifico: texto(v('Frigorifico')), balcao: norm(v('TER/DER/BAL')) === 'bal' || undefined,
+        frigorifico: texto(v('Frigorifico')),
         precoVenda: numero(v('Preço @ Vendida')) || undefined, dataSisbov: dataISO(v('Data Entrada SISBOV')),
         custoDiaRecria: numero(v('Custo Diario (REC)')) || undefined, custoDiaEngorda: numero(v('Custo Diario (EN)')) || undefined,
         valorCompraCab: numero(v('Valor de compra (cab)')) || undefined, ov: texto(v('OV')), acerto: numero(v('Acerto do Frigorifico')) || undefined,

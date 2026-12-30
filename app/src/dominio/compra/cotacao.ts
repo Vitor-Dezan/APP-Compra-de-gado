@@ -92,6 +92,51 @@ export function oportunidadeDaCotacao(c: Cotacao, idItem: string): Partial<Oport
   };
 }
 
+/** Por que estes cálculos não cabem em uma oportunidade só. null = cabem. */
+export function impedeJuntar(cs: Cotacao[]): string | null {
+  const quem = (c: Cotacao) => c.fornecedorBP || semAcento(c.fornecedorNome ?? '');
+  if (cs.some((c) => c.oportunidadeId)) return 'Um dos cálculos já virou oportunidade.';
+  if (cs.some((c) => quem(c) !== quem(cs[0]) && semAcento(c.fornecedorNome ?? '') !== semAcento(cs[0].fornecedorNome ?? ''))) return 'Os cálculos precisam ser do mesmo fornecedor.';
+  if (cs.some((c) => c.fazendaId !== cs[0].fazendaId)) return 'Os cálculos precisam ser para a mesma fazenda.';
+  return null;
+}
+
+/** Várias categorias do mesmo produtor em uma oportunidade só: uma linha por cálculo. */
+export function oportunidadeDasCotacoes(cs: Cotacao[], novoId: () => string): Partial<Oportunidade> {
+  const [c] = cs;
+  const base = oportunidadeDaCotacao(c, novoId());
+  if (cs.length === 1) return base;
+  // média pelo peso de cada cálculo; sem as cabeças, todos valem igual
+  const todos = cs.every((x) => x.quantidade);
+  const media = (f: (x: Cotacao) => number) => {
+    const p = (x: Cotacao) => (todos ? x.quantidade! * x.arroba : 1);
+    return Math.round((cs.reduce((s, x) => s + f(x) * p(x), 0) / cs.reduce((s, x) => s + p(x), 0)) * 100) / 100;
+  };
+  const comissao = media((x) => x.comissaoPorArroba);
+  const bp = cs.find((x) => x.fornecedorBP)?.fornecedorBP;
+  return {
+    ...base, ...(bp && { fornecedorBP: bp }),
+    precoB3: media((x) => x.precoB3),
+    distanciaKm: Math.max(...cs.map((x) => x.distanciaKm || 0)) || undefined,
+    comissaoTipo: comissao ? 'arroba' : 'total', comissaoPorArroba: comissao || undefined,
+    itens: cs.map((x) => itemDaCotacao(x, novoId())),
+    cotacaoIds: cs.map((x) => x.id),
+  };
+}
+
+/** Linhas da oportunidade que são desta cotação, quando ela foi junta com outras (`irmas`). */
+export function itensDaCotacao(c: Cotacao, op: Oportunidade, irmas: Cotacao[]): ItemOportunidade[] {
+  const chave = (x: Cotacao) => { const i = itemDaCotacao(x, ''); return `${i.raca}|${x.sexo}`; };
+  const doItem = (i: ItemOportunidade) => {
+    const f = CATEGORIAS_GTA.find((g) => g.codigo === i.categoriaGTA)?.sexo === 'F';
+    return `${i.raca}|${f ? 'Fêmea' : i.castrado ? 'Macho castrado' : 'Macho inteiro'}`;
+  };
+  const minhas = op.itens.filter((i) => doItem(i) === chave(c));
+  // duas eras da mesma raça e sexo: aí a categoria da GTA separa
+  if (irmas.every((x) => x.id === c.id || chave(x) !== chave(c))) return minhas;
+  return minhas.filter((i) => i.categoriaGTA === c.categoriaGTA);
+}
+
 const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 
 /** Acha o fornecedor pelo que foi digitado: "1113 – NOME", o nº do BP ou o nome completo. */
@@ -125,8 +170,14 @@ export interface PrevistoRealizado {
   pesado: boolean;
 }
 
-/** Compara a cotação com a oportunidade como está agora. */
-export function previstoXRealizado(c: Cotacao, op: Oportunidade, animais: AnimalPesado[] = []): PrevistoRealizado {
+/** Compara a cotação com a oportunidade como está agora. Com `irmas`, só com as linhas dela. */
+export function previstoXRealizado(c: Cotacao, inteira: Oportunidade, animais: AnimalPesado[] = [], irmas: Cotacao[] = []): PrevistoRealizado {
+  let op = inteira;
+  if (irmas.length > 1) {
+    const itens = itensDaCotacao(c, inteira, irmas);
+    // a comissão da compra toda, repartida por @
+    op = { ...inteira, itens, precoB3: itens[0]?.valorArrobaReferencia ?? inteira.precoB3, comissaoTipo: 'arroba', comissaoPorArroba: visaoOportunidade(inteira, animais).comissaoPorArrobaCalculadora || undefined };
+  }
   const v = visaoOportunidade(op, animais);
   const ind = v.indicadores;
   const qtd = v.linhas.reduce((s, l) => s + l.calculo.quantidade, 0);

@@ -19,7 +19,7 @@ async function pedir(corpo: object): Promise<{ id: string; senha?: string }> {
   return data;
 }
 
-type Dados = Pick<Usuario, 'nome' | 'email' | 'perfis' | 'ativo' | 'administrador'>;
+type Dados = Pick<Usuario, 'nome' | 'email' | 'perfis' | 'acessos' | 'ativo' | 'administrador'>;
 /** senha escolhida; sem ela o servidor sorteia uma provisória e devolve */
 export interface SenhaEscolhida { senha?: string; exigirTroca?: boolean }
 export const criarUsuario = (u: Dados, s: SenhaEscolhida = {}) => pedir({ acao: 'criar', ...u, ...s });
