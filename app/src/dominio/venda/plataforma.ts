@@ -3,6 +3,7 @@
  * As compras finalizadas no app de compra entram sozinhas: são calculadas na
  * hora a partir dos registros de lá, e aqui fica gravado só o que foi alterado.
  */
+import type { DietaDoLote } from './dieta';
 import { BASE_PADRAO, type BasePremissas, type ResultadoCalculo } from '../precificacao/motor';
 import { CATEGORIAS_GTA, RACAS } from '../compra/cadastros-padrao';
 import { dataLocal, diasEntre, somarDias } from '../compra/datas';
@@ -222,6 +223,8 @@ export interface RetratoMultbovinos {
   pesagens?: Pesagem[];
   /** todos os dias em que o lote foi pesado, fora os de poucos animais */
   todasPesagens?: Pesagem[];
+  /** só quando o relatório vem do banco */
+  dieta?: DietaDoLote;
   /** ganho de peso diário, da recepção à última pesagem */
   gpd?: number;
   /** certificação no SISBOV do lote: é ela que segura a noventena */

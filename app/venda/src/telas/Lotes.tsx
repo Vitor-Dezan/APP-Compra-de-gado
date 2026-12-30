@@ -32,6 +32,8 @@ import { Encerramento } from './Encerramento';
 import { Duplo, Erros, Escolha, Numero, Numeros, Progresso, Texto, Titulo } from '../ui';
 import { nomeFrigorifico, rotuloFrigorifico } from '../../../src/dominio/venda/frigorificos';
 import { BotaoRobo } from './Robo';
+import { DietaDoLote } from './Dieta';
+import { dietaAtual, entradaPelaDieta, NOME_FASE } from '../../../src/dominio/venda/dieta';
 
 type Linha = { l: Lote; c: ReturnType<typeof contaLote> };
 /** Frigorífico direto na lista: escolhe do cadastro e já grava. */
@@ -80,6 +82,8 @@ const colunas = (frigorificos: ParceiroBP[], avisos: AvisoEmbarque[], hoje: stri
   { id: 'trava', titulo: 'Contratos travados', texto: ({ c }) => `${num(c.contratosTravados, 1)} de ${num(c.contratos, 1)}`, celula: ({ c }) => <Progresso feito={Math.round(c.contratosTravados * 10) / 10} total={Math.round(c.contratos * 10) / 10} /> },
   { id: 'preco', titulo: 'Trava R$/@', numero: true, texto: ({ c }) => brl(c.precoEhTrava ? c.precoTravado : c.preco), celula: ({ c }) => (c.precoEhTrava ? <Duplo a={brl(c.precoTravado)} b={`com bônus ${brl(c.precoDerivativo)}`} /> : brl(c.preco)) },
   { id: 'bonus', titulo: 'Com bonificação R$/@', numero: true, texto: ({ c }) => brl(c.preco), visivel: false },
+  { id: 'dieta', titulo: 'Dieta', texto: ({ l }) => dietaAtual(l.multbovinos?.dieta, l.multbovinos?.em ?? hoje)?.nome ?? '—', celula: ({ l }) => { const x = dietaAtual(l.multbovinos?.dieta, l.multbovinos?.em ?? hoje); return x ? <Duplo a={NOME_FASE[x.fase]} b={`${x.nome}, ${x.parada ? `até ${dataBR(x.ate)}` : `desde ${dataBR(x.de)}`}`} /> : '—'; }, visivel: false },
+  { id: 'consumo', titulo: 'Consumo MS kg/cab/dia', numero: true, texto: ({ l }) => num(l.multbovinos?.dieta?.msDia, 2), visivel: false },
   { id: 'gpd', titulo: 'GPD kg/dia', numero: true, texto: ({ l }) => num(l.multbovinos?.gpd, 3), visivel: false },
 ];
 const FILTROS: Filtro<Linha>[] = [
@@ -184,10 +188,14 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
   // entrada na engorda: a digitada (ou da planilha) enquanto ninguém confirmou, senão a projetada pela recria
   const entrada = l.engordaData && l.engordaPesoKg ? { data: l.engordaData, pesoKg: l.engordaPesoKg } : c.engordaProjetada;
   const pesagens = entrada && !l.embarcadoEm && !l.terminacaoConfirmada ? entradasPossiveis(achado?.retrato ?? mb, entrada.data) : [];
-  const sugerida = pesagens.find((x) => x.sugerida);
-  // a data que veio da planilha é a mesma de uma pesagem: já está certa
+    // a data que veio da planilha é a mesma de uma pesagem: já está certa
   const confirmada = entradaConfirmada(l, achado?.retrato ?? mb);
   const doMb = achado?.retrato ?? mb;
+  const comendo = doMb && dietaAtual(doMb.dieta, doMb.em);
+  const pelaDieta = l.embarcadoEm ? undefined : entradaPelaDieta(doMb, l.recria?.gmd);
+  // comendo recria, a última pesagem não é a entrada na engorda
+  const aindaRecria = !!comendo && !comendo.parada && comendo.fase !== 'terminacao' && comendo.fase !== 'outra';
+  const sugerida = aindaRecria || pelaDieta ? undefined : pesagens.find((x) => x.sugerida);
   const acerto = somarAcertos(l.embarques ?? []);
   const embarcadas = (l.embarques ?? []).reduce((s, e) => s + e.cabecas, 0);
   const acertoParcial = !!acerto && acerto.animais < embarcadas;
@@ -265,6 +273,7 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
         <h2>No Multbovinos</h2>
         <p className="sub">Relatório de {dataBR(mb.em)}</p>
         <Numeros itens={[['Cabeças', num(mb.cabecas, 0), mb.cabecas === c.cabecasVenda ? 'igual ao plano' : `plano tem ${num(c.cabecasVenda, 0)}`], ['Local', mb.local ?? '—'], ['Último peso', mb.ultimoPesoKg ? `${num(mb.ultimoPesoKg, 1)} kg` : '—', dataBR(mb.dataUltimoPeso)], ['Peso inicial', mb.pesoInicialKg ? `${num(mb.pesoInicialKg, 1)} kg` : '—', dataBR(mb.dataEntrada)], ['GPD', mb.gpd ? num(mb.gpd, 3) : '—', mb.gpd ? 'kg por dia até a última pesagem' : 'vem no próximo relatório'], ['SISBOV', dataBR(mb.dataSisbov), mb.semSisbov ? `${mb.semSisbov} animais sem data` : 'todos com data']]} />
+        {doMb?.dieta && <DietaDoLote d={doMb.dieta} em={doMb.em} />}
         {mb.fornecedores.length > 0 && <p className="sub">Origem: {mb.fornecedores.join(', ')}</p>}
         {!l.embarcadoEm && !editado && mb.cabecas !== c.cabecasVenda && <button type="button" className="btn-sec" onClick={() => void salvar({ ...l, cabecas: mb.cabecas, mortes: undefined, enfermos: undefined }, 'Quantidade atualizada.')}>Usar {num(mb.cabecas, 0)} cabeças no plano</button>}
       </section>}
@@ -306,15 +315,18 @@ function Formulario({ d, inicial, rolar, trava, novoFrigorifico, sugestao }: { d
           <Numero c="custoDiaRecria" r="Custo da recria (R$/dia)" v={l.custoDiaRecria} m={(v) => m({ custoDiaRecria: v })} />
         </div>}
         <h3>Engorda</h3>
-        {entrada && !l.embarcadoEm && (confirmada ? <p className="sub"><b>Terminação confirmada</b> desde {dataBR(entrada.data)}, com {num(entrada.pesoKg, 1)} kg.{!campos.engordaData && <> <button type="button" className="link" onClick={() => m({ terminacaoConfirmada: undefined, ...(rec && { engordaData: undefined, engordaPesoKg: undefined }) })}>Desfazer</button></>}</p>
+        {entrada && !l.embarcadoEm && (confirmada ? <p className="sub"><b>Terminação confirmada</b> desde {dataBR(entrada.data)}, com {num(entrada.pesoKg, 1)} kg.{!campos.engordaData && <> <button type="button" className="link" onClick={() => m({ terminacaoConfirmada: undefined, ...(rec && { engordaData: undefined, engordaPesoKg: undefined }) })}>Desfazer</button></>}{pelaDieta && Math.abs(diasEntre(entrada.data, pelaDieta.data)) > 3 && <> Pela dieta, a terminação começou em {dataBR(pelaDieta.data)}.</>}{aindaRecria && <> <b>▲ Pelo Multbovinos, o lote ainda come a dieta de {NOME_FASE[comendo!.fase].toLowerCase()}.</b></>}</p>
           : <div className="entrada-engorda" data-campo="terminacao">
             <b>Qual é a entrada na engorda?</b>
-            <span>{!pesagens.length ? 'O Multbovinos ainda não tem pesagem deste lote.' : sugerida ? `Confirme se o lote entrou na engorda na última pesagem.${sugerida.perto ? '' : ' Ela está a mais de 90 dias do planejado: confira antes.'}` : 'O lote só tem a pesagem da recepção.'} Planejado: {dataBR(entrada.data)}, {num(entrada.pesoKg, 1)} kg.</span>
-            {pesagens.length > 0 && <ul>{pesagens.map((x) => <li key={x.data} className={x.sugerida ? 'sugerida' : ''}>
+            {pelaDieta && <div className="pela-dieta" data-campo="pela-dieta"><span><b>A dieta de terminação começou em {dataBR(pelaDieta.data)}</b><small>{comendo!.nome}</small></span>
+              <span><b>{pelaDieta.pesoKg ? `${num(pelaDieta.pesoKg, 1)} kg` : 'Sem peso'}</b><small>{!pelaDieta.pesoKg ? 'informe o peso' : pelaDieta.estimado ? 'estimado pelo ganho da recria' : 'pesagem mais perto deste dia'}</small></span>
+              <button type="button" className="btn" onClick={() => (pelaDieta.pesoKg ? confirmar({ engordaData: pelaDieta.data, engordaPesoKg: pelaDieta.pesoKg }) : setOutra({ data: pelaDieta.data }))}>{pelaDieta.pesoKg ? 'Confirmar' : 'Informar peso'}</button></div>}
+            <span>{aindaRecria ? `Ainda não entrou: o lote come a dieta de ${NOME_FASE[comendo!.fase].toLowerCase()} (${comendo!.nome}). Confirme quando começar a terminação.` : pelaDieta ? 'Se a entrada foi em outro dia, escolha a pesagem abaixo.' : !pesagens.length ? 'O Multbovinos ainda não tem pesagem deste lote.' : sugerida ? `Confirme se o lote entrou na engorda na última pesagem.${sugerida.perto ? '' : ' Ela está a mais de 90 dias do planejado: confira antes.'}` : 'O lote só tem a pesagem da recepção.'} Planejado: {dataBR(entrada.data)}, {num(entrada.pesoKg, 1)} kg.</span>
+            {pesagens.length > 0 && <ul>{pesagens.map((x) => <li key={x.data} className={x === sugerida ? 'sugerida' : ''}>
               <span><b>{x.ordem}ª pesagem</b><small>{x.ordem === 1 ? 'recepção' : x.sugerida ? 'última' : ''}{x.ordem === 1 || x.sugerida ? ', ' : ''}{num(x.animais, 0)} {x.animais === 1 ? 'animal' : 'animais'}</small></span>
               <span><b>{num(x.pesoKg, 1)} kg</b><small>{dataBR(x.data)}</small></span>
               <small>{x.dias === 0 ? 'no dia planejado' : `${num(Math.abs(x.dias), 0)} ${Math.abs(x.dias) === 1 ? 'dia' : 'dias'} ${x.dias < 0 ? 'antes' : 'depois'} do planejado`}</small>
-              <button type="button" className={x.sugerida ? 'btn' : 'btn-sec'} aria-label={`Confirmar a ${x.ordem}ª pesagem`} onClick={() => confirmar({ engordaData: x.data, engordaPesoKg: x.pesoKg })}>{x.sugerida ? 'Confirmar' : 'Usar esta'}</button>
+              <button type="button" className={x === sugerida ? 'btn' : 'btn-sec'} aria-label={`Confirmar a ${x.ordem}ª pesagem`} onClick={() => confirmar({ engordaData: x.data, engordaPesoKg: x.pesoKg })}>{x === sugerida ? 'Confirmar' : 'Usar esta'}</button>
             </li>)}</ul>}
             {!!(achado?.retrato ?? mb)?.todasPesagens && <span>Pesagens com menos de 5% do lote não aparecem.</span>}
             {outra ? <div className="grade-campos">

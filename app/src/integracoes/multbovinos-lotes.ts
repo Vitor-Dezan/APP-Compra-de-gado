@@ -6,6 +6,7 @@
  */
 import { comCabecalho, dataISO, type Aba, type Celula } from '../dominio/venda/planilha';
 import { diasEntre } from '../dominio/compra/datas';
+import { lerDieta, type DietaDoLote } from '../dominio/venda/dieta';
 import { gpdDe, normalizarLote, POUCOS_ANIMAIS, type Acerto, type Embarque, type Pesagem, type RetratoMultbovinos } from '../dominio/venda/plataforma';
 
 export interface AnimalMultbovinos {
@@ -15,6 +16,8 @@ export interface AnimalMultbovinos {
   dataVenda?: string; pesoVendaKg?: number; cliente?: string;
   /** todas as pesagens, quando o relatório vem do banco */
   pesagens?: { data: string; pesoKg: number }[];
+  /** só na primeira linha de cada lote */
+  dieta?: DietaDoLote;
 }
 export interface FonteMultbovinos { buscarAnimais(): Promise<AnimalMultbovinos[]> }
 
@@ -27,7 +30,8 @@ export const CAMPOS_MULTBOVINOS = [
 export const CAMPOS_EMBARQUE = ['Data Venda', 'Peso Venda', 'Cliente'] as const;
 /** só no relatório do robô: "03/07/2026=248;17/11/2026=341" */
 export const CAMPO_PESAGENS = 'Todas as Pesagens';
-type Campo = typeof CAMPO_PESAGENS | (typeof CAMPOS_MULTBOVINOS)[number] | (typeof CAMPOS_EMBARQUE)[number];
+export const CAMPO_DIETAS = 'Dietas do Lote', CAMPO_CONSUMO = 'Consumo da Dieta';
+type Campo = typeof CAMPO_DIETAS | typeof CAMPO_CONSUMO | typeof CAMPO_PESAGENS | (typeof CAMPOS_MULTBOVINOS)[number] | (typeof CAMPOS_EMBARQUE)[number];
 
 export type CampoSisbov = 'Data Identificação SISBOV' | 'Data Certificação SISBOV';
 
@@ -55,7 +59,7 @@ export function animaisDoRelatorio(abas: Aba[], sisbov: CampoSisbov = 'Data Iden
         dataEntrada: dataISO(v('Data Aquisição')) ?? dataISO(v('Data Cadastro')), dataSisbov: dataISO(v(sisbov)),
         pesoInicialKg: n(v('Peso Inicial')), ultimoPesoKg: n(v('Último Peso')), dataUltimoPeso: dataISO(v('Data Último Peso')),
         dataPesoInicial: dataISO(v('Data Peso Inicial')), penultimoPesoKg: n(v('Penúltimo Peso')), dataPenultimoPeso: dataISO(v('Data Penúltimo Peso')),
-        dataVenda, pesoVendaKg: n(v('Peso Venda')), cliente: t(v('Cliente')), pesagens: lerPesagens(v(CAMPO_PESAGENS)),
+        dataVenda, pesoVendaKg: n(v('Peso Venda')), cliente: t(v('Cliente')), pesagens: lerPesagens(v(CAMPO_PESAGENS)), dieta: lerDieta(t(v(CAMPO_DIETAS)), t(v(CAMPO_CONSUMO))),
       }] : [];
     });
   }
@@ -193,7 +197,7 @@ export function resumirLotes(animais: AnimalMultbovinos[], em: string): LoteMult
     retrato: {
       em, cabecas: as.length, local: comum(as.map((a) => a.local)), dataEntrada: maior(as.map((a) => a.dataEntrada)),
       pesoInicialKg: media(as.map((a) => a.pesoInicialKg)), ultimoPesoKg: media(as.map((a) => a.ultimoPesoKg)), dataUltimoPeso: comum(as.map((a) => a.dataUltimoPeso)),
-      pesagens: as.some((a) => a.dataPenultimoPeso) ? pesagensDoLote(as) : undefined, todasPesagens: todasDoLote(as),
+      pesagens: as.some((a) => a.dataPenultimoPeso) ? pesagensDoLote(as) : undefined, todasPesagens: todasDoLote(as), dieta: as.find((a) => a.dieta)?.dieta,
       gpd: gpdMedio(as.map((a) => [{ data: a.dataPesoInicial, pesoKg: a.pesoInicialKg }, { data: a.dataUltimoPeso, pesoKg: a.ultimoPesoKg }])),
       ...sisbovDosAnimais(as), semSisbov: as.filter((a) => !a.dataSisbov).length,
       fornecedores: [...new Set(as.flatMap((a) => a.fornecedor ?? []))].sort(),
