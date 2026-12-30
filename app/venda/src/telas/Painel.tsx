@@ -6,6 +6,7 @@ import { NOME_SITUACAO, pedidoDoAviso } from '../../../src/dominio/venda/solicit
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
 import { mesCurto, nomeFazenda, type DadosVenda } from '../dados';
 import { GraficoExposicao, Titulo } from '../ui';
+import { RelatorioAcumuladores } from './Derivativo';
 import { Bloco } from '../../../src/ui/Bloco';
 import { podeVer } from '../../../src/dominio/acessos';
 import { useUsuario } from '../../../src/dados/sessao';
@@ -83,6 +84,7 @@ export default function Painel({ d }: { d: DadosVenda }) {
           </div>
         )}
       </section>}
+      {verTravas && <RelatorioAcumuladores d={d} fazenda={fazenda} />}
       <section className="painel">
         <h2>Conferência</h2>
         <p className="sub">{f.avisos.length ? `${f.avisos.length} pontos para resolver` : 'Nada pendente: travas, lotes e datas estão casados.'}</p>

@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { contaLote, contratosAbertos, nomesDeLote, normalizarLote, type Trava } from '../../../src/dominio/venda/plataforma';
+import { Link, useNavigate } from 'react-router-dom';
+import { contaLote, contratosAbertos, nomesDeLote, situacaoTrava, textoLotes, normalizarLote, type Trava } from '../../../src/dominio/venda/plataforma';
 import { acumular, ajusteFence, codigoB3, ehAcumulador, ehFenceKI, fechamentoDe, fimDaTrava, precoFence, pregoesSemFechamento, type DiaAcumulado } from '../../../src/dominio/venda/derivativo';
-import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
+import { ARROBAS_POR_CONTRATO, resultadoNDF, vencimentoTrava } from '../../../src/dominio/venda/trava';
 import { brl, dataBR, num } from '../../../src/ui/formato';
-import { mesCurto, type DadosVenda } from '../dados';
-import { Numeros } from '../ui';
+import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
+import { fazendaDaTrava, mesCurto, nomeFazenda, type DadosVenda } from '../dados';
+import { Duplo, Numeros } from '../ui';
 
 const EFEITO: Record<DiaAcumulado['efeito'], string> = { dobra: 'Dobra', simples: 'Uma porção', zero: 'Não fixou', falta: 'Sem fechamento da B3', espera: 'Aguardando o fechamento' };
 
@@ -99,6 +101,63 @@ function Fence({ d, t }: { d: DadosVenda; t: Trava }) {
         ['Se terminasse hoje', p != null ? `${brl(precoFence(t, p, tocou))}/@` : '—', p != null ? `ajuste de ${brl(ajuste * contratosAbertos(t) * ARROBAS_POR_CONTRATO)}` : 'sem fechamento da B3 ainda'],
       ]} />
       {faltam.length > 0 && <p className="avaliacao atencao"><b>● Falta o fechamento da B3</b> de {faltam.slice(0, 5).map((x) => dataBR(x)).join(', ')}{faltam.length > 5 ? ` e mais ${faltam.length - 5} dias` : ''}. Ali a barreira ainda não foi conferida.</p>}
+    </section>
+  );
+}
+
+interface LinhaAcumulador { t: Trava; fazenda?: string; a: ReturnType<typeof acumular>; abertos: number; ajuste?: number; situacao: string }
+const contratosEArrobas = (n: number) => <Duplo a={num(n, 1)} b={`${arrobas(n)} @`} />;
+const saldo = (n?: number) => (n == null ? '—' : <Duplo a={num(Math.abs(n), 1)} b={n < 0 ? 'acima' : 'sem fixar'} />);
+const COLUNAS_ACUMULADOR: Coluna<LinhaAcumulador>[] = [
+  { id: 'lote', titulo: 'Lote', texto: ({ t }) => textoLotes(t) || t.pedido || '—', celula: ({ t }) => <Duplo forte a={textoLotes(t) || t.pedido || '—'} b={t.contraparte} /> },
+  { id: 'banco', titulo: 'Banco', texto: ({ t }) => t.contraparte, visivel: false },
+  { id: 'fazenda', titulo: 'Fazenda', texto: ({ fazenda }) => nomeFazenda(fazenda), visivel: false },
+  { id: 'data', titulo: 'Contratado em', texto: ({ t }) => t.data, celula: ({ t }) => dataBR(t.data), visivel: false },
+  { id: 'venc', titulo: 'Vence', texto: ({ t }) => t.mesVencimento, celula: ({ t, a }) => <Duplo a={mesCurto(t.mesVencimento)} b={a.codigo} /> },
+  { id: 'fixacao', titulo: 'Fixação', numero: true, texto: ({ t }) => brl(t.valorTravado), celula: ({ t }) => <Duplo a={brl(t.valorTravado)} b={`gatilho ${brl(t.gatilho)}`} /> },
+  { id: 'contratado', titulo: 'Contratado', numero: true, texto: ({ t }) => num(t.contratos, 1), celula: ({ t }) => contratosEArrobas(t.contratos) },
+  { id: 'porcao', titulo: 'Porção (@/pregão)', numero: true, texto: ({ a }) => num(a.porcao * ARROBAS_POR_CONTRATO, 2), visivel: false },
+  { id: 'pregoes', titulo: 'Pregões', numero: true, texto: ({ a }) => `${num(a.pregoes - a.restam, 0)} de ${num(a.pregoes, 0)}`, celula: ({ a }) => <Duplo a={`${num(a.pregoes - a.restam, 0)} de ${num(a.pregoes, 0)}`} b={a.restam ? `${a.restam === 1 ? 'falta' : 'faltam'} ${num(a.restam, 0)}` : 'terminou'} /> },
+  { id: 'dobra', titulo: 'Dias com dobra', numero: true, texto: ({ a }) => num(a.dobra, 0), visivel: false },
+  { id: 'simples', titulo: 'Dias com uma porção', numero: true, texto: ({ a }) => num(a.simples, 0), visivel: false },
+  { id: 'zero', titulo: 'Dias sem fixar', numero: true, texto: ({ a }) => num(a.zero, 0), visivel: false },
+  { id: 'fixado', titulo: 'Fixado até hoje', numero: true, texto: ({ a }) => num(a.contratos, 1), celula: ({ a }) => contratosEArrobas(a.contratos) },
+  { id: 'previsto', titulo: 'Previsto no fim', numero: true, texto: ({ a }) => (a.previsao ? num(a.previsao.contratos, 1) : '—'), celula: ({ a }) => (a.previsao ? contratosEArrobas(a.previsao.contratos) : '—') },
+  { id: 'saldo', titulo: 'Saldo previsto', numero: true, texto: ({ a }) => (a.previsao ? num(a.previsao.saldo, 1) : '—'), celula: ({ a }) => saldo(a.previsao?.saldo) },
+  { id: 'abertos', titulo: 'Em aberto', numero: true, texto: ({ abertos }) => num(abertos, 1), visivel: false },
+  { id: 'ajuste', titulo: 'Ajuste a mercado', numero: true, texto: ({ ajuste }) => (ajuste == null ? '—' : brl(ajuste)), celula: ({ ajuste }) => (ajuste == null ? '—' : <span className={ajuste < 0 ? 'negativo' : 'positivo'}>{brl(ajuste)}</span>) },
+  { id: 'situacao', titulo: 'Situação', texto: (l) => l.situacao, visivel: false },
+];
+
+/** Relatório da página inicial: cada acumulador em aberto, com o que já fixou e o previsto até o vencimento. */
+export function RelatorioAcumuladores({ d, fazenda }: { d: DadosVenda; fazenda?: string }) {
+  const ir = useNavigate();
+  const abertas = d.travas.filter((t) => t.ferramenta === 'acumulador' && (t.acumulando || contratosAbertos(t) > 0) && (!fazenda || fazendaDaTrava(d, t) === fazenda));
+  if (!abertas.length) return null;
+  const linhas = abertas.filter(ehAcumulador).map((t): LinhaAcumulador => {
+    const a = acumular(t, d.fechamentos, d.hoje), abertos = contratosAbertos(t);
+    return { t, a, abertos, fazenda: fazendaDaTrava(d, t), situacao: situacaoTrava(t, d.hoje), ajuste: a.previsao && resultadoNDF(t.valorTravado, a.previsao.preco, abertos) };
+  }).sort((x, y) => vencimentoTrava(x.t.mesVencimento).localeCompare(vencimentoTrava(y.t.mesVencimento)) || (x.t.lote ?? '').localeCompare(y.t.lote ?? '', 'pt-BR', { numeric: true }));
+  const semDados = abertas.filter((t) => !ehAcumulador(t));
+  const soma = (f: (l: LinhaAcumulador) => number | undefined) => linhas.reduce((s, l) => s + (f(l) ?? 0), 0);
+  const contratado = soma((l) => l.t.contratos), fixado = soma((l) => l.a.contratos), previsto = soma((l) => l.a.previsao?.contratos ?? l.a.contratos), ajuste = soma((l) => l.ajuste);
+  const ultimo = linhas.map((l) => l.a.previsao?.data ?? '').sort().at(-1);
+  const faltam = new Set(linhas.flatMap((l) => l.a.faltam)).size;
+  const total = (n: number): [string, string] => [`${num(n, 1)} contratos`, `${arrobas(n)} @`];
+  return (
+    <section className="painel">
+      <h2>Acumuladores</h2>
+      <p className="sub">{ultimo ? `Com o fechamento da B3 de ${dataBR(ultimo)}. A previsão repete esse preço nos pregões que faltam.` : 'Aguardando o fechamento da B3.'}</p>
+      {linhas.length > 0 && <>
+        <Numeros itens={[
+          ['Contratado', ...total(contratado)], ['Fixado até hoje', ...total(fixado)], ['Previsto no fim', ...total(previsto)],
+          [previsto > contratado ? 'Acima do contratado' : 'Ficaria sem fixar', ...total(Math.abs(previsto - contratado))],
+          ['Ajuste a mercado', ultimo ? brl(ajuste) : '—', ajuste < 0 ? 'a pagar, se liquidasse agora' : 'a receber, se liquidasse agora'],
+        ]} />
+        {faltam > 0 && <p className="avaliacao atencao"><b>● Falta o fechamento da B3</b> de {num(faltam, 0)} {faltam === 1 ? 'dia' : 'dias'}. O fixado está menor do que o real.</p>}
+        <TabelaPaginada titulo="Acumuladores em aberto" linhas={linhas} colunas={COLUNAS_ACUMULADOR} chave={({ t }) => t.id} aoAbrir={({ t }) => ir(`/travas/${t.id}`)} nomeExportacao="acumuladores" buscaPlaceholder="Lote ou banco" />
+      </>}
+      {semDados.length > 0 && <p className="info">Sem gatilho, fora da conta: {semDados.map((t, k) => <span key={t.id}>{k > 0 && ', '}<Link to={`/travas/${t.id}`}>{textoLotes(t) || t.contraparte}</Link></span>)}.</p>}
     </section>
   );
 }
