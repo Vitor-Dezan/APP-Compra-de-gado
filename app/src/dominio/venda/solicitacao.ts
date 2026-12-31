@@ -269,6 +269,8 @@ export function sugestoes(avisos: Aviso[], travas: Trava[], todas: SolicitacaoMe
   });
   return [...daConferencia, ...resto].filter((s) => s.contratos || s.impede).sort((a, b) => a.trava.mesVencimento.localeCompare(b.trava.mesVencimento));
 }
+/** Dá para rolar agora: tem contrato livre (nem liquidado, nem rolado, nem já pedido) e gado que ainda vai embarcar. */
+export const dispoeParaRolar = (s: Sugestao) => s.tipo === 'rolagem' && s.contratos > 0 && !s.impede && !s.decidir;
 function porQueDecidir(t: Trava, lote: string | undefined, lotes: Lote[], feitos: EmbarqueFeito[], hoje: string): string {
   const quando = `Vence em ${br(vencimentoTrava(t.mesVencimento))}`;
   const nomes = lote ? [lote] : nomesDeLote(t.lote);

@@ -5,7 +5,7 @@ import { cancelarSolicitacao, lancarExecucao, marcarEnviadas, salvarSolicitacoes
 import { desfazerLiquidacao, excluirVenda } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
 import { conferencias, contratosAbertos, type Lote, type Trava } from '../dominio/venda/plataforma';
-import { type OperacaoNova, embarquesDaLinha, mesesDoAbate, contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, sugestoes, textoParaMesa, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
+import { type OperacaoNova, embarquesDaLinha, mesesDoAbate, contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, dispoeParaRolar, sugestoes, textoParaMesa, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
 import { pdfMesa } from '../integracoes/relatorio-mesa';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
@@ -99,6 +99,12 @@ describe('solicitação à mesa', () => {
     const ver = (todas: SolicitacaoMesa[] = [], dia = hoje) => sugestoes(conferencias([], lotes, ts, dia), ts, todas, dia, lotes);
     const r = ver();
     expect(r.map((s) => [s.trava.id, s.lote, s.contratos, !!s.decidir])).toEqual([['parte', 'ROO-1', 6, false], ['fora', undefined, 10, true], ['sem', undefined, 10, true], ['parte', 'ROO-2', 4, true], ['acum27', undefined, 3, true]]);
+    // só o que tem contrato livre e gado a embarcar vai para a lista de rolagem
+    expect(r.filter(dispoeParaRolar).map((s) => [s.trava.id, s.lote])).toEqual([['parte', 'ROO-1']]);
+    const parcial = ver([pedido(ts[3], { lote: 'ROO-1', contratos: 4 })]).filter(dispoeParaRolar);
+    expect(parcial.map((s) => s.contratos)).toEqual([2]);
+    expect(ver([pedido(ts[3], { lote: 'ROO-1', contratos: 6 })]).filter(dispoeParaRolar)).toEqual([]);
+    expect(dispoeParaRolar({ ...r[0], impede: 'O acumulador ainda está correndo.' })).toBe(false);
     expect(r[1].decidir).toBe('Vence em 31/12/2026. ROO-242, ROO-244: lote fora da plataforma.');
     expect(r[3].decidir).toContain('ROO-2 tinha embarque em 20/12/2026');
     // o mês do abate: para onde rola, o embarque do lote, ou nenhum quando o lote não está aqui

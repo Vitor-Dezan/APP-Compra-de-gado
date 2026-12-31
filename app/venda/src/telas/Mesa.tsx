@@ -9,7 +9,7 @@ import { podeMexer } from '../../../src/dominio/acessos';
 import { conferencias, contaLote, contratosAbertos, FERRAMENTAS, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, type Ferramenta, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
 import { codigoB3 } from '../../../src/dominio/venda/derivativo';
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
-import { contratosAPedir, contratosExecutados, embarquesDaLinha, impedeSolicitar, mesesDoAbate, NOME_PEDIDO, NOME_SITUACAO, NOME_VALOR, novaDe, oQueFazer, pedeSozinha, porDiferenca, saldoDaMesa, solicitacaoDaTrava, sugestoes, textoOrdem, textoParaMesa, type EmbarqueDaLinha, type OperacaoNova, type SolicitacaoMesa, type Sugestao } from '../../../src/dominio/venda/solicitacao';
+import { contratosAPedir, contratosExecutados, dispoeParaRolar, embarquesDaLinha, impedeSolicitar, mesesDoAbate, NOME_PEDIDO, NOME_SITUACAO, NOME_VALOR, novaDe, oQueFazer, pedeSozinha, porDiferenca, saldoDaMesa, solicitacaoDaTrava, sugestoes, textoOrdem, textoParaMesa, type EmbarqueDaLinha, type OperacaoNova, type SolicitacaoMesa, type Sugestao } from '../../../src/dominio/venda/solicitacao';
 import { baixar } from '../../../src/integracoes/arquivo';
 import { useGuardado } from '../../../src/ui/guardado';
 import { brl, dataBR, num } from '../../../src/ui/formato';
@@ -20,8 +20,8 @@ import { NiveisDaNova } from './NovaOperacao';
 import { NumerosAcumulador, retrato } from './NumerosAcumulador';
 import { Duplo, Erros, Escolha, EscolhaBanco, Numero, Texto, Tipo, Titulo } from '../ui';
 
-type Aba = 'pedir' | 'pendente' | 'enviada' | 'fim';
-const ABAS: [Aba, string][] = [['pedir', 'A solicitar'], ['pendente', 'Para enviar'], ['enviada', 'Com a mesa'], ['fim', 'Concluídas']];
+type Aba = 'pedir' | 'outras' | 'pendente' | 'enviada' | 'fim';
+const ABAS: [Aba, string][] = [['pedir', 'A rolar'], ['outras', 'Liquidar ou aguardar'], ['pendente', 'Para enviar'], ['enviada', 'Com a mesa'], ['fim', 'Concluídas']];
 const quantos = (n: number) => `${num(n, 0)} ${n === 1 ? 'contrato' : 'contratos'}`;
 
 const operacao = (s: Sugestao) => (s.decidir ? 'Decidir' : NOME_PEDIDO[s.tipo]);
@@ -59,10 +59,15 @@ export default function Mesa({ d }: { d: DadosVenda }) {
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
 
-  const pedir = useMemo(() => sugestoes(conferencias(d.posicoes, d.lotes, d.travas, d.hoje, d.avisosEmbarque, d.fechamentos), d.travas, d.solicitacoes, d.hoje, d.lotes, d.embarques).map((s) => ({ ...s, fazenda: fazendaDaTrava(d, s.trava), abate: mesesDoAbate(s, d.lotes, d.embarques), embarques: embarquesDaLinha(s, d.lotes, d.embarques) })), [d]);
+  const todasAPedir = useMemo(() => sugestoes(conferencias(d.posicoes, d.lotes, d.travas, d.hoje, d.avisosEmbarque, d.fechamentos), d.travas, d.solicitacoes, d.hoje, d.lotes, d.embarques).map((s) => ({ ...s, fazenda: fazendaDaTrava(d, s.trava), abate: mesesDoAbate(s, d.lotes, d.embarques), embarques: embarquesDaLinha(s, d.lotes, d.embarques) })), [d]);
+  const doPedir = (a: Aba) => todasAPedir.filter((s) => dispoeParaRolar(s) === (a === 'pedir'));
+  /** as duas primeiras abas são de travas; as outras, de solicitações já criadas */
+  const aPedir = aba === 'pedir' || aba === 'outras';
+  const pedir = useMemo(() => doPedir(aba), [todasAPedir, aba]); // eslint-disable-line react-hooks/exhaustive-deps
   const doStatus = (a: Aba) => d.solicitacoes.filter((s) => (a === 'fim' ? s.situacao === 'lancada' || s.situacao === 'cancelada' : s.situacao === a)).sort((a, b) => (aba === 'fim' ? b.numero - a.numero : a.numero - b.numero));
   const feitas = useMemo(() => doStatus(aba), [d.solicitacoes, aba]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fp = useFiltros('mesa.pedir', pedir, F_PEDIR);
+  const fr = useFiltros('mesa.pedir', pedir, F_PEDIR), fo = useFiltros('mesa.outras', pedir, F_PEDIR);
+  const fp = aba === 'outras' ? fo : fr;
   const ff = useFiltros('mesa.' + aba, feitas, F_FEITAS);
 
   async function tentar(f: () => Promise<unknown>, ok: string) {
@@ -75,7 +80,7 @@ export default function Mesa({ d }: { d: DadosVenda }) {
 
   /** precisa abrir e preencher: não dá para pedir junto com as outras */
   const preso = (s: Sugestao) => !!s.impede || !!s.decidir || pedeSozinha(s, escolhida(s));
-  const chaves = aba === 'pedir' ? fp.filtradas.filter((s) => !preso(s)).map((s) => s.chave) : ff.filtradas.map((s) => s.id);
+  const chaves = aPedir ? fp.filtradas.filter((s) => !preso(s)).map((s) => s.chave) : ff.filtradas.map((s) => s.id);
   const naLista = chaves.filter((k) => marcadas.has(k));
   const escolhidas = feitas.filter((s) => naLista.includes(s.id));
   const caixa = (k: string, rotulo: string, preso?: boolean) => <input type="checkbox" aria-label={`Marcar ${rotulo}`} checked={marcadas.has(k)} disabled={preso} onChange={() => marcar(k)} />;
@@ -139,23 +144,24 @@ export default function Mesa({ d }: { d: DadosVenda }) {
       <Titulo titulo="Solicitações à mesa" sub="Peça a liquidação ou a rolagem, envie o relatório e lance aqui o preço que a mesa executou."
         acoes={mexe && !form && <button type="button" className="btn" onClick={() => { setErros([]); setAviso(''); setForm({ ...VAZIA, id: novoId(), executarEm: d.hoje }); }}>Nova solicitação</button>} />
       {form && <Pedido key={form.id} d={d} inicial={form} erros={erros} aoCancelar={fechar} aoSalvar={async (s) => { if (await tentar(() => salvarSolicitacoes(banco, u, [s]), '')) { fechar(); trocar('pendente'); setAviso('Solicitação salva. Falta enviar à mesa.'); } }} />}
-      <div className="segmentado">{ABAS.map(([k, r]) => <button type="button" key={k} className={aba === k ? 'ativo' : ''} aria-pressed={aba === k} onClick={() => trocar(k)}>{r}{k !== 'fim' && ` ${num(k === 'pedir' ? pedir.length : doStatus(k).length, 0)}`}</button>)}</div>
+      <div className="segmentado">{ABAS.map(([k, r]) => <button type="button" key={k} className={aba === k ? 'ativo' : ''} aria-pressed={aba === k} onClick={() => trocar(k)}>{r}{k !== 'fim' && ` ${num(k === 'pedir' || k === 'outras' ? doPedir(k).length : doStatus(k).length, 0)}`}</button>)}</div>
       {!form && !emLancamento && <Erros e={erros} />}
       {aviso && <p className="ok" role="status">{aviso}</p>}
-      {aba === 'pedir' ? fp.barra : ff.barra}
+      {aba === 'outras' && <p className="sub">Travas que não dá para rolar agora: gado que já embarcou, acumulador ainda correndo ou termo.</p>}
+      {aPedir ? fp.barra : ff.barra}
       {emLancamento && <Lancamento key={emLancamento.id + emLancamento.execucoes.length} s={emLancamento} hoje={d.hoje} erros={erros} aoCancelar={() => { setLancando(undefined); setErros([]); }}
         aoGravar={async (x) => { if (await tentar(() => lancarExecucao(banco, u, emLancamento.id, x), 'Execução lançada na trava.')) setLancando(undefined); }} />}
       <section className="painel">
-        {aba !== 'fim' && <div className="barra-mesa">
-          {(aba !== 'pedir' || mexe) && <button type="button" className="link" disabled={!chaves.length} onClick={() => setMarcadas(naLista.length === chaves.length ? new Set() : new Set(chaves))}>{chaves.length && naLista.length === chaves.length ? 'Desmarcar todas' : `Marcar todas (${chaves.length})`}</button>}
-          {aba === 'pedir' && mexe && <><Texto r="Executar em" tipo="date" v={executarEm} m={(v) => setExecutarEm(v ?? '')} /><Escolha r="Nova operação das rolagens" v={destino ?? ''} vazio="A mesma de hoje" m={(v) => setDestino((v || undefined) as Ferramenta | undefined)} op={FERRAMENTAS.filter((f) => f.id === 'ndf' || f.id === 'termo')} /><button type="button" className="btn" disabled={!naLista.length} onClick={() => void criarMarcadas()}>Criar {naLista.length || ''} {naLista.length === 1 ? 'solicitação' : 'solicitações'}</button></>}
-          {aba !== 'pedir' && <>
+        {aba !== 'fim' && (aba !== 'outras' || chaves.length > 0) && <div className="barra-mesa">
+          {(!aPedir || mexe) && <button type="button" className="link" disabled={!chaves.length} onClick={() => setMarcadas(naLista.length === chaves.length ? new Set() : new Set(chaves))}>{chaves.length && naLista.length === chaves.length ? 'Desmarcar todas' : `Marcar todas (${chaves.length})`}</button>}
+          {aPedir && mexe && <><Texto r="Executar em" tipo="date" v={executarEm} m={(v) => setExecutarEm(v ?? '')} />{aba === 'pedir' && <Escolha r="Nova operação das rolagens" v={destino ?? ''} vazio="A mesma de hoje" m={(v) => setDestino((v || undefined) as Ferramenta | undefined)} op={FERRAMENTAS.filter((f) => f.id === 'ndf' || f.id === 'termo')} />}<button type="button" className="btn" disabled={!naLista.length} onClick={() => void criarMarcadas()}>Criar {naLista.length || ''} {naLista.length === 1 ? 'solicitação' : 'solicitações'}</button></>}
+          {!aPedir && <>
             <button type="button" className="btn" disabled={!escolhidas.length} onClick={() => void pdf(escolhidas)}>Baixar relatório (PDF)</button>
             <button type="button" className="btn-sec" disabled={!escolhidas.length} onClick={() => void tentar(() => navigator.clipboard.writeText(textoParaMesa(escolhidas, d.hoje)), 'Texto copiado. Cole no e-mail ou no WhatsApp da mesa.')}>Copiar texto</button>
             {aba === 'pendente' && mexe && <button type="button" className="btn-sec" disabled={!escolhidas.length} onClick={() => void tentar(() => marcarEnviadas(banco, u, escolhidas.map((s) => s.id)), 'Marcadas como enviadas. Agora estão em Com a mesa.').then((ok) => ok && setMarcadas(new Set()))}>Já enviei à mesa</button>}
           </>}
         </div>}
-        {aba === 'pedir' ? <TabelaPaginada key="pedir" titulo="Liquidar ou rolar" linhas={fp.filtradas} colunas={colPedir} chave={(s) => s.chave} nomeExportacao="mesa-a-solicitar" buscaPlaceholder="Lote ou banco" vazio="Nada para pedir: as travas estão casadas ou já foram solicitadas." />
+        {aPedir ? <TabelaPaginada key={aba} titulo={aba === 'pedir' ? 'Contratos disponíveis para rolar' : 'Liquidar ou aguardar'} linhas={fp.filtradas} colunas={colPedir} chave={(s) => s.chave} nomeExportacao={aba === 'pedir' ? 'mesa-a-rolar' : 'mesa-liquidar-ou-aguardar'} buscaPlaceholder="Lote ou banco" vazio={aba === 'pedir' ? 'Nenhum contrato disponível para rolar: as travas estão casadas ou já foram solicitadas.' : 'Nenhuma trava para liquidar ou aguardar.'} />
           : <TabelaPaginada key={aba} aba={aba} titulo="Solicitações" linhas={ff.filtradas} colunas={colFeitas} chave={(s) => s.id} nomeExportacao={`mesa-${aba}`} buscaPlaceholder="Nº, lote ou banco" vazio={aba === 'pendente' ? 'Nenhuma solicitação para enviar.' : aba === 'enviada' ? 'Nada com a mesa.' : 'Nenhuma solicitação concluída.'} />}
       </section>
     </>
