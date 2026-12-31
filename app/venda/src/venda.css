@@ -229,7 +229,7 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .acoes-linha { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .avisos .na-mesa { font-style: normal; font-weight: 700; color: var(--destaque); }
 .tabela-paginada td input[type='checkbox'] { width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0; box-shadow: none; }
-.barra-mesa > label { margin: 0; }
+.barra-mesa > label, .barra-mesa > div { margin: 0; }
 .pela-dieta { display: grid; grid-template-columns: 1.6fr 1fr auto; gap: 6px 14px; align-items: center; background: #fff; border-radius: 8px; padding: 10px 12px; box-shadow: inset 3px 0 0 var(--verde); }
 .pela-dieta small { display: block; color: var(--rotulo); }
 @media (max-width: 640px) { .pela-dieta { grid-template-columns: 1fr; } }

@@ -4,7 +4,7 @@
  * lançamento da execução mexe, pelas mesmas regras de sempre.
  */
 import type { Carimbo } from '../compra/tipos';
-import { codigoB3 } from './derivativo';
+import { acumular, codigoB3, ehAcumulador, validarDerivativo, type FechamentoB3 } from './derivativo';
 import { ARROBAS_POR_CONTRATO } from './trava';
 import { contratosAbertos, contratosDoLote, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, venceu, type Aviso, type Ferramenta, type Liquidacao, type Trava } from './plataforma';
 
@@ -20,6 +20,37 @@ export interface ExecucaoMesa {
   novoValor?: number;
   novaTravaId?: string;
 }
+
+/** Os níveis da operação que entra no lugar da atual, na rolagem. */
+export interface OperacaoNova {
+  /** preço de fixação, put ou preço do termo; no NDF é o que a mesa conseguir */
+  valor?: number;
+  gatilho?: number;
+  porDia?: number;
+  inicio?: string;
+  expiracao?: string;
+  call?: number;
+  barreira?: number;
+  fechamento?: Trava['fechamento'];
+  custoOpcao?: number;
+}
+export const NOME_VALOR: Record<Ferramenta, string> = { ndf: 'Novo valor travado (R$/@)', termo: 'Preço do termo (R$/@)', acumulador: 'Preço de fixação (R$/@)', knockin: 'Put comprada (R$/@)' };
+/** só os campos que a ferramenta usa: trocar de ferramenta não leva nível da outra */
+export const niveisDaNova = (f: Ferramenta, n: OperacaoNova = {}): Partial<Trava> => {
+  const { gatilho, porDia, inicio, expiracao, call, barreira, fechamento, custoOpcao } = n;
+  const usa = f === 'acumulador' ? { gatilho, porDia, inicio, expiracao, fechamento, custoOpcao } : f === 'knockin' ? { call, barreira, expiracao, fechamento, custoOpcao } : {};
+  return Object.fromEntries(Object.entries(usa).filter(([, v]) => v != null));
+};
+
+/** Quanto o acumulador contratou, já fixou e deve fixar até o último pregão. É da trava inteira. */
+export interface RetratoAcumulador { contratado: number; fixado: number; previsto?: number; ate?: string; correndo: boolean }
+export function retratoDoAcumulador(t: Trava, fechamentos: FechamentoB3[], hoje: string): RetratoAcumulador | undefined {
+  if (!ehAcumulador(t)) return undefined;
+  const a = acumular(t, fechamentos, hoje);
+  return { contratado: t.contratos, fixado: a.contratos, previsto: a.previsao?.contratos, ate: a.previsao?.data, correndo: a.correndo };
+}
+const umaCasa = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+export const textoAcumulador = (a: RetratoAcumulador) => `contratado ${umaCasa(a.contratado)}, fixado ${umaCasa(a.fixado)}${a.ate ? ` até ${br(a.ate)}` : ''}${a.previsto != null ? `, previsto ${umaCasa(a.previsto)}` : ''}`;
 
 export interface SolicitacaoMesa extends Partial<Carimbo> {
   id: string;
@@ -45,6 +76,9 @@ export interface SolicitacaoMesa extends Partial<Carimbo> {
   novoMes?: string;
   novaFerramenta?: Ferramenta;
   novoBanco?: string;
+  nova?: OperacaoNova;
+  /** como estava o acumulador no pedido */
+  acumulador?: RetratoAcumulador;
   ordem: 'mercado' | 'limite';
   /** R$/@. Liquidação: preço máximo de recompra. Rolagem: menor diferença aceita (novo mês menos o atual) */
   limite?: number;
@@ -92,32 +126,38 @@ export function validarSolicitacao(s: SolicitacaoMesa, t: Trava | undefined, tod
   else if (s.contratos > livre) e.push(livre ? `Só dá para pedir ${livre} contratos: o resto já foi encerrado ou já está em outra solicitação.` : 'Os contratos desta trava já estão em outra solicitação.');
   if (!s.executarEm) e.push('Informe o dia da execução.');
   else if (s.executarEm < hoje) e.push('O dia da execução já passou.');
-  if (s.ordem === 'limite' && (s.limite == null || (s.tipo === 'liquidacao' && !(s.limite > 0)))) e.push(s.tipo === 'rolagem' ? 'Informe a diferença mínima.' : 'Informe o preço máximo.');
+  if (s.ordem === 'limite' && (s.limite == null || (!porDiferenca(s) && !(s.limite > 0)))) e.push(porDiferenca(s) ? 'Informe a diferença mínima.' : 'Informe o preço máximo.');
   if (s.tipo === 'rolagem') {
     if (!s.novoMes) e.push('Informe o novo vencimento.');
     else if (s.novoMes <= t.mesVencimento) e.push('O novo vencimento precisa ser depois do atual.');
-    if (!s.novaFerramenta) e.push('Escolha a nova ferramenta.');
-    if (!s.novoBanco?.trim()) e.push('Escolha o banco da nova trava.');
-    if ((s.novaFerramenta === 'acumulador' || s.novaFerramenta === 'knockin') && !s.observacao?.trim()) e.push('Descreva a nova estrutura na observação: a mesa precisa dos níveis.');
+    if (!s.novaFerramenta) e.push('Escolha a nova operação.');
+    // no termo, o frigorífico pode ser definido depois
+    if (s.novaFerramenta !== 'termo' && !s.novoBanco?.trim()) e.push('Escolha o banco da nova operação.');
+    if (s.novaFerramenta && ehEstrutura(s.novaFerramenta)) {
+      if (!(s.nova?.valor! > 0)) e.push(s.novaFerramenta === 'acumulador' ? 'Informe o preço de fixação.' : 'Informe a put.');
+      else if (s.novoMes) e.push(...validarDerivativo({ id: '', liquidacoes: [], contraparte: '', data: s.executarEm, mesVencimento: s.novoMes, ferramenta: s.novaFerramenta, contratos: s.contratos, valorTravado: s.nova!.valor!, ...niveisDaNova(s.novaFerramenta, s.nova) }));
+    }
   }
   return e;
 }
 
 /** O pedido já preenchido com o que está na trava. */
-export function solicitacaoDaTrava(t: Trava, p: { id: string; tipo: Liquidacao['tipo']; lote?: string; novoMes?: string; hoje: string; todas: SolicitacaoMesa[] }): SolicitacaoMesa {
+export function solicitacaoDaTrava(t: Trava, p: { id: string; tipo: Liquidacao['tipo']; lote?: string; novoMes?: string; novaFerramenta?: Ferramenta; hoje: string; todas: SolicitacaoMesa[] }): SolicitacaoMesa {
   const nomes = nomesDeLote(t.lote);
   const lote = p.lote && nomes.length > 1 && nomes.includes(normalizarLote(p.lote)) ? normalizarLote(p.lote) : undefined;
   return {
     id: p.id, numero: 0, situacao: 'pendente', execucoes: [], ordem: 'mercado', executarEm: p.hoje,
     tipo: p.tipo, travaId: t.id, ...(lote && { lote }), contratos: contratosAPedir(t, lote, p.todas), ...retratoDaTrava(t),
-    ...(p.tipo === 'rolagem' && { novoMes: p.novoMes && p.novoMes > t.mesVencimento ? p.novoMes : undefined, novaFerramenta: novaDe(t.ferramenta), novoBanco: t.contraparte }),
+    ...(p.tipo === 'rolagem' && { novoMes: p.novoMes && p.novoMes > t.mesVencimento ? p.novoMes : undefined, novaFerramenta: p.novaFerramenta ?? novaDe(t.ferramenta), novoBanco: p.novaFerramenta === 'termo' ? undefined : t.contraparte }),
   };
 }
-/** o que o acumulador já fixou segue como NDF; na fence, quem pede escolhe a nova estrutura */
-const novaDe = (f: Ferramenta): Ferramenta | undefined => (f === 'knockin' ? undefined : f === 'acumulador' ? 'ndf' : f);
+/** a rolagem é uma operação nova: do acumulador e da fence, quem pede escolhe para onde vai */
+export const novaDe = (f: Ferramenta): Ferramenta | undefined => (ehEstrutura(f) ? undefined : f);
 /** falta uma escolha: não dá para pedir junto com as outras */
-export const pedeSozinha = (s: Pick<Sugestao, 'tipo' | 'trava' | 'novoMes'>) => s.tipo === 'rolagem' && (!novaDe(s.trava.ferramenta) || !s.novoMes);
-const ehEstrutura = (f: Ferramenta) => f === 'acumulador' || f === 'knockin';
+export const pedeSozinha = (s: Pick<Sugestao, 'tipo' | 'trava' | 'novoMes'>, nova?: Ferramenta) => s.tipo === 'rolagem' && (!(nova ?? novaDe(s.trava.ferramenta)) || !s.novoMes);
+function ehEstrutura(f: Ferramenta) { return f === 'acumulador' || f === 'knockin'; }
+/** sair e entrar juntos na B3: a ordem é pela diferença dos dois preços. No termo só há a saída. */
+export const porDiferenca = (s: Pick<SolicitacaoMesa, 'tipo' | 'novaFerramenta'>) => s.tipo === 'rolagem' && s.novaFerramenta !== 'termo';
 export const retratoDaTrava = (t: Trava) => ({
   mes: t.mesVencimento, ferramenta: t.ferramenta, contraparte: t.contraparte, valorTravado: t.valorTravado,
   ...(t.lote && { lotes: textoLotes(t) }), ...(t.fazenda && { fazenda: t.fazenda }), ...(t.ferramenta === 'knockin' && { put: t.valorTravado, call: t.call, barreira: t.barreira }),
@@ -137,16 +177,26 @@ export function pernas(s: SolicitacaoMesa): Perna[] {
   if (s.ferramenta === 'knockin')
     p.push({ fase: 'sair', codigo: sai, contratos, texto: s.call ? `Desmontar a fence em ${sai}: vender a put ${nivelBR(s.put ?? s.valorTravado)} e comprar a call ${nivelBR(s.call)}${s.barreira ? ` (KI ${nivelBR(s.barreira)})` : ''}` : `Desmontar a fence em ${sai} (put ${nivelBR(s.valorTravado)})` });
   else p.push({ fase: 'sair', lado: 'Comprar', codigo: sai, contratos, texto: `Comprar ${sai}` });
-  if (s.tipo === 'rolagem' && s.novoMes) {
+  // o termo é fechado com o frigorífico: a mesa só faz a saída
+  if (porDiferenca(s) && s.novoMes) {
     const entra = codigoB3(s.novoMes);
-    p.push(!s.novaFerramenta ? { fase: 'entrar', codigo: entra, contratos, texto: `entrar em ${entra} (falta escolher a ferramenta)` } : ehEstrutura(s.novaFerramenta)
-      ? { fase: 'entrar', codigo: entra, contratos, texto: `Montar ${nomeFerramenta(s.novaFerramenta)} em ${entra} (ver observação)` }
+    p.push(!s.novaFerramenta ? { fase: 'entrar', codigo: entra, contratos, texto: `entrar em ${entra} (falta escolher a operação)` } : ehEstrutura(s.novaFerramenta)
+      ? { fase: 'entrar', codigo: entra, contratos, texto: `Montar ${nomeFerramenta(s.novaFerramenta)} em ${entra}${textoNiveis(s)}` }
       : { fase: 'entrar', lado: 'Vender', codigo: entra, contratos, texto: `Vender ${entra}` });
   }
   return p;
 }
-export const textoOrdem = (s: Pick<SolicitacaoMesa, 'ordem' | 'limite' | 'tipo'>) => (s.ordem === 'mercado' ? 'A mercado'
-  : s.tipo === 'rolagem' ? `Diferença mínima de R$ ${nivelBR(s.limite ?? 0)}/@` : `Até R$ ${nivelBR(s.limite ?? 0)}/@`);
+function textoNiveis({ nova: n, novaFerramenta: f }: SolicitacaoMesa): string {
+  if (!n?.valor) return ' (ver observação)';
+  const x = f === 'acumulador' ? [`fixação ${nivelBR(n.valor)}`, n.gatilho && `gatilho ${nivelBR(n.gatilho)}`, n.inicio && `de ${br(n.inicio)}`]
+    : [`put ${nivelBR(n.valor)}`, n.call && `call ${nivelBR(n.call)}`, n.barreira && `KI ${nivelBR(n.barreira)}`];
+  return `: ${[...x, n.expiracao && `até ${br(n.expiracao)}`].filter(Boolean).join(', ')}`;
+}
+/** Tudo o que o pedido faz, com o que fica fora da mesa. */
+export const oQueFazer = (s: SolicitacaoMesa): string[] => [...pernas(s).map((p) => p.texto),
+  ...(s.tipo === 'rolagem' && s.novaFerramenta === 'termo' && s.novoMes ? [`fechar termo para ${s.novoMes.split('-').reverse().join('/')}${s.novoBanco ? ` com ${s.novoBanco}` : ''}${s.nova?.valor ? ` a ${nivelBR(s.nova.valor)}` : ''} (fora da mesa)`] : [])];
+export const textoOrdem = (s: Pick<SolicitacaoMesa, 'ordem' | 'limite' | 'tipo' | 'novaFerramenta'>) => (s.ordem === 'mercado' ? 'A mercado'
+  : porDiferenca(s) ? `Diferença mínima de R$ ${nivelBR(s.limite ?? 0)}/@` : `Até R$ ${nivelBR(s.limite ?? 0)}/@`);
 
 /** Totais por banco e operação, para a mesa conferir a boleta. */
 export function resumoDaMesa(lista: SolicitacaoMesa[]) {
@@ -167,8 +217,10 @@ export function textoParaMesa(lista: SolicitacaoMesa[], hoje: string): string {
   const linhas = [`Solicitação de operações à mesa, ${br(hoje)}`, ''];
   for (const s of lista) {
     const n = saldoDaMesa(s) || s.contratos;
-    linhas.push(`Nº ${s.numero} · ${NOME_PEDIDO[s.tipo]} · ${s.lote ?? s.lotes ?? 'sem lote'} · ${s.contraparte}${s.novoBanco && s.novoBanco !== s.contraparte ? ` para ${s.novoBanco}` : ''}`,
+    linhas.push(`Nº ${s.numero} · ${NOME_PEDIDO[s.tipo]} · ${s.lote ?? s.lotes ?? 'sem lote'} · ${s.contraparte}${porDiferenca(s) && s.novoBanco && s.novoBanco !== s.contraparte ? ` para ${s.novoBanco}` : ''}`,
       ...pernas(s).map((p) => `  ${p.texto}: ${n} ${n === 1 ? 'contrato' : 'contratos'} (${(n * ARROBAS_POR_CONTRATO).toLocaleString('pt-BR')} @)`),
+      ...oQueFazer(s).slice(pernas(s).length).map((x) => `  Depois, ${x}.`),
+      ...(s.acumulador ? [`  Acumulador: ${textoAcumulador(s.acumulador)}.`] : []),
       `  ${textoOrdem(s)}. Executar em ${br(s.executarEm)}.${s.observacao ? ` ${s.observacao}` : ''}`, '');
   }
   return [...linhas, 'Por favor, devolver com o nº, a data, os contratos e o preço de cada operação.'].join('\n');

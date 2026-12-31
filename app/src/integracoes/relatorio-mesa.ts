@@ -1,6 +1,6 @@
 /** PDF que vai para a mesa: o que executar na B3, com espaço para devolver o preço. */
 import { ARROBAS_POR_CONTRATO } from '../dominio/venda/trava';
-import { NOME_PEDIDO, pernas, resumoDaMesa, saldoDaMesa, textoOrdem, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
+import { NOME_PEDIDO, oQueFazer, porDiferenca, resumoDaMesa, saldoDaMesa, textoAcumulador, textoOrdem, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
 import { nomeFerramenta } from '../dominio/venda/plataforma';
 import { brl, dataBR, num } from '../ui/formato';
 
@@ -39,8 +39,8 @@ export async function pdfMesa(lista: SolicitacaoMesa[], p: { hoje: string; quem:
       columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 28 }, 2: { cellWidth: 42 }, 4: { halign: 'right', cellWidth: 19 }, 5: { cellWidth: 26 }, 6: { cellWidth: 20 }, 7: { cellWidth: 18 }, 8: { cellWidth: 19 }, 9: { cellWidth: 20 }, 10: { cellWidth: 20 } },
       body: seus.map((s) => {
         const n = saldoDaMesa(s) || s.contratos;
-        return [String(s.numero), s.lote ?? s.lotes ?? '-', `${s.contraparte}${s.novoBanco && s.novoBanco !== s.contraparte ? ` para ${s.novoBanco}` : ''}\n${nomeFerramenta(s.ferramenta)} a ${brl(s.valorTravado)}/@`,
-          pernas(s).map((x) => x.texto).join('\n') + (s.observacao ? `\nObs.: ${s.observacao}` : ''), `${num(n, 0)}\n${num(n * ARROBAS_POR_CONTRATO, 0)} @`, textoOrdem(s), dataBR(s.executarEm), '', '', '', ...(rola ? [''] : [])];
+        return [String(s.numero), s.lote ?? s.lotes ?? '-', `${s.contraparte}${porDiferenca(s) && s.novoBanco && s.novoBanco !== s.contraparte ? ` para ${s.novoBanco}` : ''}\n${nomeFerramenta(s.ferramenta)} a ${brl(s.valorTravado)}/@${s.acumulador ? `\n${textoAcumulador(s.acumulador)}` : ''}`,
+          oQueFazer(s).join('\n') + (s.observacao ? `\nObs.: ${s.observacao}` : ''), `${num(n, 0)}\n${num(n * ARROBAS_POR_CONTRATO, 0)} @`, textoOrdem(s), dataBR(s.executarEm), '', '', '', ...(rola ? [''] : [])];
       }) });
     fim();
   }

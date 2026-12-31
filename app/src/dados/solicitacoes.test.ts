@@ -5,7 +5,7 @@ import { cancelarSolicitacao, lancarExecucao, marcarEnviadas, salvarSolicitacoes
 import { desfazerLiquidacao, excluirVenda } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
 import { conferencias, contratosAbertos, type Lote, type Trava } from '../dominio/venda/plataforma';
-import { contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, sugestoes, textoParaMesa, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
+import { type OperacaoNova, contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, sugestoes, textoParaMesa, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
 import { pdfMesa } from '../integracoes/relatorio-mesa';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
@@ -90,9 +90,44 @@ describe('solicitação à mesa', () => {
   it('fence: a nova estrutura é escolhida por quem pede', async () => {
     const f = trava({ ferramenta: 'knockin', call: 430, barreira: 450 }), db = await montar({ ferramenta: 'knockin', call: 430, barreira: 450 });
     expect([pedeSozinha({ tipo: 'rolagem', trava: f, novoMes: '2027-04' }), pedeSozinha({ tipo: 'rolagem', trava: trava(), novoMes: '2027-04' })]).toEqual([true, false]);
-    await expect(salvarSolicitacoes(db, u, [pedido(f)], hoje)).rejects.toThrow('nova ferramenta');
-    await expect(salvarSolicitacoes(db, u, [{ ...pedido(f), novaFerramenta: 'knockin' }], hoje)).rejects.toThrow('níveis');
+    await expect(salvarSolicitacoes(db, u, [pedido(f)], hoje)).rejects.toThrow('nova operação');
+    await expect(salvarSolicitacoes(db, u, [{ ...pedido(f), novaFerramenta: 'knockin' }], hoje)).rejects.toThrow('a put');
     await salvarSolicitacoes(db, u, [{ ...pedido(f), novaFerramenta: 'ndf' }], hoje);
+  });
+
+  it('do acumulador, a rolagem é uma operação nova e guarda contratado, fixado e previsto', async () => {
+    const x: Partial<Trava> = { ferramenta: 'acumulador', lote: 'ROO-1', porLote: undefined, gatilho: 380, inicio: '2026-12-14', expiracao: '2026-12-18' };
+    const t = trava(x), db = await montar(x);
+    // 5 pregões, 2 contratos por dia: dobra, dobra, simples, simples e nada = 12
+    await db.fechamentosB3.bulkAdd([405, 405, 395, 395, 370].map((ajuste, k) => ({ id: `2026-12-${14 + k}`, contratos: { BGIF27: { ajuste } }, sincronizado: 1 as const })));
+    const p = { tipo: 'rolagem' as const, trava: t, novoMes: '2027-04' };
+    expect([pedeSozinha(p), pedeSozinha(p, 'ndf'), pedeSozinha({ ...p, novoMes: undefined }, 'ndf')]).toEqual([true, false, true]);
+    await expect(salvarSolicitacoes(db, u, [pedido(t)], hoje)).rejects.toThrow('nova operação');
+    const com = (nova: OperacaoNova): SolicitacaoMesa => ({ ...pedido(t), contratos: 5, novaFerramenta: 'acumulador', nova });
+    await expect(salvarSolicitacoes(db, u, [com({ valor: 400, gatilho: 410 })], hoje)).rejects.toThrow('menor que o preço');
+    await salvarSolicitacoes(db, u, [com({ valor: 400, gatilho: 390, inicio: '2027-01-04', call: 9 })], hoje);
+    const s = (await db.solicitacoes.get('s1'))!;
+    expect(s.acumulador).toMatchObject({ contratado: 10, fixado: 12, correndo: false });
+    expect(textoParaMesa([s], hoje)).toContain('contratado 10, fixado 12');
+    expect(pernas(s)[1].texto).toBe('Montar Acumulador em BGIJ27: fixação 400,00, gatilho 390,00, de 04/01/2027');
+    await marcarEnviadas(db, u, ['s1']);
+    // a mesa fechou em outro nível: vale o que ela devolveu, sem sobra da fence
+    const id = await lancarExecucao(db, u, 's1', { data: '2026-12-29', contratos: 5, preco: 390, novoValor: 401, nova: { ...s.nova, gatilho: 391 } });
+    const nova = (await db.travas.get(id!))!;
+    expect(nova).toMatchObject({ ferramenta: 'acumulador', valorTravado: 401, gatilho: 391, inicio: '2027-01-04', contratos: 5, rolagemDe: 't' });
+    expect([nova.call, nova.acumulado]).toEqual([undefined, undefined]);
+  });
+
+  it('para termo, a mesa só faz a saída e o banco antigo não vira frigorífico', async () => {
+    const t = trava({ lote: 'ROO-1', porLote: undefined }), db = await montar({ lote: 'ROO-1', porLote: undefined });
+    const s = solicitacaoDaTrava(t, { id: 's1', tipo: 'rolagem', novoMes: '2027-04', novaFerramenta: 'termo', hoje, todas: [] });
+    await expect(salvarSolicitacoes(db, u, [{ ...s, ordem: 'limite', limite: -3 }], hoje)).rejects.toThrow('preço máximo');
+    await salvarSolicitacoes(db, u, [s], hoje);
+    expect(pernas(s).map((x) => x.texto)).toEqual(['Comprar BGIF27']);
+    expect(textoParaMesa([s], hoje)).toContain('fechar termo para 04/2027 (fora da mesa)');
+    await marcarEnviadas(db, u, ['s1']);
+    const id = await lancarExecucao(db, u, 's1', { data: '2026-12-29', contratos: 10, preco: 390, novoValor: 395 });
+    expect(await db.travas.get(id!)).toMatchObject({ ferramenta: 'termo', contraparte: '', valorTravado: 395 });
   });
 
   it('relatório: soma por banco e operação, e a fence sai desmontando as opções', async () => {

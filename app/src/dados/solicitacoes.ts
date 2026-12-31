@@ -6,7 +6,7 @@ import { podeMexer } from '../dominio/acessos';
 import { hojeISO } from '../dominio/compra/datas';
 import type { Usuario } from '../dominio/compra/tipos';
 import { comFechamentos } from '../dominio/venda/derivativo';
-import { retratoDaTrava, saldoDaMesa, validarSolicitacao, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
+import { type OperacaoNova, niveisDaNova, retratoDaTrava, retratoDoAcumulador, saldoDaMesa, validarSolicitacao, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
 
 const agora = () => new Date().toISOString();
 const exigir = (u: Usuario) => { if (!podeMexer(u, 'travas')) throw new ErroDeRegra(['Seu acesso não permite mexer nas solicitações. Peça ao Gestor.']); };
@@ -28,7 +28,7 @@ export async function salvarSolicitacoes(db: BancoLocal, u: Usuario, lista: Soli
       const e = validarSolicitacao(s, viva, todas, hoje);
       if (e.length) { erros.push(...(lista.length > 1 ? e.map((x) => `${s.lote ?? t?.lote ?? s.contraparte}: ${x}`) : e)); continue; }
       const numero = antes?.numero ?? Math.max(0, ...todas.map((x) => x.numero)) + 1;
-      await db.solicitacoes.put({ ...s, ...retratoDaTrava(viva!), numero, situacao: 'pendente', execucoes: [], ...(antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id }), sincronizado: 0 });
+      await db.solicitacoes.put({ ...s, ...retratoDaTrava(viva!), acumulador: retratoDoAcumulador(viva!, fechamentos, hoje), numero, situacao: 'pendente', execucoes: [], ...(antes ? { alteradoEm: agora(), alteradoPor: u.id } : { criadoEm: agora(), criadoPor: u.id }), sincronizado: 0 });
     }
     if (erros.length) throw new ErroDeRegra(erros);
   });
@@ -53,7 +53,7 @@ export async function cancelarSolicitacao(db: BancoLocal, u: Usuario, id: string
 }
 
 /** A mesa executou: grava na trava e baixa o pedido, junto. Pode ser parcial. */
-export async function lancarExecucao(db: BancoLocal, u: Usuario, id: string, x: { data: string; contratos: number; preco?: number; novoValor?: number }): Promise<string | undefined> {
+export async function lancarExecucao(db: BancoLocal, u: Usuario, id: string, x: { data: string; contratos: number; preco?: number; novoValor?: number; nova?: OperacaoNova }): Promise<string | undefined> {
   exigir(u);
   return db.transaction('rw', db.solicitacoes, db.travas, db.fechamentosB3, async () => {
     const s = await ler(db, id);
@@ -67,7 +67,7 @@ export async function lancarExecucao(db: BancoLocal, u: Usuario, id: string, x: 
     if (s.tipo === 'liquidacao') await liquidarTrava(db, u, t.id, { data: x.data, contratos: x.contratos, preco: x.preco, tipo: 'liquidacao', ...(s.lote && { lote: s.lote }) });
     else novaTravaId = await rolarTrava(db, u, t.id, {
       data: x.data, contratos: x.contratos, precoSaida: x.preco, soLote: s.lote,
-      nova: { mesVencimento: s.novoMes!, valorTravado: x.novoValor ?? 0, ferramenta: s.novaFerramenta ?? 'ndf', contraparte: s.novoBanco ?? s.contraparte, base: t.base, angus: t.angus, bonificacoes: t.bonificacoes },
+      nova: { mesVencimento: s.novoMes!, valorTravado: x.novoValor ?? 0, ferramenta: s.novaFerramenta ?? 'ndf', contraparte: s.novoBanco ?? (s.novaFerramenta === 'termo' ? '' : s.contraparte), base: t.base, angus: t.angus, bonificacoes: t.bonificacoes, ...niveisDaNova(s.novaFerramenta ?? 'ndf', x.nova ?? s.nova) },
     });
     const feita = (await db.travas.get(t.id))!.liquidacoes.at(-1)!;
     const depois: SolicitacaoMesa = { ...s, execucoes: [...s.execucoes, { id: feita.id, data: x.data, contratos: x.contratos, preco: x.preco!, ...(novaTravaId && { novoValor: x.novoValor, novaTravaId }) }] };

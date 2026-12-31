@@ -4,7 +4,7 @@ import { ErroDeRegra } from './compra';
 import { novoId } from './oportunidades';
 import { podeMexer } from '../dominio/acessos';
 import { hojeISO } from '../dominio/compra/datas';
-import { comFechamentos } from '../dominio/venda/derivativo';
+import { comFechamentos, validarDerivativo } from '../dominio/venda/derivativo';
 import { igual, juntar } from './sincronizacao';
 import type { ParceiroBP, Usuario } from '../dominio/compra/tipos';
 import { nomeFrigorifico, type FrigorificoLido } from '../dominio/venda/frigorificos';
@@ -180,7 +180,7 @@ export async function desfazerLiquidacao(db: BancoLocal, u: Usuario, id: string,
 export async function rolarTrava(
   db: BancoLocal, u: Usuario, id: string,
   p: { data: string; contratos: number; precoSaida?: number; /** rola só a parte deste lote */ soLote?: string;
-    nova: Pick<Trava, 'mesVencimento' | 'valorTravado' | 'ferramenta' | 'contraparte' | 'base' | 'angus' | 'bonificacoes' | 'custoOpcao'> },
+    nova: Pick<Trava, 'mesVencimento' | 'valorTravado' | 'ferramenta' | 'contraparte' | 'base' | 'angus' | 'bonificacoes' | 'custoOpcao' | 'gatilho' | 'porDia' | 'inicio' | 'expiracao' | 'call' | 'barreira' | 'fechamento'> },
 ): Promise<string> {
   exigir(u, 'travas');
   return db.transaction('rw', db.travas, db.fechamentosB3, async () => {
@@ -190,6 +190,8 @@ export async function rolarTrava(
     validarLiquidacao(t, { data: p.data, contratos: p.contratos, preco: p.precoSaida, tipo: 'rolagem' });
     if (!p.nova.mesVencimento || p.nova.mesVencimento <= t.mesVencimento) throw new ErroDeRegra(['O novo vencimento precisa ser depois do atual.']);
     if (!(p.nova.valorTravado > 0) || (p.nova.ferramenta !== 'termo' && !p.nova.contraparte.trim())) throw new ErroDeRegra(['Informe o valor travado e o banco da nova trava.']);
+    const faltam = validarDerivativo({ id: '', liquidacoes: [], data: p.data, contratos: p.contratos, ...p.nova });
+    if (faltam.length) throw new ErroDeRegra(faltam);
     const nomes = nomesDeLote(t.lote);
     const rolado = p.soLote && nomes.length > 1 && nomes.includes(normalizarLote(p.soLote)) ? normalizarLote(p.soLote) : undefined;
     // o lote só sai da trava antiga quando a parte dele foi rolada inteira
