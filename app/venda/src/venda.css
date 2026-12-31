@@ -183,6 +183,8 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 .numeros + .tabela-paginada, .numeros + p { margin-top: 20px; }
 .linha-tempo > * { align-content: start; }
 .barra-filtros .btn-sec { justify-content: center; text-align: center; }
+/* sete filtros e o Limpar: duas linhas de quatro */
+@media (min-width: 641px) { .barra-filtros:has(> .filtro:nth-child(7):nth-last-child(2)) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 /* animais na engorda, mês a mês */
 .rolagem-tabela { overflow-x: auto; }

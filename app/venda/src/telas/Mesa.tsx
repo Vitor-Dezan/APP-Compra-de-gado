@@ -35,7 +35,10 @@ const F_PEDIR: Filtro<Linha>[] = [
   { id: 'frigorifico', r: 'Frigorífico', de: frigorificos, sem: 'A definir' }, { id: 'banco', r: 'Banco', de: (l) => [l.trava.contraparte] },
 ];
 const F_FEITAS: Filtro<SolicitacaoMesa>[] = [
-  { id: 'operacao', r: 'Operação', de: (s) => [NOME_PEDIDO[s.tipo]] }, fTipo((s) => [s.ferramenta]), fMes('Mês que vence', (s) => s.mes), fMeses('novo', 'Novo vencimento', (s) => (s.novoMes ? [s.novoMes] : []), 'Liquidação'), fFazenda((s) => s.fazenda),
+  { id: 'operacao', r: 'Operação', de: (s) => [NOME_PEDIDO[s.tipo]] },
+  { ...fTipo<SolicitacaoMesa>((s) => [s.ferramenta]), r: 'Trava que sai' },
+  { id: 'entra', r: 'Trava que entra', de: (s) => [s.tipo === 'rolagem' ? s.novaFerramenta ?? 'definir' : undefined], nome: (v) => (v === 'definir' ? 'A definir' : nomeFerramenta(v as Ferramenta)), sem: 'Só liquidar' },
+  fMes('Mês que vence', (s) => s.mes), fMeses('novo', 'Novo vencimento', (s) => (s.novoMes ? [s.novoMes] : []), 'Liquidação'), fFazenda((s) => s.fazenda),
   { id: 'banco', r: 'Banco', de: (s) => [s.contraparte] },
 ];
 
