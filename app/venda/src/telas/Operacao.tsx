@@ -67,9 +67,9 @@ export default function Operacao({ d }: { d: DadosVenda }) {
         <p className="sub">Da compra do gado até o embarque. Clique para abrir cada etapa.</p>
         <ol className="historia">{passos.map((p, i) => <li key={i} className={p.previsto ? 'previsto' : ''}>
           <time dateTime={p.data}>{dataBR(p.data)}</time>
-          <div><b>{p.rota ? <Link to={p.rota}>{p.titulo}</Link> : p.titulo}</b>{p.previsto && <em>previsto</em>}<span>{p.detalhe}</span></div>
+          <div><b>{p.rota ? <Link to={p.rota}>{p.titulo}</Link> : p.titulo}</b>{p.previsto && <em> previsto</em>}<span>{p.detalhe}</span></div>
         </li>)}</ol>
-        {!passos.some((p) => p.titulo === 'Compra do gado') && <p className="sub">A compra não aparece porque esta trava e o lote não estão ligados a uma compra do aplicativo.</p>}
+        {!passos.some((p) => p.titulo === 'Compra do gado') && <p className="sub">A compra deste gado não está na plataforma. A história começa pela chegada na fazenda ou pela trava.</p>}
       </section>
     </>
   );

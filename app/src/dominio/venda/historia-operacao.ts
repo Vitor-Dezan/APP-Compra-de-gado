@@ -26,9 +26,14 @@ export function historiaDaOperacao(p: { trava: Trava; lote?: string; travas: Tra
   const seus = acharLote(nomes, p.lotes);
   const passos: Omit<Passo, 'previsto'>[] = [];
 
-  const compras = new Set([...corrente.map((x) => x.posicaoId), ...seus.map((l) => l.posicaoId)].filter(Boolean));
-  for (const c of p.posicoes) if (compras.has(c.id)) passos.push({ data: c.dataLancada, titulo: 'Compra do gado', rota: `/compras/${encodeURIComponent(c.id)}`,
-    detalhe: junta(c.fornecedor, `${n(c.cabecas)} cabeças`, `${c.sexo} ${c.raca}`, c.arrobaMedia && `${n(c.arrobaMedia, 1)} @ por cabeça`, c.valorCompra && `R$ ${n(c.valorCompra, 2)}/@`) });
+  // ligada pelo vínculo; sem ele, pelo número do pedido; por último, pelo nome do lote (as da planilha)
+  const ligadas = new Set([...corrente.map((x) => x.posicaoId), ...seus.map((l) => l.posicaoId)].filter(Boolean));
+  const pedidos = new Set(corrente.map((x) => x.pedido).filter(Boolean));
+  const compras = [(c: Posicao) => ligadas.has(c.id), (c: Posicao) => pedidos.has(c.pedido), (c: Posicao) => nomesDeLote(c.lote).some((x) => nomes.includes(x))]
+    .map((bate) => p.posicoes.filter(bate)).find((x) => x.length) ?? [];
+  for (const c of compras) passos.push({ data: c.dataLancada, titulo: 'Compra do gado', rota: `/compras/${encodeURIComponent(c.id)}`,
+    detalhe: junta(c.pedido && `pedido ${c.pedido}`, c.fornecedor, `${n(c.cabecas)} cabeças`, `${c.sexo} ${c.raca}`, c.arrobaMedia && `${n(c.arrobaMedia, 1)} @ por cabeça`, c.valorCompra && `R$ ${n(c.valorCompra, 2)}/@`) });
+  for (const l of seus) { const m = l.multbovinos; if (m?.dataEntrada) passos.push({ data: m.dataEntrada, titulo: 'Chegada na fazenda', rota: `/lotes/${l.id}`, detalhe: junta(l.nome, m.pesoInicialKg && `${n(m.pesoInicialKg)} kg`) }); }
   for (const l of seus) if (l.engordaData) passos.push({ data: l.engordaData, titulo: 'Entrada na engorda', rota: `/lotes/${l.id}`, detalhe: junta(l.nome, `${n(l.cabecas)} cabeças`, l.engordaPesoKg && `${n(l.engordaPesoKg)} kg`) });
 
   corrente.forEach((x, i) => {

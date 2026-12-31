@@ -178,6 +178,15 @@ describe('solicitação à mesa', () => {
       ['2026-11-01', 'Entrada na engorda', false], ['2026-12-30', 'Solicitação 7: rolagem', false], ['2027-01-31', 'Vencimento da trava', true], ['2027-04-30', 'Embarque programado', true]]);
   });
 
+  it('sem vínculo, acha a compra pelo pedido e depois pelo nome do lote; a chegada vem do Multbovinos', () => {
+    const lote = { id: 'l1', nome: 'ROO-1', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 100, engordaGmd: 1, engordaDias: 180, rc: 0.55, engordaData: '2026-11-01', engordaPesoKg: 400, multbovinos: { em: hoje, cabecas: 100, dataEntrada: '2026-07-10', pesoInicialKg: 251 } } as Lote;
+    const c = { origem: 'planilha', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 100, arrobasAbate: 20, dias: 200, percentual: 0.8 } as const;
+    const posicoes = [{ ...c, id: 'p', dataLancada: '2026-07-01', pedido: '45' }, { ...c, id: 'n', dataLancada: '2026-07-02', lote: 'ROO-9 / roo-1' }, { ...c, id: 'x', dataLancada: '2026-07-03', lote: 'ROO-11' }];
+    const ver = (x: Partial<Trava>) => { const t = trava({ lote: 'ROO-1', ...x }); return historiaDaOperacao({ trava: t, travas: [t], posicoes, lotes: [lote], feitos: [], solicitacoes: [], hoje }).slice(0, 2).map((p) => [p.data, p.titulo, p.rota]); };
+    expect(ver({ pedido: '45' })).toEqual([['2026-07-01', 'Compra do gado', '/compras/p'], ['2026-07-10', 'Chegada na fazenda', '/lotes/l1']]);
+    expect(ver({ pedido: '46' })[0]).toEqual(['2026-07-02', 'Compra do gado', '/compras/n']);
+  });
+
   it('sem valor definido, diz como a operação nova sai; o ajuste usa o último preço da B3', () => {
     const s = pedido(trava());
     expect([valorDaNova(s), valorDaNova({ ...s, ordem: 'limite' }), valorDaNova({ ...s, novaFerramenta: 'termo' }), valorDaNova({ ...s, novaFerramenta: 'termo', nova: { valor: 395 } })]).toEqual(['A mercado', 'Pela diferença', 'A definir', 'R$ 395,00']);
