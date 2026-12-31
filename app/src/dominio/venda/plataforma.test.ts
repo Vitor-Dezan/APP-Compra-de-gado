@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { estimarAparte } from '../compra/aparte';
 import { diasEntre } from '../compra/datas';
-import { loteDaPosicao, comMultbovinos, apartesDaCompra, avaliarNivel, caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, idEscolhaAparte, juntarPosicoes, mudancasDaPosicao, posicoesDaCompra, precoFinalTrava, repartir, resultadoTrava, situacaoTrava, type CompraDoApp, type Lote, type Posicao, type Trava } from './plataforma';
+import { ajustesDoCaixa, dataNoCaixa, loteDaPosicao, comMultbovinos, apartesDaCompra, avaliarNivel, caixaPorMes, conferencias, contaLote, contaPosicao, contratosAbertos, exposicao, idEscolhaAparte, juntarPosicoes, mudancasDaPosicao, posicoesDaCompra, precoFinalTrava, repartir, resultadoTrava, situacaoTrava, type CompraDoApp, type Lote, type Posicao, type Trava } from './plataforma';
 import { lerPlanilha } from './planilha';
 import { animaisDoRelatorio, resumirLotes } from '../../integracoes/multbovinos-lotes';
 import type { Oportunidade } from '../compra/tipos';
@@ -179,6 +179,16 @@ describe('lotes, exposição, avisos e caixa', () => {
     expect(m.vendas).toBeCloseTo(contaLote(l).arrobas * 400, 4);
     expect(caixaPorMes([lote({ acerto: 5 })], [t], '2027-01')[0].vendas).toBe(5);
     expect(caixaPorMes([l], [], '2027-01')[0].lotesSemPreco).toBe(1);
+  });
+  it('o ajuste do derivativo entra no caixa no dia útil seguinte (D+1)', () => {
+    expect(['2026-12-31', '2027-01-08', '2027-01-13', '2027-04-30'].map(dataNoCaixa)).toEqual(['2027-01-04', '2027-01-11', '2027-01-14', '2027-05-03']);
+    const liq = (id: string, data: string) => ({ id, data, contratos: 1, preco: 374, tipo: 'liquidacao' as const });
+    const t = trava({ liquidacoes: [liq('a', '2026-12-29'), liq('b', '2026-12-31')] });
+    // vendido a 364 e encerrado a 374: 1 contrato de 330 @ paga R$ 3.300
+    expect(caixaPorMes([], [t], '2026-12').map((m) => [m.mes, m.ajustes])).toEqual([['2026-12', -3300], ['2027-01', -3300]]);
+    // executada em dezembro, aparece em janeiro mesmo com o caixa começando em janeiro
+    expect(caixaPorMes([], [t], '2027-01')).toHaveLength(1);
+    expect(ajustesDoCaixa([{ ...t, ferramenta: 'termo' }])).toEqual([]);
   });
 });
 

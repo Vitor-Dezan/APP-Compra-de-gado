@@ -920,7 +920,15 @@ export function conferencias(posicoes: Posicao[], lotes: Lote[], travas: Trava[]
 
 export interface MesCaixa { mes: string; vendas: number; lotesSemPreco: number; ajustes: number }
 
-/** Recebimento das vendas e ajustes das travas financeiras, por mês. */
+/** D+1: o derivativo executado num dia é pago ou recebido no dia útil seguinte. */
+export const dataNoCaixa = (execucao: string) => somarPrazo(execucao, { dias: 1, uteis: true });
+export interface AjusteCaixa { trava: Trava; liquidacao: Liquidacao; data: string; valor: number }
+/** Cada liquidação ou rolagem com o dia em que entra no caixa. O termo não tem ajuste. */
+export const ajustesDoCaixa = (travas: Trava[]): AjusteCaixa[] => travas.flatMap((t) => (t.ferramenta === 'termo' ? [] : t.liquidacoes.map((q) => ({
+  trava: t, liquidacao: q, data: dataNoCaixa(q.data), valor: resultadoTrava({ ...t, liquidacoes: [q] }),
+})))).sort((a, b) => a.data.localeCompare(b.data));
+
+/** Recebimento das vendas e ajustes das travas financeiras, por mês em que o dinheiro entra ou sai. */
 export function caixaPorMes(lotes: Lote[], travas: Trava[], desde: string, travasDoAjuste = travas): MesCaixa[] {
   const m = new Map<string, MesCaixa>();
   const doMes = (mes: string) => m.get(mes) ?? m.set(mes, { mes, vendas: 0, lotesSemPreco: 0, ajustes: 0 }).get(mes)!;
@@ -932,9 +940,9 @@ export function caixaPorMes(lotes: Lote[], travas: Trava[], desde: string, trava
     if (v == null) doMes(mes).lotesSemPreco++;
     else doMes(mes).vendas += v;
   }
-  for (const t of travasDoAjuste) for (const q of t.liquidacoes) {
-    const mes = q.data.slice(0, 7);
-    if (mes >= desde) doMes(mes).ajustes += resultadoTrava({ ...t, liquidacoes: [q] });
+  for (const a of ajustesDoCaixa(travasDoAjuste)) {
+    const mes = a.data.slice(0, 7);
+    if (mes >= desde && a.valor) doMes(mes).ajustes += a.valor;
   }
   return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes));
 }
