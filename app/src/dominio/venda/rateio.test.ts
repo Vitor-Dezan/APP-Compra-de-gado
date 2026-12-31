@@ -4,7 +4,7 @@ import { BancoLocal } from '../../dados/banco-local';
 import { desfazerLiquidacao, liquidarTrava, rolarTrava } from '../../dados/venda';
 import type { Usuario } from '../compra/tipos';
 import { contaLote, contratosDoLote, textoLotes, type Lote, type Trava } from './plataforma';
-import { comLotes, dividirPorIgual, linhasDaTrava } from './rateio';
+import { comLotes, dividirPorIgual, excessoDoLote, linhasDaTrava } from './rateio';
 
 const u = { id: 'u', nome: 'U', perfis: ['financeiro'] } as unknown as Usuario;
 const trava: Trava = { id: 't', data: '2026-12-28', mesVencimento: '2027-06', ferramenta: 'ndf', contraparte: 'Banco', contratos: 10, valorTravado: 400, liquidacoes: [] };
@@ -39,6 +39,28 @@ describe('contratos por lote', () => {
     expect(contaLote(lote('ROO-2'), [dividida, outra])).toMatchObject({ contratosTravados: 8, precoTravado: 350 });
     // trava antiga, sem a divisão, continua por igual
     expect(contaLote(lote('ROO-1'), [{ ...dividida, porLote: undefined }]).contratosTravados).toBe(5);
+  });
+  it('acumulador divide o que fixou até hoje, e a divisão acompanha os próximos pregões', () => {
+    const a: Trava = { ...trava, ferramenta: 'acumulador', contratos: 9, acumulado: 4730 / 330, acumulando: true, lote: 'ROO-1' };
+    expect(comLotes(a, [{ lote: 'ROO-1', contratos: 5 }, { lote: 'ROO-2', contratos: 4 }]).erros).toEqual(['Os lotes somam 9 contratos e a trava tem 14,3 fixados até hoje.']);
+    const r = comLotes(a, [{ lote: 'ROO-1', contratos: 9 }, { lote: 'ROO-2', contratos: 5.3 }]);
+    expect(r.erros).toEqual([]);
+    expect(linhasDaTrava(r.trava).map((l) => l.contratos)).toEqual([9, 5.3]);
+    expect(textoLotes(r.trava)).toBe('ROO-1 (9) / ROO-2 (5,3)');
+    // nada se perde no arredondamento
+    expect(abertos(r.trava)[0] + abertos(r.trava)[1]).toBeCloseTo(4730 / 330, 6);
+    // fixou mais: os dois sobem na mesma proporção, e a soma continua fechando na tela
+    const depois = { ...r.trava, acumulado: 16.6 };
+    expect(linhasDaTrava(depois).map((l) => l.contratos)).toEqual([10.4, 6.2]);
+    expect(comLotes(depois, linhasDaTrava(depois)).erros).toEqual([]);
+    expect(dividirPorIgual([{ lote: 'A' }, { lote: 'B' }], 14.3, 1).map((l) => l.contratos)).toEqual([7.2, 7.1]);
+    // o que passa do que o lote vende pode ir para outro
+    const l = lote('ROO-1'), precisa = Math.round(contaLote(l).contratos * 10) / 10;
+    const x = excessoDoLote(a, [l], [])!;
+    expect(x.precisa).toBe(precisa);
+    expect(x.precisa + x.sobra).toBeCloseTo(14.3, 6);
+    expect(excessoDoLote({ ...a, acumulado: 1 }, [l], [])).toBeUndefined();
+    expect(excessoDoLote({ ...a, acumulado: undefined }, [l], [])).toBeUndefined();
   });
   it('liquidar um lote não mexe no outro nem passa da parte dele', async () => {
     const db = await comTrava(dividida);

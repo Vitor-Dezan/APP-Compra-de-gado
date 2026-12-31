@@ -522,10 +522,10 @@ export function partesDaTrava(t: Pick<Trava, 'lote' | 'porLote'>): number[] | un
   const v = nomesDeLote(t.lote).map((n) => t.porLote?.[n] ?? 0);
   return v.length && v.every((x) => x > 0) ? v : undefined;
 }
-/** contratos que são dos lotes que estão na trava, sem os que saíram com um lote rolado */
+/** contratos que são dos lotes que estão na trava, sem os que saíram com um lote rolado; no acumulador, o fixado até hoje */
 export function contratosADividir(t: Trava): number {
   const nomes = nomesDeLote(t.lote);
-  return t.contratos - t.liquidacoes.reduce((s, l) => { const n = loteDaLiquidacao(l); return s + (n && nomes.length && !nomes.includes(n) ? l.contratos : 0); }, 0);
+  return contratosFixados(t) - t.liquidacoes.reduce((s, l) => { const n = loteDaLiquidacao(l); return s + (n && nomes.length && !nomes.includes(n) ? l.contratos : 0); }, 0);
 }
 /** Parte de um lote. O que ele encerrou sai da parte dele; o que não diz o lote sai de todos. */
 function parteDoLote(t: Trava, lote: string, conta: (l: Liquidacao) => boolean): number {
@@ -536,16 +536,20 @@ function parteDoLote(t: Trava, lote: string, conta: (l: Liquidacao) => boolean):
   const k = nomes.indexOf(nome);
   const fracao = k < 0 ? 1 / Math.max(1, nomes.length) : partes[k] / partes.reduce((s, x) => s + x, 0);
   // o acumulador vai enchendo: cada lote leva a sua proporção do que já foi fixado
-  const total = contratosADividir(t) - t.contratos + contratosFixados(t);
-  return Math.max(0, (total - soma((n) => !n)) * fracao - soma((n) => n === nome));
+  return Math.max(0, (contratosADividir(t) - soma((n) => !n)) * fracao - soma((n) => n === nome));
 }
 /** contratos em aberto de cada lote, quando a trava é dividida entre vários */
 export function contratosDoLote(t: Trava, lote?: string): number {
   const abertos = contratosAbertos(t);
   return lote ? Math.min(abertos, parteDoLote(t, lote, () => true)) : abertos / Math.max(1, nomesDeLote(t.lote).length);
 }
+/** Quantos contratos cada lote tem agora. O acumulador muda a cada pregão: a divisão gravada vale como proporção do fixado. */
+export function partesDeHoje(t: Trava): number[] | undefined {
+  const p = partesDaTrava(t);
+  return p && t.acumulado != null ? repartir(p, Math.round(contratosADividir(t) * 10)).map((x) => x / 10) : p;
+}
 /** "ROO-1 (6) / ROO-2 (4)" */
-export const textoLotes = (t: Trava) => { const p = partesDaTrava(t); return p && p.length > 1 ? nomesDeLote(t.lote).map((n, k) => `${n} (${p[k]})`).join(' / ') : t.lote; };
+export const textoLotes = (t: Trava) => { const p = partesDeHoje(t); return p && p.length > 1 ? nomesDeLote(t.lote).map((n, k) => `${n} (${p[k].toLocaleString('pt-BR')})`).join(' / ') : t.lote; };
 
 export function precoFinalTrava(t: Trava): number {
   return valorFinalArroba({ valorTravado: t.valorTravado, base: (t.base ?? 0) + (t.angus ?? 0), bonificacoes: t.bonificacoes, custoOpcao: t.custoOpcao });
