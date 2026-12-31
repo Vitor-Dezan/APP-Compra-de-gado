@@ -5,7 +5,7 @@ import { cancelarSolicitacao, lancarExecucao, marcarEnviadas, salvarSolicitacoes
 import { desfazerLiquidacao, excluirVenda } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
 import { conferencias, contratosAbertos, type Lote, type Trava } from '../dominio/venda/plataforma';
-import { type OperacaoNova, contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, sugestoes, textoParaMesa, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
+import { type OperacaoNova, mesesDoAbate, contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, sugestoes, textoParaMesa, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
 import { pdfMesa } from '../integracoes/relatorio-mesa';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
@@ -101,6 +101,8 @@ describe('solicitação à mesa', () => {
     expect(r.map((s) => [s.trava.id, s.lote, s.contratos, !!s.decidir])).toEqual([['parte', 'ROO-1', 6, false], ['fora', undefined, 10, true], ['sem', undefined, 10, true], ['parte', 'ROO-2', 4, true], ['acum27', undefined, 3, true]]);
     expect(r[1].decidir).toBe('Vence em 31/12/2026. ROO-242, ROO-244: lote fora da plataforma.');
     expect(r[3].decidir).toContain('ROO-2 tinha embarque em 20/12/2026');
+    // o mês do abate: para onde rola, o embarque do lote, ou nenhum quando o lote não está aqui
+    expect(r.slice(0, 4).map((s) => mesesDoAbate(s, lotes))).toEqual([['2027-03'], [], [], ['2026-12']]);
     // depois de pedida, some; depois de vencida, fica com o motivo
     expect(ver([pedido(ts[0], { tipo: 'liquidacao' })]).some((s) => s.trava.id === 'fora')).toBe(false);
     expect(ver([], '2027-01-04').find((s) => s.trava.id === 'fora')?.impede).toContain('venceu');

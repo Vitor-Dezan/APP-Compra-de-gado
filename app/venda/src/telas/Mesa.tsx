@@ -9,13 +9,13 @@ import { podeMexer } from '../../../src/dominio/acessos';
 import { conferencias, contaLote, contratosAbertos, FERRAMENTAS, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, type Ferramenta, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
 import { codigoB3 } from '../../../src/dominio/venda/derivativo';
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
-import { contratosAPedir, contratosExecutados, impedeSolicitar, NOME_PEDIDO, NOME_SITUACAO, NOME_VALOR, novaDe, oQueFazer, pedeSozinha, porDiferenca, saldoDaMesa, solicitacaoDaTrava, sugestoes, textoOrdem, textoParaMesa, type OperacaoNova, type SolicitacaoMesa, type Sugestao } from '../../../src/dominio/venda/solicitacao';
+import { contratosAPedir, contratosExecutados, impedeSolicitar, mesesDoAbate, NOME_PEDIDO, NOME_SITUACAO, NOME_VALOR, novaDe, oQueFazer, pedeSozinha, porDiferenca, saldoDaMesa, solicitacaoDaTrava, sugestoes, textoOrdem, textoParaMesa, type OperacaoNova, type SolicitacaoMesa, type Sugestao } from '../../../src/dominio/venda/solicitacao';
 import { baixar } from '../../../src/integracoes/arquivo';
 import { useGuardado } from '../../../src/ui/guardado';
 import { brl, dataBR, num } from '../../../src/ui/formato';
 import { TabelaPaginada, type Coluna } from '../../../src/ui/TabelaPaginada';
 import { bancosUsados, fazendaDaTrava, mesBR, nomeFazenda, type DadosVenda } from '../dados';
-import { fFazenda, fMes, fTipo, useFiltros, type Filtro } from '../filtros';
+import { fFazenda, fMes, fMeses, fTipo, useFiltros, type Filtro } from '../filtros';
 import { NiveisDaNova } from './NovaOperacao';
 import { NumerosAcumulador, retrato } from './NumerosAcumulador';
 import { Duplo, Erros, Escolha, EscolhaBanco, Numero, Texto, Tipo, Titulo } from '../ui';
@@ -26,12 +26,13 @@ const quantos = (n: number) => `${num(n, 0)} ${n === 1 ? 'contrato' : 'contratos
 
 const operacao = (s: Sugestao) => (s.decidir ? 'Decidir' : NOME_PEDIDO[s.tipo]);
 const nomeLote = (s: Sugestao) => s.lote ?? (textoLotes(s.trava) || 'Sem lote');
-const F_PEDIR: Filtro<Sugestao & { fazenda?: string }>[] = [
-  { id: 'operacao', r: 'Operação', de: (l) => [operacao(l)] }, fTipo((l) => [l.trava.ferramenta]), fMes('Vencimento atual', (l) => l.trava.mesVencimento), fFazenda((l) => l.fazenda),
+type Linha = Sugestao & { fazenda?: string; abate: string[] };
+const F_PEDIR: Filtro<Linha>[] = [
+  { id: 'operacao', r: 'Operação', de: (l) => [operacao(l)] }, fTipo((l) => [l.trava.ferramenta]), fMes('Mês que vence', (l) => l.trava.mesVencimento), fMeses('abate', 'Mês do abate', (l) => l.abate, 'Sem data de abate'), fFazenda((l) => l.fazenda),
   { id: 'banco', r: 'Banco', de: (l) => [l.trava.contraparte] },
 ];
 const F_FEITAS: Filtro<SolicitacaoMesa>[] = [
-  { id: 'operacao', r: 'Operação', de: (s) => [NOME_PEDIDO[s.tipo]] }, fTipo((s) => [s.ferramenta]), fMes('Vencimento atual', (s) => s.mes), fFazenda((s) => s.fazenda),
+  { id: 'operacao', r: 'Operação', de: (s) => [NOME_PEDIDO[s.tipo]] }, fTipo((s) => [s.ferramenta]), fMes('Mês que vence', (s) => s.mes), fMeses('novo', 'Novo vencimento', (s) => (s.novoMes ? [s.novoMes] : []), 'Liquidação'), fFazenda((s) => s.fazenda),
   { id: 'banco', r: 'Banco', de: (s) => [s.contraparte] },
 ];
 
@@ -50,10 +51,13 @@ export default function Mesa({ d }: { d: DadosVenda }) {
   const [executarEm, setExecutarEm] = useState(d.hoje);
   /** a nova operação das marcadas; vazio = a mesma de cada trava */
   const [destino, setDestino] = useState<Ferramenta>();
+  /** nova operação escolhida na própria linha: vale mais que a das marcadas */
+  const [novas, setNovas] = useState<Record<string, Ferramenta>>({});
+  const escolhida = (s: Sugestao) => novas[s.chave] ?? destino;
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
 
-  const pedir = useMemo(() => sugestoes(conferencias(d.posicoes, d.lotes, d.travas, d.hoje, d.avisosEmbarque, d.fechamentos), d.travas, d.solicitacoes, d.hoje, d.lotes).map((s) => ({ ...s, fazenda: fazendaDaTrava(d, s.trava) })), [d]);
+  const pedir = useMemo(() => sugestoes(conferencias(d.posicoes, d.lotes, d.travas, d.hoje, d.avisosEmbarque, d.fechamentos), d.travas, d.solicitacoes, d.hoje, d.lotes).map((s) => ({ ...s, fazenda: fazendaDaTrava(d, s.trava), abate: mesesDoAbate(s, d.lotes) })), [d]);
   const doStatus = (a: Aba) => d.solicitacoes.filter((s) => (a === 'fim' ? s.situacao === 'lancada' || s.situacao === 'cancelada' : s.situacao === a)).sort((a, b) => (aba === 'fim' ? b.numero - a.numero : a.numero - b.numero));
   const feitas = useMemo(() => doStatus(aba), [d.solicitacoes, aba]); // eslint-disable-line react-hooks/exhaustive-deps
   const fp = useFiltros('mesa.pedir', pedir, F_PEDIR);
@@ -68,38 +72,46 @@ export default function Mesa({ d }: { d: DadosVenda }) {
   const marcar = (k: string) => setMarcadas((m) => { const n = new Set(m); if (!n.delete(k)) n.add(k); return n; });
 
   /** precisa abrir e preencher: não dá para pedir junto com as outras */
-  const preso = (s: Sugestao) => !!s.impede || !!s.decidir || pedeSozinha(s, destino);
+  const preso = (s: Sugestao) => !!s.impede || !!s.decidir || pedeSozinha(s, escolhida(s));
   const chaves = aba === 'pedir' ? fp.filtradas.filter((s) => !preso(s)).map((s) => s.chave) : ff.filtradas.map((s) => s.id);
   const naLista = chaves.filter((k) => marcadas.has(k));
   const escolhidas = feitas.filter((s) => naLista.includes(s.id));
   const caixa = (k: string, rotulo: string, preso?: boolean) => <input type="checkbox" aria-label={`Marcar ${rotulo}`} checked={marcadas.has(k)} disabled={preso} onChange={() => marcar(k)} />;
 
   async function criarMarcadas() {
-    const lista = pedir.filter((s) => naLista.includes(s.chave)).map((s) => ({ ...solicitacaoDaTrava(s.trava, { id: novoId(), tipo: s.tipo, lote: s.lote, novoMes: s.novoMes, novaFerramenta: destino, hoje: d.hoje, todas: d.solicitacoes }), executarEm }));
+    const lista = pedir.filter((s) => naLista.includes(s.chave)).map((s) => ({ ...solicitacaoDaTrava(s.trava, { id: novoId(), tipo: s.tipo, lote: s.lote, novoMes: s.novoMes, novaFerramenta: escolhida(s), hoje: d.hoje, todas: d.solicitacoes }), executarEm }));
     if (await tentar(() => salvarSolicitacoes(banco, u, lista), '')) { trocar('pendente'); setAviso(`${lista.length} ${lista.length === 1 ? 'solicitação criada' : 'solicitações criadas'}. Confira e envie o relatório à mesa.`); }
   }
   async function pdf(lista: SolicitacaoMesa[]) {
     await tentar(async () => { const { pdfMesa } = await import('../../../src/integracoes/relatorio-mesa'); baixar(`Mesa_${d.hoje}.pdf`, new Blob([await pdfMesa(lista, { hoje: d.hoje, quem: u.nome })], { type: 'application/pdf' })); }, 'Relatório baixado.');
   }
 
-  const situacao = (s: Sugestao) => s.impede ?? s.decidir ?? (pedeSozinha(s, destino) ? falta(s) : 'Pode pedir');
-  const textoNova = (s: Sugestao) => { const f = destino ?? novaDe(s.trava.ferramenta); return s.tipo !== 'rolagem' ? '—' : f ? nomeFerramenta(f) : 'Escolher'; };
-  const preencher = (s: Sugestao) => {
+  const situacao = (s: Sugestao) => s.impede ?? s.decidir ?? (pedeSozinha(s, escolhida(s)) ? falta(s) : 'Pode pedir');
+  const textoNova = (s: Sugestao) => { const f = escolhida(s) ?? novaDe(s.trava.ferramenta); return s.tipo !== 'rolagem' ? '—' : f ? nomeFerramenta(f) : 'Escolher'; };
+  const preencher = (s: Sugestao, nova = escolhida(s)) => {
     setErros([]); setAviso('');
-    setForm({ ...solicitacaoDaTrava(s.trava, { id: novoId(), tipo: s.tipo, lote: s.lote, novoMes: s.novoMes, novaFerramenta: destino, hoje: d.hoje, todas: d.solicitacoes }), executarEm });
+    setForm({ ...solicitacaoDaTrava(s.trava, { id: novoId(), tipo: s.tipo, lote: s.lote, novoMes: s.novoMes, novaFerramenta: nova, hoje: d.hoje, todas: d.solicitacoes }), executarEm });
     window.scrollTo(0, 0);
   };
-  const colPedir: Coluna<Sugestao & { fazenda?: string }>[] = [
+  /** NDF e termo ficam na linha; acumulador e fence precisam dos níveis, então abrem o pedido */
+  const escolherNova = (s: Sugestao, f?: Ferramenta) => {
+    if (f === 'acumulador' || f === 'knockin') return preencher(s, f);
+    const { [s.chave]: _, ...resto } = novas;
+    setNovas(f ? { ...resto, [s.chave]: f } : resto);
+    if (f && s.novoMes) setMarcadas((m) => new Set(m).add(s.chave));
+  };
+  const colPedir: Coluna<Linha>[] = [
     ...(mexe ? [{ id: 'marca', titulo: 'Pedir', texto: () => '', celula: (s: Sugestao) => caixa(s.chave, `${operacao(s)} ${nomeLote(s)}`, preso(s)) }] : []),
     { id: 'operacao', titulo: 'Operação', texto: operacao, celula: (s) => (s.decidir && !s.impede && mexe ? <button type="button" className="link" title={s.decidir} onClick={() => preencher(s)}>Decidir</button> : <strong>{operacao(s)}</strong>) },
     { id: 'lote', titulo: 'Lote', texto: nomeLote, celula: (s) => <Duplo a={<Link to={s.rota}>{nomeLote(s)}</Link>} b={nomeFazenda(s.fazenda)} /> },
     { id: 'trava', titulo: 'Trava', texto: (s) => `${s.trava.contraparte} ${nomeFerramenta(s.trava.ferramenta)}`, celula: (s) => <Duplo a={s.trava.contraparte || '—'} b={<Tipo f={s.trava.ferramenta} />} /> },
-    { id: 'meses', titulo: 'Vencimento', texto: (s) => mesBR(s.trava.mesVencimento) + (s.novoMes ? ` para ${mesBR(s.novoMes)}` : '') },
+    { id: 'meses', titulo: 'Vence em', texto: (s) => mesBR(s.trava.mesVencimento) },
+    { id: 'abate', titulo: 'Abate em', texto: (s) => s.abate.map(mesBR).join(', ') || '—' },
+    { id: 'nova', titulo: 'Nova operação', texto: textoNova,
+      celula: (s) => (s.tipo === 'rolagem' && !s.impede && mexe ? <select className="nova-na-linha" aria-label={`Nova operação de ${nomeLote(s)}`} value={escolhida(s) ?? novaDe(s.trava.ferramenta) ?? ''} onChange={(e) => escolherNova(s, (e.target.value || undefined) as Ferramenta | undefined)}>{!novaDe(s.trava.ferramenta) && <option value="">Escolher</option>}{FERRAMENTAS.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select> : s.impede ? '—' : textoNova(s)) },
     { id: 'contratos', titulo: 'Contratos', numero: true, texto: (s) => num(s.contratos, 0) },
     { id: 'acumulador', titulo: 'Acumulador', texto: (s) => { const a = retrato(d, s.trava); return a ? `contratado ${num(a.contratado, 1)}, fixado ${num(a.fixado, 1)}, previsto ${a.previsto != null ? num(a.previsto, 1) : '—'}` : ''; },
       celula: (s) => { const a = retrato(d, s.trava); return a ? <Duplo a={`Fixado ${num(a.fixado, 1)}`} b={`Contratado ${num(a.contratado, 1)} · previsto ${a.previsto != null ? num(a.previsto, 1) : '—'}`} /> : '—'; } },
-    { id: 'nova', titulo: 'Nova operação', texto: textoNova,
-      celula: (s) => (s.tipo === 'rolagem' && !s.impede && mexe ? <button type="button" className="link" title="Abrir e escolher a nova operação" onClick={() => preencher(s)}>{textoNova(s)}</button> : s.impede ? '—' : textoNova(s)) },
     { id: 'valor', titulo: 'Travado a', numero: true, texto: (s) => brl(s.trava.valorTravado) },
     { id: 'obs', titulo: 'Situação', texto: (s) => situacao(s), celula: (s) => (s.impede ? <small>{situacao(s)}</small> : <span className="acoes-linha">{s.decidir ? <small className="motivo">{s.decidir}</small> : situacao(s)}{mexe && <button type="button" className="link" onClick={() => preencher(s)}>Preencher</button>}</span>) },
   ];

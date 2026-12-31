@@ -226,6 +226,12 @@ export function textoParaMesa(lista: SolicitacaoMesa[], hoje: string): string {
   return [...linhas, 'Por favor, devolver com o nº, a data, os contratos e o preço de cada operação.'].join('\n');
 }
 
+/** Meses em que o gado da linha é abatido: o embarque feito ou o programado. */
+export const mesesDoAbate = (s: Pick<Sugestao, 'trava' | 'lote' | 'novoMes'>, lotes: Lote[]): string[] => {
+  if (s.novoMes) return [s.novoMes];
+  const nomes = s.lote ? [normalizarLote(s.lote)] : nomesDeLote(s.trava.lote);
+  return [...new Set(lotes.filter((l) => nomes.includes(normalizarLote(l.nome))).map((l) => (l.embarcadoEm ?? contaLote(l).dataEmbarque).slice(0, 7)))].sort();
+};
 export interface Sugestao { chave: string; rota: string; trava: Trava; tipo: Liquidacao['tipo']; lote?: string; novoMes?: string; contratos: number; impede?: string; /** a conferência não sabe se liquida ou rola: o motivo de estar na lista */ decidir?: string }
 /**
  * O que ainda falta pedir à mesa. Primeiro, o que a conferência manda liquidar

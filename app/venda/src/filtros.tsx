@@ -86,6 +86,7 @@ export function useFiltros<T>(chave: string, linhas: T[], defs: Filtro<T>[]) {
 }
 
 export const fMes = <T,>(r: string, de: (l: T) => string | undefined): Filtro<T> => ({ id: 'mes', r, de: (l) => [de(l)?.slice(0, 7)], nome: mesCurto });
+export const fMeses = <T,>(id: string, r: string, de: (l: T) => string[], sem: string): Filtro<T> => ({ id, r, de, nome: mesCurto, sem });
 /** com o dia da semana no nome, para dar para procurar por "sexta" */
 export const fDia = <T,>(r: string, de: (l: T) => string | undefined): Filtro<T> => ({ id: 'dia', r, de: (l) => [de(l)?.slice(0, 10)], nome: (v) => `${v.split('-').reverse().join('/')} ${diaSemana(v)}` });
 export const fFazenda = <T,>(de: (l: T) => string | undefined): Filtro<T> => ({ id: 'fazenda', r: 'Fazenda', de: (l) => [de(l)], nome: nomeFazenda });
