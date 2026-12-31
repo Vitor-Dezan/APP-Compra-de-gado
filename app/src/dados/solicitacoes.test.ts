@@ -5,7 +5,9 @@ import { cancelarSolicitacao, lancarExecucao, marcarEnviadas, salvarSolicitacoes
 import { desfazerLiquidacao, excluirVenda } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
 import { conferencias, contratosAbertos, type Lote, type Trava } from '../dominio/venda/plataforma';
-import { type OperacaoNova, embarquesDaLinha, mesesDoAbate, contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, dispoeParaRolar, sugestoes, textoParaMesa, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
+import { type OperacaoNova, embarquesDaLinha, mesesDoAbate, contratosAPedir, impedeSolicitar, pedeSozinha, pedidoDoAviso, pernas, resumoDaMesa, solicitacaoDaTrava, dispoeParaRolar, saindoHoje, sugestoes, textoParaMesa, valorDaNova, type SolicitacaoMesa } from '../dominio/venda/solicitacao';
+import { historiaDaOperacao } from '../dominio/venda/historia-operacao';
+import type { FechamentoB3 } from '../dominio/venda/derivativo';
 import { pdfMesa } from '../integracoes/relatorio-mesa';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
@@ -162,6 +164,27 @@ describe('solicitação à mesa', () => {
     await marcarEnviadas(db, u, ['s1']);
     const id = await lancarExecucao(db, u, 's1', { data: '2026-12-29', contratos: 10, preco: 390, novoValor: 395 });
     expect(await db.travas.get(id!)).toMatchObject({ ferramenta: 'termo', contraparte: '', valorTravado: 395 });
+  });
+
+  it('a operação aberta conta a história desde a compra, passando pelas rolagens', () => {
+    const lote: Lote = { id: 'l1', nome: 'ROO-1', posicaoId: 'c1', fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 100, engordaData: '2026-11-01', engordaPesoKg: 400, engordaGmd: 1, engordaDias: 180, rc: 0.55 };
+    const velha = trava({ id: 'v', data: '2026-08-01', mesVencimento: '2026-10', lote: 'ROO-2', liquidacoes: [
+      { id: 'a', data: '2026-10-20', contratos: 6, preco: 380, tipo: 'rolagem', loteRolado: 'ROO-1' }, { id: 'b', data: '2026-10-21', contratos: 4, preco: 381, tipo: 'liquidacao', lote: 'ROO-2' }] });
+    const t = trava({ rolagemDe: 'v', data: '2026-10-20', lote: 'ROO-1', porLote: undefined });
+    const compra = { id: 'c1', origem: 'manual', fazenda: 'Verde', dataLancada: '2026-07-01', sexo: 'Macho', raca: 'Nelore', cabecas: 100, arrobasAbate: 20, dias: 200, percentual: 0.8 } as const;
+    const h = historiaDaOperacao({ trava: t, travas: [t, velha], posicoes: [compra, { ...compra, id: 'outra' }], lotes: [lote], feitos: [], solicitacoes: [{ ...pedido(t), numero: 7, criadoEm: '2026-12-30T12:00:00Z' }], hoje });
+    expect(h.map((x) => [x.data, x.titulo, x.previsto])).toEqual([
+      ['2026-07-01', 'Compra do gado', false], ['2026-08-01', 'Trava para 10/2026', false], ['2026-10-20', 'Saída da trava, na rolagem', false], ['2026-10-20', 'Trava nova da rolagem, para 01/2027', false],
+      ['2026-11-01', 'Entrada na engorda', false], ['2026-12-30', 'Solicitação 7: rolagem', false], ['2027-01-31', 'Vencimento da trava', true], ['2027-04-30', 'Embarque programado', true]]);
+  });
+
+  it('sem valor definido, diz como a operação nova sai; o ajuste usa o último preço da B3', () => {
+    const s = pedido(trava());
+    expect([valorDaNova(s), valorDaNova({ ...s, ordem: 'limite' }), valorDaNova({ ...s, novaFerramenta: 'termo' }), valorDaNova({ ...s, novaFerramenta: 'termo', nova: { valor: 395 } })]).toEqual(['A mercado', 'Pela diferença', 'A definir', 'R$ 395,00']);
+    const f: FechamentoB3[] = [{ id: '2026-12-28', contratos: { BGIF27: { ajuste: 390 } } }, { id: '2026-12-29', contratos: { BGIG27: { ajuste: 1 } } }];
+    expect(saindoHoje(trava(), 2, f)).toEqual({ data: '2026-12-28', preco: 390, ajuste: 6600 });
+    expect(saindoHoje(trava({ ferramenta: 'termo' }), 2, f)).toEqual({ data: '2026-12-28', preco: 390 });
+    expect(saindoHoje(trava({ mesVencimento: '2027-09' }), 2, f)).toBeUndefined();
   });
 
   it('relatório: soma por banco e operação, e a fence sai desmontando as opções', async () => {

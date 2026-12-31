@@ -13,6 +13,7 @@ import { ListaCompras, TelaCompra } from './telas/Compras';
 import { ListaTravas, TelaTrava } from './telas/Travas';
 import { ListaLotes, TelaLote } from './telas/Lotes';
 import Mesa from './telas/Mesa';
+import Operacao from './telas/Operacao';
 import Caixa from './telas/Caixa';
 import Importar from './telas/Importar';
 import { AvisoRobo } from './telas/Robo';
@@ -44,6 +45,7 @@ function Conteudo() {
       <Route path="/travas" element={<Acesso a="travas"><ListaTravas d={d} /></Acesso>} />
       <Route path="/travas/:id" element={<Acesso a="travas" ficha><TelaTrava d={d} /></Acesso>} />
       <Route path="/mesa" element={<Acesso a="travas"><Mesa d={d} /></Acesso>} />
+      <Route path="/mesa/:id" element={<Acesso a="travas"><Operacao d={d} /></Acesso>} />
       <Route path="/lotes" element={<ListaLotes d={d} />} />
       <Route path="/lotes/:id" element={<Acesso a="lotes" ficha><TelaLote d={d} /></Acesso>} />
       <Route path="/caixa" element={<Acesso a="caixa"><Caixa d={d} /></Acesso>} />

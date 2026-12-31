@@ -154,7 +154,7 @@ export function TabelaPaginada<T>(props: {
           </thead>
           <tbody>
             {daPagina.map((l) => (
-              <tr key={props.chave(l)} onClick={() => props.aoAbrir?.(l)} className={props.aoAbrir ? 'clicavel' : ''}
+              <tr key={props.chave(l)} onClick={(e) => { if (!(e.target as Element).closest('a, button, input, select, label')) props.aoAbrir?.(l); }} className={props.aoAbrir ? 'clicavel' : ''}
                 tabIndex={props.aoAbrir ? 0 : undefined} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) props.aoAbrir?.(l); }}>
                 {cols.map((c) => (
                   <td key={c.id} className={c.numero ? 'n' : ''} data-r={c.titulo}>

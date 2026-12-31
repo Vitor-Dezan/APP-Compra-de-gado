@@ -4,7 +4,7 @@
  * lançamento da execução mexe, pelas mesmas regras de sempre.
  */
 import type { Carimbo } from '../compra/tipos';
-import { acumular, codigoB3, ehAcumulador, validarDerivativo, type FechamentoB3 } from './derivativo';
+import { acumular, codigoB3, ehAcumulador, fechamentoDe, validarDerivativo, type FechamentoB3 } from './derivativo';
 import { ARROBAS_POR_CONTRATO, vencimentoTrava } from './trava';
 import { contaLote, contratosAbertos, contratosDoLote, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, venceu, type Aviso, type Embarque, type Ferramenta, type Liquidacao, type Lote, type Trava } from './plataforma';
 
@@ -198,6 +198,19 @@ export const oQueFazer = (s: SolicitacaoMesa): string[] => [...pernas(s).map((p)
 export const textoOrdem = (s: Pick<SolicitacaoMesa, 'ordem' | 'limite' | 'tipo' | 'novaFerramenta'>) => (s.ordem === 'mercado' ? 'A mercado'
   : porDiferenca(s) ? `Diferença mínima de R$ ${nivelBR(s.limite ?? 0)}/@` : `Até R$ ${nivelBR(s.limite ?? 0)}/@`);
 
+/** O preço da operação que entra. Sem valor definido, diz como ele sai: na ordem da mesa ou ainda a combinar. */
+export const valorDaNova = (s: Pick<SolicitacaoMesa, 'nova' | 'tipo' | 'novaFerramenta' | 'ordem'>) => (s.nova?.valor ? `R$ ${nivelBR(s.nova.valor)}` : s.novaFerramenta !== 'ndf' ? 'A definir' : s.ordem === 'mercado' ? 'A mercado' : 'Pela diferença');
+
+/** Último preço da B3 no mês da trava e o ajuste se ela saísse por ele. A fence depende da barreira e o termo não tem ajuste. */
+export function saindoHoje(t: Trava, contratos: number, fechamentos: FechamentoB3[]): { data: string; preco: number; ajuste?: number } | undefined {
+  const codigo = codigoB3(t.mesVencimento);
+  for (let i = fechamentos.length - 1; i >= 0; i--) {
+    const c = fechamentos[i].contratos[codigo], preco = c && fechamentoDe(t, c);
+    if (preco) return { data: fechamentos[i].id, preco, ...(t.ferramenta !== 'knockin' && t.ferramenta !== 'termo' && { ajuste: (t.valorTravado - preco) * contratos * ARROBAS_POR_CONTRATO }) };
+  }
+  return undefined;
+}
+
 /** Totais por banco e operação, para a mesa conferir a boleta. */
 export function resumoDaMesa(lista: SolicitacaoMesa[]) {
   const m = new Map<string, { banco: string; texto: string; contratos: number; arrobas: number }>();
@@ -226,6 +239,7 @@ export function textoParaMesa(lista: SolicitacaoMesa[], hoje: string): string {
   return [...linhas, 'Por favor, devolver com o nº, a data, os contratos e o preço de cada operação.'].join('\n');
 }
 
+export const acharLote = (nomes: string[], lotes: Lote[]) => lotes.filter((l) => nomes.includes(normalizarLote(l.nome)));
 /** O embarque de cada lote da linha: o feito ou o programado, com o frigorífico. */
 export interface EmbarqueDaLinha { /** sem ele, o lote só existe no histórico de embarques */ loteId?: string; nome: string; data: string; feito: boolean; frigorificos: string[] }
 export type EmbarqueFeito = Pick<Embarque, 'lote' | 'data' | 'frigorifico'>;
