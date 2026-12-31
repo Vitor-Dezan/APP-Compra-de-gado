@@ -87,6 +87,25 @@ describe('solicitação à mesa', () => {
     expect(pedidoDoAviso(avisos.find((a) => a.pedido)!, [s])).toBe(s);
   });
 
+  it('trava aberta que a conferência não alcança também aparece, para decidir', () => {
+    const lote = (nome: string, dias: number): Lote => ({ id: nome, nome, fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 100, engordaData: '2026-10-01', engordaPesoKg: 400, engordaGmd: 1, engordaDias: dias, rc: 0.55 });
+    const dez = { mesVencimento: '2026-12', porLote: undefined };
+    const ts = [
+      trava({ ...dez, id: 'fora', lote: 'ROO-242 / ROO-244' }), trava({ ...dez, id: 'sem', lote: undefined }), trava({ ...dez, id: 'termo', lote: 'X-1', ferramenta: 'termo' }),
+      trava({ ...dez, id: 'parte', lote: 'ROO-1 / ROO-2', porLote: { 'ROO-1': 6, 'ROO-2': 4 } }), trava({ id: 'ndf27', lote: 'X-2', porLote: undefined }),
+      trava({ id: 'acum27', lote: 'X-3', porLote: undefined, ferramenta: 'acumulador', acumulado: 3, acumulando: true }), trava({ ...dez, id: 'feita', lote: 'X-4', liquidacoes: [{ id: 'l', data: hoje, contratos: 10, preco: 1, tipo: 'liquidacao' }] }),
+    ];
+    const lotes = [lote('ROO-1', 180), lote('ROO-2', 80)];
+    const ver = (todas: SolicitacaoMesa[] = [], dia = hoje) => sugestoes(conferencias([], lotes, ts, dia), ts, todas, dia, lotes);
+    const r = ver();
+    expect(r.map((s) => [s.trava.id, s.lote, s.contratos, !!s.decidir])).toEqual([['parte', 'ROO-1', 6, false], ['fora', undefined, 10, true], ['sem', undefined, 10, true], ['parte', 'ROO-2', 4, true], ['acum27', undefined, 3, true]]);
+    expect(r[1].decidir).toBe('Vence em 31/12/2026. ROO-242, ROO-244: lote fora da plataforma.');
+    expect(r[3].decidir).toContain('ROO-2 tinha embarque em 20/12/2026');
+    // depois de pedida, some; depois de vencida, fica com o motivo
+    expect(ver([pedido(ts[0], { tipo: 'liquidacao' })]).some((s) => s.trava.id === 'fora')).toBe(false);
+    expect(ver([], '2027-01-04').find((s) => s.trava.id === 'fora')?.impede).toContain('venceu');
+  });
+
   it('fence: a nova estrutura é escolhida por quem pede', async () => {
     const f = trava({ ferramenta: 'knockin', call: 430, barreira: 450 }), db = await montar({ ferramenta: 'knockin', call: 430, barreira: 450 });
     expect([pedeSozinha({ tipo: 'rolagem', trava: f, novoMes: '2027-04' }), pedeSozinha({ tipo: 'rolagem', trava: trava(), novoMes: '2027-04' })]).toEqual([true, false]);

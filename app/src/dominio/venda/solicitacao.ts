@@ -5,8 +5,8 @@
  */
 import type { Carimbo } from '../compra/tipos';
 import { acumular, codigoB3, ehAcumulador, validarDerivativo, type FechamentoB3 } from './derivativo';
-import { ARROBAS_POR_CONTRATO } from './trava';
-import { contratosAbertos, contratosDoLote, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, venceu, type Aviso, type Ferramenta, type Liquidacao, type Trava } from './plataforma';
+import { ARROBAS_POR_CONTRATO, vencimentoTrava } from './trava';
+import { contaLote, contratosAbertos, contratosDoLote, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, venceu, type Aviso, type Ferramenta, type Liquidacao, type Lote, type Trava } from './plataforma';
 
 export type SituacaoSolicitacao = 'pendente' | 'enviada' | 'lancada' | 'cancelada';
 export const NOME_SITUACAO: Record<SituacaoSolicitacao, string> = { pendente: 'Para enviar', enviada: 'Com a mesa', lancada: 'Lançada', cancelada: 'Cancelada' };
@@ -226,18 +226,40 @@ export function textoParaMesa(lista: SolicitacaoMesa[], hoje: string): string {
   return [...linhas, 'Por favor, devolver com o nº, a data, os contratos e o preço de cada operação.'].join('\n');
 }
 
-export interface Sugestao { chave: string; aviso: Aviso; trava: Trava; tipo: Liquidacao['tipo']; lote: string; novoMes?: string; contratos: number; impede?: string }
-/** O que a conferência manda liquidar ou rolar e ainda não foi pedido. Pela mesma regra dela. */
-export function sugestoes(avisos: Aviso[], travas: Trava[], todas: SolicitacaoMesa[], hoje: string): Sugestao[] {
-  return avisos.flatMap((a) => {
+export interface Sugestao { chave: string; rota: string; trava: Trava; tipo: Liquidacao['tipo']; lote?: string; novoMes?: string; contratos: number; impede?: string; /** a conferência não sabe se liquida ou rola: o motivo de estar na lista */ decidir?: string }
+/**
+ * O que ainda falta pedir à mesa. Primeiro, o que a conferência manda liquidar
+ * ou rolar. Depois, a trava aberta que ela não alcança e não pode ficar
+ * escondida: a que vence até o fim deste mês e todo acumulador ou fence.
+ */
+export function sugestoes(avisos: Aviso[], travas: Trava[], todas: SolicitacaoMesa[], hoje: string, lotes: Lote[] = []): Sugestao[] {
+  const daConferencia = avisos.flatMap((a): Sugestao[] => {
     const trava = a.pedido && travas.find((t) => t.id === a.pedido!.travaId);
     if (!a.pedido || !trava) return [];
     const { tipo, lote, novoMes } = a.pedido;
-    const contratos = contratosAPedir(trava, lote, todas);
-    const impede = impedeSolicitar(trava, tipo, hoje);
-    if (!contratos && !impede) return [];
-    return [{ chave: `${tipo}|${trava.id}|${lote}`, aviso: a, trava, tipo, lote, novoMes, contratos, impede }];
+    return [{ chave: `${tipo}|${trava.id}|${lote}`, rota: a.rota, trava, tipo, lote, novoMes, contratos: contratosAPedir(trava, lote, todas), impede: impedeSolicitar(trava, tipo, hoje) }];
   });
+  const alcancadas = new Set(daConferencia.map((s) => s.trava.id + '|' + normalizarLote(s.lote!)));
+  const resto = travas.flatMap((t): Sugestao[] => {
+    if (t.ferramenta === 'termo' || !(contratosAbertos(t) > 0 || t.acumulando) || !(ehEstrutura(t.ferramenta) || t.mesVencimento <= hoje.slice(0, 7))) return [];
+    const nomes = nomesDeLote(t.lote), faltam = nomes.filter((n) => !alcancadas.has(t.id + '|' + n));
+    if (nomes.length && !faltam.length) return [];
+    // nenhum lote alcançado: a trava vai inteira numa linha só
+    return (faltam.length === nomes.length ? [undefined] : faltam).map((lote) => ({
+      chave: `decidir|${t.id}|${lote ?? ''}`, rota: `/travas/${t.id}`, trava: t, tipo: 'liquidacao', lote, contratos: contratosAPedir(t, lote, todas),
+      impede: impedeSolicitar(t, 'liquidacao', hoje), decidir: porQueDecidir(t, lote ? [lote] : nomes, lotes, hoje),
+    }));
+  });
+  return [...daConferencia, ...resto].filter((s) => s.contratos || s.impede).sort((a, b) => a.trava.mesVencimento.localeCompare(b.trava.mesVencimento));
+}
+function porQueDecidir(t: Trava, nomes: string[], lotes: Lote[], hoje: string): string {
+  const quando = `Vence em ${br(vencimentoTrava(t.mesVencimento))}`;
+  if (!nomes.length) return `${quando} e está sem lote.`;
+  const fora = nomes.filter((n) => !lotes.some((l) => normalizarLote(l.nome) === n));
+  if (fora.length) return `${quando}. ${fora.join(', ')}: lote fora da plataforma.`;
+  const passou = lotes.filter((l) => nomes.includes(normalizarLote(l.nome)) && (l.embarcadoEm || contaLote(l).dataEmbarque < hoje));
+  if (passou.length) return `${quando}. ${passou.map((l) => `${l.nome} ${l.embarcadoEm ? `embarcou em ${br(l.embarcadoEm)}` : `tinha embarque em ${br(contaLote(l).dataEmbarque)}`}`).join(', ')}.`;
+  return `${quando}, sem rolagem prevista pelo embarque.`;
 }
 /** o pedido em andamento que já cobre este aviso */
 export const pedidoDoAviso = (a: Aviso, todas: SolicitacaoMesa[]) =>
