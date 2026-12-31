@@ -7,7 +7,7 @@ import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import { RACAS } from '../compra/cadastros-padrao';
 import { diasEntre, somarDias } from '../compra/datas';
 import { BASE_PADRAO, calcular, regraDe, type BasePremissas } from '../precificacao/motor';
-import { normalizarLote, premissasDe, sisbovDoLote, type Lote } from './plataforma';
+import { loteDaPosicao, nomesDeLote, normalizarLote, premissasDe, sisbovDoLote, type Lote, type Posicao } from './plataforma';
 
 const arred = (n: number, casas: number) => Math.round(n * 10 ** casas) / 10 ** casas;
 export const idLoteCalculado = (nome: string) => `mb-${nome.replace(/[^A-Z0-9]+/gi, '-')}`;
@@ -56,17 +56,20 @@ export function planoDaCalculadora(m: LoteMultbovinos, fazenda: string | undefin
 }
 
 /** Os lotes do último relatório que ainda não estão na plataforma, e os que não deu para calcular. */
-export function lotesCalculados(lotesMb: LoteMultbovinos[], gravados: Pick<Lote, 'nome'>[], fazendaDe: (m: LoteMultbovinos) => string | undefined, B: BasePremissas = BASE_PADRAO): { lotes: Lote[]; semPlano: LoteMultbovinos[] } {
+export function lotesCalculados(lotesMb: LoteMultbovinos[], gravados: Pick<Lote, 'nome'>[], fazendaDe: (m: LoteMultbovinos) => string | undefined, posicoes: Posicao[] = [], B: BasePremissas = BASE_PADRAO): { lotes: Lote[]; semPlano: LoteMultbovinos[] } {
   const ja = new Set(gravados.map((l) => normalizarLote(l.nome)));
   const lotes: Lote[] = [], semPlano: LoteMultbovinos[] = [];
   for (const m of lotesMb) {
     if (ja.has(m.nome)) continue;
     const fazenda = fazendaDe(m);
-    const plano = planoDaCalculadora(m, fazenda, undefined, B);
+    // lote de uma compra só do aplicativo: leva dela a castração, o valor pago e a ligação
+    const suas = posicoes.filter((p) => nomesDeLote(p.lote).includes(m.nome));
+    const p = suas.length === 1 && suas[0].origem === 'compra' ? loteDaPosicao(suas[0]) : undefined;
+    const plano = planoDaCalculadora(m, fazenda, p?.castrado, B);
     if (!plano) { semPlano.push(m); continue; }
     lotes.push({
       id: idLoteCalculado(m.nome), nome: m.nome, fazenda: fazenda!, sexo: m.sexo, raca: m.raca, cabecas: m.retrato.cabecas, baia: m.retrato.local,
-      dataSisbov: sisbovDoLote(m.retrato), multbovinos: m.retrato, ...plano,
+      dataSisbov: sisbovDoLote(m.retrato), multbovinos: m.retrato, ...plano, ...(p && { posicaoId: p.posicaoId, castrado: p.castrado, valorCompraCab: p.valorCompraCab }),
     } as Lote);
   }
   return { lotes, semPlano };

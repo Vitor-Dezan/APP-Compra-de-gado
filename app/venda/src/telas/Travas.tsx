@@ -274,8 +274,8 @@ function OndeEncerrar({ d, t }: { d: DadosVenda; t: Trava }) {
         <p className="sub">{abertos > 0 ? `${num(abertos, 0)} ${abertos === 1 ? 'contrato' : 'contratos'} em aberto. Para liquidar ou rolar, abra o lote.` : 'Todos os contratos já foram encerrados.'}</p>
         <div className="botoes">{lotes.map((l) => <Link key={l.id} className="btn-sec" to={`/lotes/${l.id}?trava=${encodeURIComponent(t.id)}`}>Abrir lote {l.nome}</Link>)}</div>
       </> : <>
-        <p className="sub">Esta trava ainda não está em um lote cadastrado. Com o lote, a liquidação e a rolagem ficam em Lotes e embarques.</p>
-        {t.posicaoId && <div className="botoes"><Link className="btn-sec" to={`/lotes/novo?posicao=${encodeURIComponent(t.posicaoId)}`}>Criar lote</Link></div>}
+        <p className="sub">Esta trava ainda não está em um lote do Multbovinos. Com o lote, a liquidação e a rolagem ficam em Lotes e embarques.</p>
+        {t.posicaoId && <div className="botoes"><Link className="btn-sec" to={`/compras/${encodeURIComponent(t.posicaoId)}`}>Ligar a compra ao lote</Link></div>}
         <details open={t.liquidacoes.length > 0 || t.mesVencimento < d.hoje.slice(0, 7)}><summary>Encerrar sem lote</summary><Encerramento t={t} hoje={d.hoje} aoRolar={(id) => ir(`/travas/${id}`)} /></details>
       </>}
     </section>

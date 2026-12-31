@@ -13,7 +13,7 @@ import type { Importacao } from '../dominio/venda/planilha';
 import { mudancasCongeladas, type Congelados } from '../dominio/congelar';
 import { planoDaCalculadora } from '../dominio/venda/lote-calculado';
 import { congeladosLote, congeladosPosicao, congeladosTrava, podeRefazer, semPlanoRefeito, soMultbovinos, temTrava } from '../dominio/venda/congelar';
-import { comEmbarques, contratosAbertos, contratosDoLote, partesDaTrava, repartir, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, travasSemLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
+import { comEmbarques, contratosAbertos, contratosDoLote, partesDaTrava, repartir, idEscolhaAparte, juntarPosicoes, nomesDeLote, normalizarLote, sisbovDoLote, type CompraDoApp, type Embarque, type Liquidacao, type Lote, type PosicaoGravada, type Trava } from '../dominio/venda/plataforma';
 import type { AvisoEmbarque } from '../dominio/venda/dia-embarque';
 import { vencimentoTrava } from '../dominio/venda/trava';
 
@@ -58,6 +58,7 @@ async function congeladosDe(db: BancoLocal, tabela: TabelaVenda, reg: { id: stri
  */
 export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usuario, tabela: K, reg: Registros[K], base?: Registros[K], correcao = false): Promise<void> {
   exigir(u, PROCESSO_DE[tabela]);
+  if (tabela === 'lotes') await exigirDoMultbovinos(db, reg as Lote);
   if (correcao && u.perfis.includes('gestor')) return gravar(db, u, tabela, reg, base);
   const { campos, livre, plano } = await congeladosDe(db, tabela, reg);
   return gravar(db, u, tabela, reg, base, (antes, depois) => {
@@ -65,6 +66,13 @@ export async function salvarVenda<K extends TabelaVenda>(db: BancoLocal, u: Usua
     const novo = plano?.(depois as Lote);
     return mudancasCongeladas(novo ? semPlanoRefeito(campos, depois as Lote, novo) : campos, antes, depois);
   });
+}
+
+/** Lote só entra pelo Multbovinos: aqui se ajusta o plano de um que veio de lá, sem criar nem trocar o nome. */
+async function exigirDoMultbovinos(db: BancoLocal, l: Lote): Promise<void> {
+  const nome = normalizarLote(l.nome), antes = await db.lotes.get(l.id);
+  if (antes && normalizarLote(antes.nome) === nome) return;
+  if (!(await db.lotesMultbovinos.get(nome))) throw new ErroDeRegra([`O lote ${nome || 'sem nome'} não está no Multbovinos. Lote só entra por lá.`]);
 }
 
 /** Gravação do próprio sistema (ligar trava ao lote, trocar o nome antigo), sem a conferência dos campos congelados. */
@@ -280,23 +288,6 @@ export async function tirarFrigorifico(db: BancoLocal, u: Usuario, numeroBP: str
     const lotes = (await db.lotes.filter((l) => l.frigorificoBP === numeroBP).toArray()).map((l) => l.nome);
     if (lotes.length) throw new ErroDeRegra([`${p.nome} está em ${lotes.length === 1 ? 'um lote' : `${lotes.length} lotes`}: ${lotes.slice(0, 5).join(', ')}${lotes.length > 5 ? '…' : ''}. Troque antes o frigorífico.`]);
     await db.parceiros.put({ ...p, tipos: p.tipos.filter((t) => t !== 'frigorifico'), atualizadoEm: agora() });
-  });
-}
-
-/** Lote novo: grava e já liga ao aparte ou à compra de onde nasceu. */
-export async function criarLote(db: BancoLocal, u: Usuario, lote: Lote): Promise<void> {
-  await db.transaction('rw', db.lotes, db.posicoes, db.travas, async () => {
-    const soltas = travasSemLote(lote.posicaoId, await db.travas.toArray(), await db.lotes.toArray());
-    await gravar(db, u, 'lotes', lote);
-    if (!lote.posicaoId) return;
-    // o valor travado acompanha o lote, mesmo que ele nasça com outro nome
-    for (const t of soltas) await gravar(db, u, 'travas', { ...t, lote: normalizarLote(lote.nome) });
-    const g = await db.posicoes.get(lote.posicaoId);
-    const nomes = (g?.lote ?? '').split(/[/;,]/).map((x) => x.trim()).filter(Boolean);
-    if (nomes.some((x) => normalizarLote(x) === normalizarLote(lote.nome))) return;
-    // compra do app sem nada gravado ainda: nasce só o registro do lote
-    await gravar(db, u, 'posicoes', { ...(g ?? { id: lote.posicaoId, origem: 'compra' as const }), lote: [...nomes, lote.nome].join(' / ') });
-    await ligarTravasAoLote(db, u, lote.posicaoId, g?.lote, [...nomes, lote.nome].join(' / '));
   });
 }
 

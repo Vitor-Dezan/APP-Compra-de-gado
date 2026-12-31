@@ -7,6 +7,7 @@ import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
 import { mesCurto, nomeFazenda, type DadosVenda } from '../dados';
 import { GraficoExposicao, Titulo } from '../ui';
 import { RelatorioAcumuladores } from './Derivativo';
+import { PorFrigorifico } from './PorFrigorifico';
 import { Bloco } from '../../../src/ui/Bloco';
 import { podeVer } from '../../../src/dominio/acessos';
 import { useUsuario } from '../../../src/dados/sessao';
@@ -84,7 +85,7 @@ export default function Painel({ d }: { d: DadosVenda }) {
           </div>
         )}
       </section>}
-      {verTravas && <RelatorioAcumuladores d={d} fazenda={fazenda} />}
+      <PorFrigorifico lotes={f.lotes} hoje={d.hoje} />
       <section className="painel">
         <h2>Conferência</h2>
         <p className="sub">{f.avisos.length ? `${f.avisos.length} pontos para resolver` : 'Nada pendente: travas, lotes e datas estão casados.'}</p>
@@ -96,6 +97,7 @@ export default function Painel({ d }: { d: DadosVenda }) {
         <ul className="avisos">{filtrados.slice(0, todos ? undefined : 8).map((a, i) => <li key={i} className={a.nivel}><Link to={a.rota}><b>{a.nivel === 'grave' ? '▲' : '●'} {a.tipo}</b><span>{a.texto}{verTravas && pedidoNaMesa(a)}</span></Link></li>)}</ul>
         {filtrados.length > 8 && <button type="button" className="btn-sec" onClick={() => setTodos(!todos)}>{todos ? 'Mostrar menos' : `Mostrar os ${filtrados.length}`}</button>}
       </section>
+      {verTravas && <RelatorioAcumuladores d={d} fazenda={fazenda} />}
     </>
   );
 }

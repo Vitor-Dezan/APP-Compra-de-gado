@@ -2,13 +2,14 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { BancoLocal } from './banco-local';
 import { criarParceiro, importarBPs } from './cadastros';
-import { aplicarMultbovinos, criarLote, gravarEmbarques, desfazerLiquidacao, escolherApartes, importarPlanilha, liquidarTrava, rolarTrava, salvarVenda, trocarFrigorifico } from './venda';
+import { aplicarMultbovinos, gravarEmbarques, desfazerLiquidacao, escolherApartes, importarPlanilha, ligarTravasAoLote, liquidarTrava, rolarTrava, salvarVenda, trocarFrigorifico } from './venda';
 import type { Usuario } from '../dominio/compra/tipos';
 import { contaLote, contratosAbertos, contratosDoLote, rotaEncerrar, type CompraDoApp, type Lote, type Trava } from '../dominio/venda/plataforma';
 
 const u: Usuario = { id: 'u', nome: 'U', email: '', perfis: ['financeiro'], ativo: true };
 const gestor: Usuario = { ...u, id: 'g', perfis: ['gestor'] };
 let n = 0;
+const doMultbovinos = (db: BancoLocal, ...nomes: string[]) => db.lotesMultbovinos.bulkAdd(nomes.map((nome) => ({ id: nome, nome, sexo: 'Macho', raca: 'Nelore', retrato: { em: '2026-12-31', cabecas: 100, semSisbov: 0, fornecedores: [] }, sincronizado: 1 as const })));
 const novo = () => new BancoLocal('venda-' + n++);
 const trava: Trava = { id: 't', data: '2026-12-08', mesVencimento: '2027-06', ferramenta: 'ndf', contraparte: 'X', contratos: 9, valorTravado: 402, lote: 'ROO-1', posicaoId: 'p', liquidacoes: [] };
 const lote = (id: string, nome: string): Lote => ({ id, nome, fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 100, engordaData: '2027-01-01', engordaPesoKg: 400, engordaGmd: 1, engordaDias: 100, rc: 0.55 });
@@ -43,22 +44,20 @@ describe('gravação da venda', () => {
     await desfazerLiquidacao(db, u, 'd', (await db.travas.get('d'))!.liquidacoes[0].id);
     expect((await db.travas.get('d'))!).toMatchObject({ lote: 'JTB-1 / JTB-2', liquidacoes: [] });
   });
-  it('lote criado do aparte fica ligado a ele', async () => {
+  it('lote só entra pelo Multbovinos; a compra se liga a ele e a trava acompanha', async () => {
     const db = novo();
-    await db.travas.add({ id: 't', data: '2027-01-01', mesVencimento: '2027-07', ferramenta: 'ndf', contraparte: 'X', contratos: 2, valorTravado: 350, liquidacoes: [], posicaoId: 'op-z-Macho-NE' });
-    await criarLote(db, u, { ...lote('a', 'ROO-1'), posicaoId: 'op-z-Macho-NE' });
-    expect((await db.travas.get('t'))!.lote).toBe('ROO-1');
-    expect(await db.posicoes.get('op-z-Macho-NE')).toMatchObject({ origem: 'compra', lote: 'ROO-1' });
-    await criarLote(db, u, { ...lote('b', 'ROO-2'), posicaoId: 'op-z-Macho-NE' });
-    expect((await db.posicoes.get('op-z-Macho-NE'))!.lote).toBe('ROO-1 / ROO-2');
-  });
-  it('o valor da trava vai para o lote criado, mesmo com outro nome, e não sai do lote que já é dono dela', async () => {
-    const db = novo();
-    await db.travas.bulkAdd([{ ...trava, id: 'x', lote: 'NOME VELHO', valorTravado: 395 }, { ...trava, id: 'y', posicaoId: 'outra', lote: undefined }]);
-    await criarLote(db, u, { ...lote('a', 'ROO-9'), posicaoId: 'p' });
-    expect((await db.travas.get('x'))!.lote).toBe('ROO-9');
-    expect((await db.travas.get('y'))!.lote).toBeUndefined();
-    expect(contaLote((await db.lotes.get('a'))!, await db.travas.toArray())).toMatchObject({ preco: 395, contratosTravados: 9 });
+    await expect(salvarVenda(db, u, 'lotes', lote('a', 'ROO-1'))).rejects.toThrow('ROO-1 não está no Multbovinos');
+    await expect(salvarVenda(db, gestor, 'lotes', lote('a', 'ROO-1'), undefined, true)).rejects.toThrow('só entra por lá');
+    await doMultbovinos(db, 'ROO-1');
+    await salvarVenda(db, u, 'lotes', lote('a', 'ROO-1'));
+    await expect(salvarVenda(db, u, 'lotes', lote('a', 'ROO-9'))).rejects.toThrow('ROO-9');
+    // o que já estava aqui continua sendo ajustado, mesmo que saia de lá
+    await db.lotesMultbovinos.clear();
+    await salvarVenda(db, u, 'lotes', { ...lote('a', 'ROO-1'), frigorifico: 'F' });
+    await db.travas.add({ ...trava, id: 'x', lote: undefined });
+    await salvarVenda(db, u, 'posicoes', { id: 'p', origem: 'compra', lote: 'ROO-1' });
+    await ligarTravasAoLote(db, u, 'p', undefined, 'ROO-1');
+    expect((await db.travas.get('x'))!.lote).toBe('ROO-1');
   });
   it('fornecedor novo: exige nº BP, não troca o de outro e respeita o cargo', async () => {
     const db = novo();
@@ -169,13 +168,14 @@ describe('gravação da venda', () => {
   });
   it('embarque e acerto não ficam gravados no lote', async () => {
     const db = novo();
+    await doMultbovinos(db, 'ROO-1');
     await salvarVenda(db, u, 'lotes', { ...lote('a', 'ROO-1'), embarcadoEm: '2027-04-07', acerto: 5 });
     expect(await db.lotes.get('a')).not.toHaveProperty('embarcadoEm');
     expect(await db.lotes.get('a')).not.toHaveProperty('acerto');
   });
   it('Multbovinos atualiza o lote ativo e devolve o que falta cadastrar', async () => {
     const db = novo();
-    await salvarVenda(db, u, 'lotes', lote('a', 'ROO-1*'));
+    await db.lotes.add(lote('a', 'ROO-1*'));
     const m = (nome: string) => ({ nome, sexo: 'Macho', raca: 'Nelore', retrato: { em: '2027-03-01', cabecas: 98, dataSisbov: '2027-01-05', semSisbov: 0, fornecedores: [] } });
     const r = await aplicarMultbovinos(db, u, [m('ROO-1'), m('ROO-9')]);
     expect(r.atualizados).toEqual(['ROO-1*']);

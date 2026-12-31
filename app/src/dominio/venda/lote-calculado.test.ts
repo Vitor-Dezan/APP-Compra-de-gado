@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LoteMultbovinos } from '../../integracoes/multbovinos-lotes';
 import { BASE_PADRAO, calcular } from '../precificacao/motor';
 import { castracaoMuda, ehCalculado, lotesCalculados, planoDaCalculadora } from './lote-calculado';
-import { contaLote, travasDoLote, type Lote, type Trava } from './plataforma';
+import { contaLote, travasDoLote, type Lote, type Posicao, type Trava } from './plataforma';
 
 const mb = (x: Partial<LoteMultbovinos['retrato']> = {}, y: Partial<LoteMultbovinos> = {}): LoteMultbovinos => ({
   nome: 'ROO-900', sexo: 'Macho', raca: 'NELORE', ...y,
@@ -55,6 +55,16 @@ describe('lote do Multbovinos com o plano da calculadora', () => {
   });
   it('lote já cadastrado (mesmo embarcado) não aparece de novo', () => {
     expect(lotesCalculados([mb()], [{ nome: 'roo-900*' }], () => 'Verde').lotes).toEqual([]);
+  });
+  it('ligado a uma compra só do aplicativo, leva o valor pago e a castração dela', () => {
+    const p = { id: 'op-1', origem: 'compra', fazenda: 'Verde', dataLancada: '2026-09-01', sexo: 'Macho', raca: 'ABERDEEN ANGUS', cabecas: 150, arrobasAbate: 20, dias: 200, percentual: 0.8, valorCompra: 400, arrobaMedia: 10, castrado: true, lote: 'roo-900',
+      premissas: { pesoChegadaKg: 300, pesoEngordaKg: 440, gmdRecria: 1, gmdEngorda: 1.5, diasRecria: 140, diasEngorda: 100, rc: 0.55, custoDiaRecria: 5, custoDiaEngorda: 15 } } as Posicao;
+    const m = mb({}, { raca: 'ABERDEEN ANGUS' });
+    const com = (ps: Posicao[]) => lotesCalculados([m], [], () => 'Verde', ps).lotes[0];
+    expect(com([p])).toMatchObject({ posicaoId: 'op-1', valorCompraCab: 4000, castrado: true, engordaDias: planoDaCalculadora(m, 'Verde', true)!.engordaDias, cabecas: 150 });
+    // duas compras no mesmo lote: não dá para dizer qual é
+    expect(com([p, { ...p, id: 'op-2' }]).posicaoId).toBeUndefined();
+    expect(com([{ ...p, lote: 'ROO-901' }])).toEqual(com([]));
   });
   it('a trava lançada com o nome do lote já fica ligada, e gravar tira a marca de calculado', () => {
     const l = lote(mb());

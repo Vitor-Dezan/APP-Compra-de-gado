@@ -18,7 +18,7 @@ const FILTROS: Filtro<Entrada>[] = [
   { id: 'peso', r: 'Peso na entrada', de: (e) => [e.pesoEstimadoKg == null ? undefined : e.abaixo ? 'abaixo' : 'ok'], nome: (v) => (v === 'ok' ? 'No peso' : 'Abaixo do planejado'), sem: 'Sem pesagem' },
   { id: 'lote', r: 'Lote', de: (e) => [e.l.nome] },
 ];
-const rota = (e: Entrada) => (e.posicao ? `/lotes/novo?posicao=${encodeURIComponent(e.posicao.id)}` : `/lotes/${e.l.id}`);
+const rota = (e: Entrada) => (e.posicao ? `/compras/${encodeURIComponent(e.posicao.id)}` : `/lotes/${e.l.id}`);
 const cab = (es: Entrada[]) => es.reduce((s, e) => s + e.c.cabecasVenda, 0);
 
 /** Data programada, gravada ao sair do campo: digitando o ano, a data ainda está pela metade. */

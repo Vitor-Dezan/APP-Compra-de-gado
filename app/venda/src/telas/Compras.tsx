@@ -117,7 +117,7 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial: Posicao }) {
     <CamposCongelados.Provider value={campos}>
       <Titulo voltar={['/compras', 'Compras a travar']} titulo={`Compra ${p.pedido ?? p.fornecedor ?? ''}${p.apartes ? `, ${nomeAparte(p)}` : ''}`}
         sub={doApp ? <>Veio do app de compra. <a href={`${URL_COMPRA}/oportunidades/${p.oportunidadeId}/fechamento`}>Abrir a compra original</a></> : p.origem === 'planilha' ? 'Veio da planilha.' : undefined}
-        acoes={<>{!p.lote && <Link className="btn-sec" to={`/lotes/novo?posicao=${encodeURIComponent(p.id)}`}>Criar lote finalidade</Link>}<Link className="btn" to={`/travas/nova?posicao=${encodeURIComponent(p.id)}`}>Lançar trava</Link></>} />
+        acoes={<Link className="btn" to={`/travas/nova?posicao=${encodeURIComponent(p.id)}`}>Lançar trava</Link>} />
       <AvisoCongelado campos={presos} gestor={u.perfis.includes('gestor')} corrigindo={corrigindo} aoCorrigir={() => { setCorrigindo(true); setAviso(''); }} />
       <Apartes d={d} p={inicial} corrigindo={corrigindo} />
       <section className="painel">
@@ -145,7 +145,7 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial: Posicao }) {
             ['No abate', `${num(p.arrobasAbate)} @`, `${num(p.dias, 0)} dias até a venda`],
             ['Valor pago', `${brl(p.valorCompra)}/@`],
           ]} />
-          <div className="grade-campos"><Texto c="lote" r="Lote finalidade" v={p.lote} m={(v) => m({ lote: v })} lista={nomesParaLote(d)} /></div>
+          <div className="grade-campos"><Texto c="lote" r="Lote finalidade" v={p.lote} m={(v) => m({ lote: v })} lista={nomesParaLote(d)} dica="Os lotes vêm do Multbovinos." /></div>
         </> : <div className="grade-campos">
           <Texto c="pedido" r="Pedido SAP" v={p.pedido} m={(v) => m({ pedido: v })} />
           <Texto c="fornecedor" r="Fornecedor" v={p.fornecedor} m={(v) => m({ fornecedor: v })} />
@@ -158,7 +158,7 @@ function Formulario({ d, inicial }: { d: DadosVenda; inicial: Posicao }) {
           <Numero c="arrobasAbate" r="@ por cabeça no abate" v={p.arrobasAbate} m={(v) => m({ arrobasAbate: v ?? 0 })} />
           <Numero c="dias" r="Dias até a venda" inteiro v={p.dias} m={(v) => m({ dias: v ?? 0 })} />
           <Numero c="valorCompra" r="Valor pago (R$/@)" v={p.valorCompra} m={(v) => m({ valorCompra: v })} />
-          <Texto c="lote" r="Lote finalidade" v={p.lote} m={(v) => m({ lote: v })} lista={nomesParaLote(d)} />
+          <Texto c="lote" r="Lote finalidade" v={p.lote} m={(v) => m({ lote: v })} lista={nomesParaLote(d)} dica="Os lotes vêm do Multbovinos." />
         </div>}
       </section>
       <section className="painel">

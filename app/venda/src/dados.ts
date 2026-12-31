@@ -32,9 +32,10 @@ export function useVenda() {
     const travas = gravadasTravas.map((t) => comFechamentos(t, fechamentos, hojeISO()));
     const originais = new Map<string, Posicao>(comApartes(compras, gravadas).flatMap((c) => posicoesDaCompra(c)).map((p) => [p.id, p]));
     // lote do Multbovinos sem cadastro entra com o plano da calculadora
-    const { lotes: calculados, semPlano } = lotesCalculados(lotesMb, gravados, fazendaDoMultbovinos);
+    const posicoes = juntarPosicoes(compras, gravadas);
+    const { lotes: calculados, semPlano } = lotesCalculados(lotesMb, gravados, fazendaDoMultbovinos, posicoes);
     const lotes = [...comRelatorio(comEmbarques(gravados, embarques, lotesMb), lotesMb), ...calculados].map((l) => comPrazo(l, avisosEmbarque));
-    return { semPlano, gravados, compras, originais, gravadas, posicoes: juntarPosicoes(compras, gravadas), travas, fechamentos, lotes, lotesMb, embarques, avisosEmbarque, solicitacoes, frigorificos, hoje: hojeISO() };
+    return { semPlano, gravados, compras, originais, gravadas, posicoes, travas, fechamentos, lotes, lotesMb, embarques, avisosEmbarque, solicitacoes, frigorificos, hoje: hojeISO() };
   }, [compras, gravadas, gravadasTravas, fechamentos, gravados, lotesMb, frigorificos, embarques, avisosEmbarque, solicitacoes]);
 }
 export type DadosVenda = NonNullable<ReturnType<typeof useVenda>>;

@@ -4,7 +4,7 @@ import { BancoLocal } from './banco-local';
 import { abrirNegociacao, aprovarNegociacao, reabrirNegociacao, salvarNegociacao } from './negociacoes';
 import { criarOportunidade, salvarOportunidade } from './oportunidades';
 import { concluirPesagem, corrigirAnimal, registrarAnimais } from './pesagem';
-import { aplicarMultbovinos, criarLote, excluirVenda, liquidarTrava, salvarVenda, trocarFrigorifico } from './venda';
+import { aplicarMultbovinos, excluirVenda, liquidarTrava, salvarVenda, trocarFrigorifico } from './venda';
 import { congeladosLote, congeladosPosicao, congeladosTrava } from '../dominio/venda/congelar';
 import { planoDaCalculadora } from '../dominio/venda/lote-calculado';
 import type { Oportunidade, Usuario } from '../dominio/compra/tipos';
@@ -99,7 +99,7 @@ describe('venda: etapa concluída congela', () => {
   it('lote com trava: base congela, programação e frigorífico continuam', async () => {
     const db = novo();
     await db.travas.add(trava);
-    await criarLote(db, financeiro, { ...lote, posicaoId: 'p' });
+    await db.lotes.add({ ...lote, posicaoId: 'p' });
     const l = (await db.lotes.get('l'))!;
     for (const x of [{ cabecas: 90 }, { rc: 0.5 }, { engordaDias: 90 }, { fazenda: 'JB' }, { recria: undefined }] as Partial<Lote>[])
       await expect(salvarVenda(db, financeiro, 'lotes', { ...l, ...x })).rejects.toThrow('não pode mais mudar');

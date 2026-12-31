@@ -586,13 +586,6 @@ export const normalizarLote = (s: string) => s.toUpperCase().replace(/\*/g, '').
 
 export const travasDoLote = (lote: Pick<Lote, 'nome'>, travas: Trava[]) => travas.filter((t) => nomesDeLote(t.lote).includes(normalizarLote(lote.nome)));
 
-/** Travas da compra (ou do aparte) que ainda não estão em nenhum lote cadastrado: vão para o lote que nascer dela. */
-export function travasSemLote(posicaoId: string | undefined, travas: Trava[], lotes: Pick<Lote, 'nome'>[]): Trava[] {
-  if (!posicaoId) return [];
-  const cadastrados = new Set(lotes.map((l) => normalizarLote(l.nome)));
-  return travas.filter((t) => t.posicaoId === posicaoId && !nomesDeLote(t.lote).some((n) => cadastrados.has(n)));
-}
-
 /* ---------------------------------------------------------------- contas de cada linha */
 
 export function contaPosicao(p: Posicao, travas: Trava[]) {
