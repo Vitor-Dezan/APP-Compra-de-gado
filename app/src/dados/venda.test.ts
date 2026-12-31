@@ -116,6 +116,16 @@ describe('gravação da venda', () => {
     expect(contratosAbertos(antiga)).toBe(5);
     await expect(desfazerLiquidacao(db, u, 't', antiga.liquidacoes[0].id)).rejects.toThrow();
   });
+  it('depois da rolagem, o lote conta só os contratos da última trava', async () => {
+    const db = novo();
+    await salvarVenda(db, u, 'travas', { ...trava, contratos: 28, lote: 'ROO-1 / ROO-2 / ROO-3', porLote: { 'ROO-1': 10, 'ROO-2': 9, 'ROO-3': 9 } });
+    const travados = async (nome: string) => contaLote({ id: nome, nome, fazenda: 'Verde', sexo: 'Macho', raca: 'Nelore', cabecas: 159, engordaData: '2027-01-01', engordaPesoKg: 400, engordaGmd: 1, engordaDias: 90, rc: 0.55 } as Lote, await db.travas.toArray()).contratosTravados;
+    const id = await rolarTrava(db, u, 't', { data: '2027-06-01', contratos: 10, precoSaida: 400, soLote: 'ROO-1', nova });
+    expect([await travados('ROO-1'), await travados('ROO-2'), await travados('ROO-3')]).toEqual([10, 9, 9]);
+    // a segunda rolagem do mesmo lote também não soma com a primeira
+    await rolarTrava(db, u, id, { data: '2027-07-01', contratos: 10, precoSaida: 400, nova: { ...nova, mesVencimento: '2027-09' } });
+    expect(await travados('ROO-1')).toBe(10);
+  });
   it('rolagem inválida não deixa nada pela metade', async () => {
     const db = novo();
     await salvarVenda(db, u, 'travas', trava);
