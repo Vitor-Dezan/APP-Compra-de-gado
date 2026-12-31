@@ -9,7 +9,7 @@ import { podeMexer } from '../../../src/dominio/acessos';
 import { conferencias, contaLote, contratosAbertos, FERRAMENTAS, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, type Ferramenta, type Liquidacao, type Trava } from '../../../src/dominio/venda/plataforma';
 import { codigoB3 } from '../../../src/dominio/venda/derivativo';
 import { ARROBAS_POR_CONTRATO } from '../../../src/dominio/venda/trava';
-import { contratosAPedir, contratosExecutados, impedeSolicitar, mesesDoAbate, NOME_PEDIDO, NOME_SITUACAO, NOME_VALOR, novaDe, oQueFazer, pedeSozinha, porDiferenca, saldoDaMesa, solicitacaoDaTrava, sugestoes, textoOrdem, textoParaMesa, type OperacaoNova, type SolicitacaoMesa, type Sugestao } from '../../../src/dominio/venda/solicitacao';
+import { contratosAPedir, contratosExecutados, embarquesDaLinha, impedeSolicitar, mesesDoAbate, NOME_PEDIDO, NOME_SITUACAO, NOME_VALOR, novaDe, oQueFazer, pedeSozinha, porDiferenca, saldoDaMesa, solicitacaoDaTrava, sugestoes, textoOrdem, textoParaMesa, type EmbarqueDaLinha, type OperacaoNova, type SolicitacaoMesa, type Sugestao } from '../../../src/dominio/venda/solicitacao';
 import { baixar } from '../../../src/integracoes/arquivo';
 import { useGuardado } from '../../../src/ui/guardado';
 import { brl, dataBR, num } from '../../../src/ui/formato';
@@ -26,10 +26,12 @@ const quantos = (n: number) => `${num(n, 0)} ${n === 1 ? 'contrato' : 'contratos
 
 const operacao = (s: Sugestao) => (s.decidir ? 'Decidir' : NOME_PEDIDO[s.tipo]);
 const nomeLote = (s: Sugestao) => s.lote ?? (textoLotes(s.trava) || 'Sem lote');
-type Linha = Sugestao & { fazenda?: string; abate: string[] };
+type Linha = Sugestao & { fazenda?: string; abate: string[]; embarques: EmbarqueDaLinha[] };
+const frigorificos = (s: Linha) => [...new Set(s.embarques.flatMap((e) => e.frigorificos))];
+const quandoEmbarca = (e: EmbarqueDaLinha) => `${e.feito ? 'embarcou em' : 'embarca em'} ${dataBR(e.data)}`;
 const F_PEDIR: Filtro<Linha>[] = [
   { id: 'operacao', r: 'Operação', de: (l) => [operacao(l)] }, fTipo((l) => [l.trava.ferramenta]), fMes('Mês que vence', (l) => l.trava.mesVencimento), fMeses('abate', 'Mês do abate', (l) => l.abate, 'Sem data de abate'), fFazenda((l) => l.fazenda),
-  { id: 'banco', r: 'Banco', de: (l) => [l.trava.contraparte] },
+  { id: 'frigorifico', r: 'Frigorífico', de: frigorificos, sem: 'A definir' }, { id: 'banco', r: 'Banco', de: (l) => [l.trava.contraparte] },
 ];
 const F_FEITAS: Filtro<SolicitacaoMesa>[] = [
   { id: 'operacao', r: 'Operação', de: (s) => [NOME_PEDIDO[s.tipo]] }, fTipo((s) => [s.ferramenta]), fMes('Mês que vence', (s) => s.mes), fMeses('novo', 'Novo vencimento', (s) => (s.novoMes ? [s.novoMes] : []), 'Liquidação'), fFazenda((s) => s.fazenda),
@@ -57,7 +59,7 @@ export default function Mesa({ d }: { d: DadosVenda }) {
   const [erros, setErros] = useState<string[]>([]);
   const [aviso, setAviso] = useState('');
 
-  const pedir = useMemo(() => sugestoes(conferencias(d.posicoes, d.lotes, d.travas, d.hoje, d.avisosEmbarque, d.fechamentos), d.travas, d.solicitacoes, d.hoje, d.lotes).map((s) => ({ ...s, fazenda: fazendaDaTrava(d, s.trava), abate: mesesDoAbate(s, d.lotes) })), [d]);
+  const pedir = useMemo(() => sugestoes(conferencias(d.posicoes, d.lotes, d.travas, d.hoje, d.avisosEmbarque, d.fechamentos), d.travas, d.solicitacoes, d.hoje, d.lotes, d.embarques).map((s) => ({ ...s, fazenda: fazendaDaTrava(d, s.trava), abate: mesesDoAbate(s, d.lotes, d.embarques), embarques: embarquesDaLinha(s, d.lotes, d.embarques) })), [d]);
   const doStatus = (a: Aba) => d.solicitacoes.filter((s) => (a === 'fim' ? s.situacao === 'lancada' || s.situacao === 'cancelada' : s.situacao === a)).sort((a, b) => (aba === 'fim' ? b.numero - a.numero : a.numero - b.numero));
   const feitas = useMemo(() => doStatus(aba), [d.solicitacoes, aba]); // eslint-disable-line react-hooks/exhaustive-deps
   const fp = useFiltros('mesa.pedir', pedir, F_PEDIR);
@@ -107,6 +109,8 @@ export default function Mesa({ d }: { d: DadosVenda }) {
     { id: 'trava', titulo: 'Trava', texto: (s) => `${s.trava.contraparte} ${nomeFerramenta(s.trava.ferramenta)}`, celula: (s) => <Duplo a={s.trava.contraparte || '—'} b={<Tipo f={s.trava.ferramenta} />} /> },
     { id: 'meses', titulo: 'Vence em', texto: (s) => mesBR(s.trava.mesVencimento) },
     { id: 'abate', titulo: 'Abate em', texto: (s) => s.abate.map(mesBR).join(', ') || '—' },
+    { id: 'frigorifico', titulo: 'Frigorífico', texto: (s) => (s.embarques.length ? `${frigorificos(s).join(', ') || 'A definir'}, ${s.embarques.map(quandoEmbarca).join(', ')}` : '—'),
+      celula: (s) => (s.embarques.length ? s.embarques.map((e) => <Duplo key={e.nome} a={e.frigorificos.join(', ') || (e.loteId ? <Link to={`/lotes/${e.loteId}`} title="Escolher o frigorífico do lote">A definir</Link> : 'Sem informação')} b={`${s.embarques.length > 1 ? `${e.nome} ` : ''}${quandoEmbarca(e)}`} />) : '—') },
     { id: 'nova', titulo: 'Nova operação', texto: textoNova,
       celula: (s) => (s.tipo === 'rolagem' && !s.impede && mexe ? <select className="nova-na-linha" aria-label={`Nova operação de ${nomeLote(s)}`} value={escolhida(s) ?? novaDe(s.trava.ferramenta) ?? ''} onChange={(e) => escolherNova(s, (e.target.value || undefined) as Ferramenta | undefined)}>{!novaDe(s.trava.ferramenta) && <option value="">Escolher</option>}{FERRAMENTAS.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select> : s.impede ? '—' : textoNova(s)) },
     { id: 'contratos', titulo: 'Contratos', numero: true, texto: (s) => num(s.contratos, 0) },

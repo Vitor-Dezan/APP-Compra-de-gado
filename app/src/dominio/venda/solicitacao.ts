@@ -6,7 +6,7 @@
 import type { Carimbo } from '../compra/tipos';
 import { acumular, codigoB3, ehAcumulador, validarDerivativo, type FechamentoB3 } from './derivativo';
 import { ARROBAS_POR_CONTRATO, vencimentoTrava } from './trava';
-import { contaLote, contratosAbertos, contratosDoLote, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, venceu, type Aviso, type Ferramenta, type Liquidacao, type Lote, type Trava } from './plataforma';
+import { contaLote, contratosAbertos, contratosDoLote, nomeFerramenta, nomesDeLote, normalizarLote, textoLotes, venceu, type Aviso, type Embarque, type Ferramenta, type Liquidacao, type Lote, type Trava } from './plataforma';
 
 export type SituacaoSolicitacao = 'pendente' | 'enviada' | 'lancada' | 'cancelada';
 export const NOME_SITUACAO: Record<SituacaoSolicitacao, string> = { pendente: 'Para enviar', enviada: 'Com a mesa', lancada: 'Lançada', cancelada: 'Cancelada' };
@@ -226,19 +226,30 @@ export function textoParaMesa(lista: SolicitacaoMesa[], hoje: string): string {
   return [...linhas, 'Por favor, devolver com o nº, a data, os contratos e o preço de cada operação.'].join('\n');
 }
 
-/** Meses em que o gado da linha é abatido: o embarque feito ou o programado. */
-export const mesesDoAbate = (s: Pick<Sugestao, 'trava' | 'lote' | 'novoMes'>, lotes: Lote[]): string[] => {
-  if (s.novoMes) return [s.novoMes];
+/** O embarque de cada lote da linha: o feito ou o programado, com o frigorífico. */
+export interface EmbarqueDaLinha { /** sem ele, o lote só existe no histórico de embarques */ loteId?: string; nome: string; data: string; feito: boolean; frigorificos: string[] }
+export type EmbarqueFeito = Pick<Embarque, 'lote' | 'data' | 'frigorifico'>;
+export const embarquesDaLinha = (s: Pick<Sugestao, 'trava' | 'lote'>, lotes: Lote[], feitos: EmbarqueFeito[] = []): EmbarqueDaLinha[] => {
   const nomes = s.lote ? [normalizarLote(s.lote)] : nomesDeLote(s.trava.lote);
-  return [...new Set(lotes.filter((l) => nomes.includes(normalizarLote(l.nome))).map((l) => (l.embarcadoEm ?? contaLote(l).dataEmbarque).slice(0, 7)))].sort();
+  return nomes.flatMap((nome): EmbarqueDaLinha[] => {
+    const l = lotes.find((x) => normalizarLote(x.nome) === nome);
+    const foi = feitos.filter((e) => normalizarLote(e.lote) === nome).sort((a, b) => a.data.localeCompare(b.data));
+    // o plano diz a cidade da planta; o histórico, nem sempre
+    const frigorificos = l?.frigorifico ? [l.frigorifico] : [...new Set(foi.flatMap((e) => e.frigorifico ?? []))];
+    if (l) return [{ loteId: l.id, nome: l.nome, data: l.embarcadoEm ?? contaLote(l).dataEmbarque, feito: !!l.embarcadoEm, frigorificos }];
+    return foi.length ? [{ nome, data: foi.at(-1)!.data, feito: true, frigorificos }] : [];
+  }).sort((a, b) => a.data.localeCompare(b.data));
 };
+/** Meses em que o gado da linha é abatido; na rolagem, para onde a trava vai. */
+export const mesesDoAbate = (s: Pick<Sugestao, 'trava' | 'lote' | 'novoMes'>, lotes: Lote[], feitos?: EmbarqueFeito[]): string[] =>
+  (s.novoMes ? [s.novoMes] : [...new Set(embarquesDaLinha(s, lotes, feitos).map((e) => e.data.slice(0, 7)))]);
 export interface Sugestao { chave: string; rota: string; trava: Trava; tipo: Liquidacao['tipo']; lote?: string; novoMes?: string; contratos: number; impede?: string; /** a conferência não sabe se liquida ou rola: o motivo de estar na lista */ decidir?: string }
 /**
  * O que ainda falta pedir à mesa. Primeiro, o que a conferência manda liquidar
  * ou rolar. Depois, a trava aberta que ela não alcança e não pode ficar
  * escondida: a que vence até o fim deste mês e todo acumulador ou fence.
  */
-export function sugestoes(avisos: Aviso[], travas: Trava[], todas: SolicitacaoMesa[], hoje: string, lotes: Lote[] = []): Sugestao[] {
+export function sugestoes(avisos: Aviso[], travas: Trava[], todas: SolicitacaoMesa[], hoje: string, lotes: Lote[] = [], feitos: EmbarqueFeito[] = []): Sugestao[] {
   const daConferencia = avisos.flatMap((a): Sugestao[] => {
     const trava = a.pedido && travas.find((t) => t.id === a.pedido!.travaId);
     if (!a.pedido || !trava) return [];
@@ -253,19 +264,20 @@ export function sugestoes(avisos: Aviso[], travas: Trava[], todas: SolicitacaoMe
     // nenhum lote alcançado: a trava vai inteira numa linha só
     return (faltam.length === nomes.length ? [undefined] : faltam).map((lote) => ({
       chave: `decidir|${t.id}|${lote ?? ''}`, rota: `/travas/${t.id}`, trava: t, tipo: 'liquidacao', lote, contratos: contratosAPedir(t, lote, todas),
-      impede: impedeSolicitar(t, 'liquidacao', hoje), decidir: porQueDecidir(t, lote ? [lote] : nomes, lotes, hoje),
+      impede: impedeSolicitar(t, 'liquidacao', hoje), decidir: porQueDecidir(t, lote, lotes, feitos, hoje),
     }));
   });
   return [...daConferencia, ...resto].filter((s) => s.contratos || s.impede).sort((a, b) => a.trava.mesVencimento.localeCompare(b.trava.mesVencimento));
 }
-function porQueDecidir(t: Trava, nomes: string[], lotes: Lote[], hoje: string): string {
+function porQueDecidir(t: Trava, lote: string | undefined, lotes: Lote[], feitos: EmbarqueFeito[], hoje: string): string {
   const quando = `Vence em ${br(vencimentoTrava(t.mesVencimento))}`;
+  const nomes = lote ? [lote] : nomesDeLote(t.lote);
   if (!nomes.length) return `${quando} e está sem lote.`;
-  const fora = nomes.filter((n) => !lotes.some((l) => normalizarLote(l.nome) === n));
-  if (fora.length) return `${quando}. ${fora.join(', ')}: lote fora da plataforma.`;
-  const passou = lotes.filter((l) => nomes.includes(normalizarLote(l.nome)) && (l.embarcadoEm || contaLote(l).dataEmbarque < hoje));
-  if (passou.length) return `${quando}. ${passou.map((l) => `${l.nome} ${l.embarcadoEm ? `embarcou em ${br(l.embarcadoEm)}` : `tinha embarque em ${br(contaLote(l).dataEmbarque)}`}`).join(', ')}.`;
-  return `${quando}, sem rolagem prevista pelo embarque.`;
+  const es = embarquesDaLinha({ trava: t, lote }, lotes, feitos);
+  const fora = nomes.filter((n) => !es.some((e) => normalizarLote(e.nome) === n));
+  const passou = es.filter((e) => e.feito || e.data < hoje).map((e) => `${e.nome} ${e.feito ? 'embarcou' : 'tinha embarque'} em ${br(e.data)}`);
+  if (!passou.length && !fora.length) return `${quando}, sem rolagem prevista pelo embarque.`;
+  return [quando, passou.join(', '), fora.length ? `${fora.join(', ')}: lote fora da plataforma` : ''].filter(Boolean).join('. ') + '.';
 }
 /** o pedido em andamento que já cobre este aviso */
 export const pedidoDoAviso = (a: Aviso, todas: SolicitacaoMesa[]) =>
