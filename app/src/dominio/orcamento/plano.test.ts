@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Celula } from '../venda/planilha';
 import { calcularDesempenho, completo, consumoPorDiaria, custoDaDieta, custosPorGrupo, hectares, necessidades, pendencias, type OrcamentoCompleto } from './plano';
 import { lerPlanilhaCompleta } from './planilha-plano';
+import { precosVazios } from './mercado';
 import { fazendasVazias } from './rebanho';
 
 const doze = (...v: number[]) => Array.from({ length: 12 }, (_, i) => v[i] ?? 0);
@@ -9,7 +10,11 @@ const doze = (...v: number[]) => Array.from({ length: 12 }, (_, i) => v[i] ?? 0)
 function exemplo(): OrcamentoCompleto {
   const fazendas = fazendasVazias();
   fazendas.Verde = { macho: { inicial: 100, compra: doze(0, 50), abate: doze() }, femea: { inicial: 0, compra: doze(), abate: doze() }, mortalidade: 0 };
+  const precos = precosVazios();
+  precos.sp = doze().map(() => 300);
+  precos.mercados[0].km = 0;
   return completo({
+    precos,
     id: 'o', ano: 2027, nome: 'T', situacao: 'rascunho', fazendas, criadoEm: '', criadoPor: '',
     insumos: [
       { id: 'mi', nome: 'Milho', grupo: 'alimento', unidade: 'kg', ms: { Verde: 0.8 }, preco: { Verde: 1.6 } }, { id: 'si', nome: 'Silagem', grupo: 'alimento', unidade: 'kg', ms: { Verde: 0.4 }, preco: { Verde: 0.2 } },
@@ -57,10 +62,11 @@ describe('lista de compra e custo', () => {
     expect(pendencias(o)).toEqual([]);
     o.aplicacoes[0].meses = [];
     o.insumos[2].preco = {};
+    o.precos.sp[3] = 0;
     o.dietas[0].itens[0].inclusao = 0.2;
     const g = custosPorGrupo(necessidades(o)).find((x) => x.grupo === 'fertilizante')!;
     expect([g.semMes, g.total]).toEqual([4500, 4500]);
-    expect(pendencias(o).map((p) => p.aba).sort()).toEqual(['aplicacoes', 'dietas', 'insumos']);
+    expect(pendencias(o).map((p) => p.aba).sort()).toEqual(['aplicacoes', 'dietas', 'insumos', 'precos']);
     expect(hectares(o.aplicacoes[0], o.areas)).toBe(15);
   });
 });

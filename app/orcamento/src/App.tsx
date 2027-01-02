@@ -8,6 +8,7 @@ import { TelaLogin, TelaTrocarSenha } from '../../src/telas/TelaLogin';
 import { Orcamento } from './estado';
 import Resumo from './telas/Resumo';
 import Rebanho from './telas/Rebanho';
+import Precos from './telas/Precos';
 import Insumos from './telas/Insumos';
 import Dietas from './telas/Dietas';
 import Desempenho from './telas/Desempenho';
@@ -18,7 +19,7 @@ import Compra from './telas/Compra';
 
 const URL_VENDA = (import.meta.env.VITE_URL_VENDA as string | undefined) || (MODO_TESTE ? '/venda/' : '');
 const ABAS: [string, string, () => React.ReactNode][] = [
-  ['/', 'Resumo', () => <Resumo />], ['/rebanho', 'Rebanho', () => <Rebanho />], ['/insumos', 'Insumos', () => <Insumos />], ['/dietas', 'Dietas', () => <Dietas />],
+  ['/', 'Resumo', () => <Resumo />], ['/rebanho', 'Rebanho', () => <Rebanho />], ['/precos', 'Preços', () => <Precos />], ['/insumos', 'Insumos', () => <Insumos />], ['/dietas', 'Dietas', () => <Dietas />],
   ['/desempenho', 'Desempenho', () => <Desempenho />], ['/areas', 'Áreas', () => <Areas />], ['/aplicacoes', 'Aplicações', () => <Aplicacoes />],
   ['/protocolos', 'Protocolos', () => <Protocolos />], ['/compra', 'Lista de compra', () => <Compra />],
 ];

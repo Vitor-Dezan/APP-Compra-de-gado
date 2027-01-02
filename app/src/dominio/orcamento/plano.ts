@@ -4,6 +4,7 @@
  * compra de insumos por mês e o custo de cada grupo.
  */
 import { CATEGORIAS, FAZENDAS_ORCAMENTO, projetar, type Categoria, type FazendaOrcamento, type Orcamento } from './rebanho';
+import { mercadoUsado, precosVazios, type Precos } from './mercado';
 
 export type Grupo = 'alimento' | 'fertilizante' | 'herbicida' | 'inseticida' | 'defensivo' | 'medicamento' | 'manejo' | 'servico';
 export const GRUPOS: { id: Grupo; nome: string }[] = [
@@ -28,10 +29,10 @@ export interface Area { id: string; fazenda: FazendaOrcamento; codigo: string; h
 export interface Aplicacao { id: string; fazenda: FazendaOrcamento; insumoId: string; dose: number; meses: number[]; areaIds: string[]; servicoHa?: number }
 /** `dias` depois da compra (0 = na recepção) */
 export interface Protocolo { id: string; nome: string; fazenda: FazendaOrcamento; categorias: Categoria[]; dias: number; itens: { insumoId: string; dose: number }[] }
-export interface Plano { insumos: Insumo[]; dietas: Dieta[]; desempenhos: Desempenho[]; areas: Area[]; aplicacoes: Aplicacao[]; protocolos: Protocolo[] }
+export interface Plano { precos: Precos; insumos: Insumo[]; dietas: Dieta[]; desempenhos: Desempenho[]; areas: Area[]; aplicacoes: Aplicacao[]; protocolos: Protocolo[] }
 export type OrcamentoCompleto = Orcamento & Plano;
 
-export const PLANO_VAZIO: Plano = { insumos: [], dietas: [], desempenhos: [], areas: [], aplicacoes: [], protocolos: [] };
+export const PLANO_VAZIO: Plano = { precos: precosVazios(), insumos: [], dietas: [], desempenhos: [], areas: [], aplicacoes: [], protocolos: [] };
 /** versão gravada antes destas abas existirem entra vazia */
 export const completo = (o: Orcamento & Partial<Plano>): OrcamentoCompleto => ({ ...PLANO_VAZIO, ...o });
 
@@ -144,6 +145,9 @@ export function pendencias(o: OrcamentoCompleto): Pendencia[] {
     if (!o.desempenhos.some((d) => d.fazenda === f && d.categoria === c.id && calcularDesempenho(d, o).dias)) r.push({ aba: 'desempenho', texto: `${F[f]}, ${c.nome.toLowerCase()}: falta o desempenho, e a alimentação dele não entra no custo.` });
     if (x.compra.some((q) => q) && !o.protocolos.some((p) => p.fazenda === f && p.categorias.includes(c.id))) r.push({ aba: 'protocolos', texto: `${F[f]}, ${c.nome.toLowerCase()}: há compra e nenhum protocolo sanitário.` });
   }
+  if (o.precos.sp.some((v) => !(v > 0))) r.push({ aba: 'precos', texto: 'Falta o preço do boi gordo em São Paulo em algum mês. Sem ele, não há compra nem faturamento no mês.' });
+  const semKm = o.precos.mercados.filter((m) => m.km == null && mercadoUsado(o, m) && o.fazendas[m.fazenda][m.categoria].compra.some((q) => q > 0));
+  if (semKm.length) r.push({ aba: 'precos', texto: `Falta a distância média de compra: ${semKm.map((m) => `${F[m.fazenda]}, ${CATEGORIAS.find((c) => c.id === m.categoria)!.nome.toLowerCase()}`).join('; ')}. O frete fica zerado.` });
   const usadas = new Set(o.desempenhos.flatMap((d) => calcularDesempenho(d, o).fases.filter((x) => x.dias).map((x) => x.dietaId)));
   for (const d of o.dietas.filter((x) => usadas.has(x.id))) {
     const c = custoDaDieta(d, o.insumos);

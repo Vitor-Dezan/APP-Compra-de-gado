@@ -1,6 +1,7 @@
 /** Lê da planilha de volume do orçamento as abas de alimentação, pastos e sanidade. */
 import type { Aba, Celula } from '../venda/planilha';
 import { fazendaDe, lerPlanilhaVolume, type Categoria, type FazendaOrcamento, type Orcamento } from './rebanho';
+import { precosVazios, type Precos } from './mercado';
 import { PLANO_VAZIO, type Area, type Dieta, type Grupo, type Insumo, type Plano } from './plano';
 
 const txt = (c: Celula | undefined) => String(c ?? '').replace(/\s+/g, ' ').trim();
@@ -25,7 +26,35 @@ export function lerPlanilhaCompleta(abas: Aba[]): { fazendas: Orcamento['fazenda
     else if (nome === 'sanidade') lerSanidade(aba.linhas, plano, insumo, fazendas);
     else if (nome === 'insumos') lerAreas(aba.linhas, plano, insumo);
   }
+  plano.precos = lerPrecos(abas) ?? plano.precos;
   return { fazendas, ...plano };
+}
+/** Preços de compra e venda por estado (MT = Verde, MS = Serrinha e Jotabasso), quebra e frete. */
+export function lerPrecos(abas: Aba[]): Precos | null {
+  const linhas = abas.flatMap((a) => (/^compra/.test(norm(a.nome)) ? a.linhas : []));
+  const h = linhas.find((x) => x?.some((c) => norm(c) === 'jan') && x.some((c) => norm(c) === 'dez'));
+  if (!h) return null;
+  const c0 = h.findIndex((c) => norm(c) === 'jan');
+  const ler = (r: RegExp) => { const x = linhas.find((y) => y?.slice(0, c0).some((c) => r.test(norm(c)))); const v = x && Array.from({ length: 12 }, (_, i) => n(x[c0 + i]) ?? 0); return v?.some((q) => q) ? v : undefined; };
+  const sp = ler(/^valor venda @ de sp/);
+  if (!sp) return null;
+  const total = (v: number[]) => v.reduce((s, q) => s + q, 0);
+  const estado = (uf: string) => ({ macho: ler(new RegExp(`^valor de venda @ do ${uf}( macho)?$`)) ?? sp, femea: ler(new RegExp(`^valor de venda @ do ${uf} femea`)), garrote: ler(new RegExp(`^valor @ do garrote ${uf}`)), bezerra: ler(new RegExp(`^valor @ do bezerra ${uf}`)) });
+  const mt = estado('mt'), ms = estado('ms'), p = precosVazios();
+  p.sp = sp;
+  for (const m of p.mercados) {
+    const e = m.fazenda === 'Verde' ? mt : ms, compra = m.categoria === 'macho' ? e.garrote : e.bezerra, venda = m.categoria === 'macho' ? e.macho : e.femea;
+    m.base = casas((total(e.macho) - total(sp)) / 12, 1);
+    if (compra) m.agio = casas(total(compra) / total(e.macho) - 1, 3);
+    if (venda) m.bonus = casas(total(venda) / total(e.macho) - 1, 3);
+    const aba = abas.find((a) => /^alimentacao/.test(norm(a.nome)) && !/bezerro/.test(norm(a.nome)) && fazendaDe(a.nome) === m.fazenda);
+    for (const x of aba?.linhas ?? []) (x ?? []).forEach((c, k) => {
+      if (norm(c) === 'quebra da viagem') m.quebra = n(x[k + 1]) ?? m.quebra;
+      const f = /^(\d+) ?km de distancia a r\$ ?([\d,.]+) por km/.exec(norm(c));
+      if (f) { m.km = Number(f[1]); m.rsKm = Number(f[2].replace(',', '.')); }
+    });
+  }
+  return p;
 }
 type Criar = (nome: string, grupo: Grupo, unidade: string) => Insumo;
 

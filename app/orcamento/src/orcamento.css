@@ -21,3 +21,6 @@
 .ruim-texto { color: var(--ruim); } .painel + .painel, .barra-filtros + .painel { margin-top: 16px; }
 @media (max-width: 640px) { .barra-versao > label { flex: 1 1 100%; } .barra-versao .botoes { margin-left: 0; } }
 .compra-insumos table th, .compra-insumos table td { padding-left: 5px; padding-right: 5px; font-variant-numeric: tabular-nums; }
+.mercados th { white-space: normal; vertical-align: bottom; } .mercados td small { display: block; color: var(--rotulo); } .tabela-editar.mercados input.num { width: 74px; }
+.tabela-orcamento td.apagado { color: var(--rotulo); }
+.tabela-orcamento.sem-total tbody tr:not(.previsao) td:last-child:not(.negativo) { font-weight: inherit; }

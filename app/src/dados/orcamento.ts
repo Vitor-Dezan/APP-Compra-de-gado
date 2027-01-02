@@ -13,7 +13,7 @@ function exigirGestor(u: Usuario) {
   if (!ehGestor(u)) throw new ErroDeRegra(['Só o Gestor muda o orçamento.']);
 }
 
-const planoDe = (p: Partial<Plano>): Plano => { const { insumos, dietas, desempenhos, areas, aplicacoes, protocolos } = completo(p as OrcamentoCompleto); return { insumos, dietas, desempenhos, areas, aplicacoes, protocolos }; };
+const planoDe = (p: Partial<Plano>): Plano => { const { precos, insumos, dietas, desempenhos, areas, aplicacoes, protocolos } = completo(p as OrcamentoCompleto); return { precos, insumos, dietas, desempenhos, areas, aplicacoes, protocolos }; };
 /** o que a pessoa pode editar no rascunho */
 export type Mudanca = Partial<Plano & Pick<Orcamento, 'nome' | 'fazendas'>>;
 
