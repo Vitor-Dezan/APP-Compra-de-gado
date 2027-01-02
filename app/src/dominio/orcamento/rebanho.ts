@@ -155,7 +155,7 @@ const norm = (c: Celula | undefined) => String(c ?? '').normalize('NFD').replace
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 export const fazendaDe = (c: Celula | undefined): FazendaOrcamento | undefined => {
   const t = norm(c);
-  return t.includes('verde') ? 'Verde' : t.includes('serr') ? 'Serrinha' : t.includes('jotabasso') || t === 'jb' ? 'JB' : undefined;
+  return t.includes('verde') ? 'Verde' : t.includes('serr') ? 'Serrinha' : t.includes('jotabasso') || /(^|[^a-z])jb$/.test(t) ? 'JB' : undefined;
 };
 
 /**

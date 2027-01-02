@@ -263,11 +263,11 @@ describe('segurança da base única', () => {
   it('orçamento: só o Gestor muda, quem vê o caixa vê, e a versão oficial fica guardada', async () => {
     const [g, f, r] = [aparelho(), aparelho(), aparelho()];
     const um = await criarRevisao(g, gestor, { ano: 2027, nome: 'Um' });
-    await tornarVigente(g, gestor, (await g.orcamentos.get(um))!);
+    await tornarVigente(g, gestor, um);
     const dois = await criarRevisao(g, gestor, { ano: 2027, nome: 'Dois' });
-    await tornarVigente(g, gestor, (await g.orcamentos.get(dois))!);
+    await tornarVigente(g, gestor, dois);
     expect([(await g.orcamentos.get(um))!.situacao, (await g.orcamentos.get(dois))!.situacao]).toEqual(['substituido', 'vigente']);
-    await expect(salvarRascunho(g, gestor, (await g.orcamentos.get(um))!)).rejects.toThrow(/nova revisão/);
+    await expect(salvarRascunho(g, gestor, um, { nome: 'Y' })).rejects.toThrow(/nova revisão/);
     await expect(excluirRascunho(g, gestor, dois)).rejects.toThrow(/rascunho/);
     await expect(criarRevisao(f, financeiro, { ano: 2027, nome: 'X' })).rejects.toThrow(/Gestor/);
     expect((await sincronizar(g, servidor(gestor))).negados).toBe(0);

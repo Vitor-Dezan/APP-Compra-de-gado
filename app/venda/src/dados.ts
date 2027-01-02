@@ -1,4 +1,5 @@
 import { nomeFrigorifico } from '../../src/dominio/venda/frigorificos';
+import { MODO_TESTE } from '../../src/dados/sessao';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { doUltimoRelatorio } from '../../src/dominio/venda/relatorio-robo';
@@ -14,6 +15,7 @@ import { comApartes, comEmbarques, comRelatorio, FAZENDAS_VENDA, juntarPosicoes,
 
 /** endereço do app de compra (em teste, os dois rodam no mesmo servidor) */
 export const URL_COMPRA = (import.meta.env.VITE_URL_COMPRA as string | undefined) ?? '';
+export const URL_ORCAMENTO = (import.meta.env.VITE_URL_ORCAMENTO as string | undefined) || (MODO_TESTE ? '/orcamento/' : '');
 
 /** Tudo da plataforma, sempre atualizado: muda sozinho quando a outra pessoa grava. */
 export function useVenda() {

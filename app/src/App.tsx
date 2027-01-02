@@ -26,6 +26,7 @@ import { dataBR, num } from './ui/formato';
 
 /** Plataforma de venda: site separado, mesma base e mesmo login (em teste, no mesmo servidor). */
 const URL_VENDA = (import.meta.env.VITE_URL_VENDA as string | undefined) || (MODO_TESTE ? '/venda/' : '');
+const URL_ORCAMENTO = (import.meta.env.VITE_URL_ORCAMENTO as string | undefined) || (MODO_TESTE ? '/orcamento/' : '');
 
 function Inicio() {
   const u = useUsuario();
@@ -101,6 +102,7 @@ function Cabecalho() {
             </select>
           ) : <SituacaoNuvem />}
           {URL_VENDA && veVenda(u) && <a href={URL_VENDA}>Venda<span className="nome-app"> de Gado</span> ↗</a>}
+          {URL_ORCAMENTO && podeVer(u, 'caixa') && <a href={URL_ORCAMENTO}>Orçamento ↗</a>}
           {!MODO_TESTE && <button type="button" className="situacao" onClick={() => confirm((pendentes ? `Há ${pendentes} lançamentos que ainda não foram para a nuvem. ` : '') + 'Sair deste aparelho? Para entrar de novo precisa de internet.') && void sair()}>Sair</button>}
           <span className="usuario" title={u.nome} aria-label={u.nome}>{u.nome.slice(0, 1).toUpperCase()}</span>
         </div>

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:venda": "tsc -b && vite build --config vite.venda.config.ts",
+    "build:orcamento": "tsc -b && vite build --config vite.orcamento.config.ts",
     "lint": "oxlint",
     "test": "vitest run",
     "preview": "vite preview"

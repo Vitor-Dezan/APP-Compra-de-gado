@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#567751" />
+    <meta name="apple-mobile-web-app-title" content="Orçamento" />
+    <link rel="apple-touch-icon" href="/icone-180.png" />
+    <link rel="icon" type="image/png" href="/icone-192.png" />
+    <title>Orçamento · Jotabasso</title>
+    <script>
+      // O programa não abriu: a cópia offline pode ter vindo errada na hora de uma publicação. Uma vez só, com
+      // internet, baixa outra. Os lançamentos ficam no banco do aparelho e não são tocados.
+      addEventListener('error', function (e) {
+        var t = e.target;
+        if (!t || t.tagName !== 'SCRIPT' || t.type !== 'module' || !('serviceWorker' in navigator)) return;
+        var ultima = Number(sessionStorage.getItem('copia-refeita') || 0);
+        if (Date.now() - ultima < 60000) return;
+        fetch('/?versao=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) return;
+          sessionStorage.setItem('copia-refeita', String(Date.now()));
+          return navigator.serviceWorker.getRegistrations()
+            .then(function (rs) { return Promise.all(rs.map(function (x) { return x.unregister(); })); })
+            .then(function () { return caches.keys(); })
+            .then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
+            .then(function () { location.reload(); });
+        }).catch(function () {});
+      }, true);
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>

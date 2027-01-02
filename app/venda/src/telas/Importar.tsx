@@ -10,7 +10,7 @@ import { acertosDoRelatorio, animaisDoRelatorio, CAMPOS_EMBARQUE, CAMPOS_MULTBOV
 import { rebanhoDoRelatorio, type RebanhoMes } from '../../../src/dominio/orcamento/rebanho';
 import type { Embarque } from '../../../src/dominio/venda/plataforma';
 import { dataBR, num } from '../../../src/ui/formato';
-import type { DadosVenda } from '../dados';
+import { URL_ORCAMENTO, type DadosVenda } from '../dados';
 import { Erros, Escolha, Titulo } from '../ui';
 import { Frigorificos } from './Frigorificos';
 import { Inicio } from './Inicio';
@@ -87,7 +87,7 @@ export default function Importar({ d }: { d: DadosVenda }) {
           <button type="button" className="btn" onClick={() => void gravarEmb()}>Gravar embarques</button></>}
         {reb && <><p className="info">Rebanho de {new Set(reb.map((x) => x.mes)).size} meses para o orçamento.</p>
           <button type="button" className="btn" onClick={() => void gravarReb()}>Gravar rebanho</button></>}
-        {resReb != null && <p className="ok" role="status">Rebanho gravado. <Link to="/orcamento">Ver orçamento</Link></p>}
+        {resReb != null && <p className="ok" role="status">Rebanho gravado.{URL_ORCAMENTO && <> <a href={URL_ORCAMENTO}>Ver orçamento</a></>}</p>}
         {resEmb != null && <p className="ok" role="status">{resEmb} embarques gravados. <Link to="/lotes">Ver embarcados</Link></p>}
         {resMb && <><p className="ok" role="status">{resMb.atualizados.length} lotes atualizados.</p>
           {!!resMb.repetidos.length && <p className="info">Há mais de um lote ativo com o mesmo nome, por isso não atualizei: {resMb.repetidos.join(', ')}.</p>}

@@ -7,7 +7,7 @@ import { baixarDadosDaEmpresa, premissasProntas } from '../../src/dados/empresa'
 import { iniciarSincronizacao, sincronizarAgora, useSituacaoNuvem } from '../../src/dados/nuvem-sync';
 import { conferirAcesso, MODO_TESTE, sair, useUsuario } from '../../src/dados/sessao';
 import { TelaLogin, TelaTrocarSenha } from '../../src/telas/TelaLogin';
-import { URL_COMPRA, useVenda } from './dados';
+import { URL_COMPRA, URL_ORCAMENTO, useVenda } from './dados';
 import Painel from './telas/Painel';
 import { ListaCompras, TelaCompra } from './telas/Compras';
 import { ListaTravas, TelaTrava } from './telas/Travas';
@@ -15,7 +15,6 @@ import { ListaLotes, TelaLote } from './telas/Lotes';
 import Mesa from './telas/Mesa';
 import Operacao from './telas/Operacao';
 import Caixa from './telas/Caixa';
-import Orcamento from './telas/Orcamento';
 import Importar from './telas/Importar';
 import { AvisoRobo } from './telas/Robo';
 import { vigiarRobo } from './robo';
@@ -50,7 +49,6 @@ function Conteudo() {
       <Route path="/lotes" element={<ListaLotes d={d} />} />
       <Route path="/lotes/:id" element={<Acesso a="lotes" ficha><TelaLote d={d} /></Acesso>} />
       <Route path="/caixa" element={<Acesso a="caixa"><Caixa d={d} /></Acesso>} />
-      <Route path="/orcamento" element={<Acesso a="caixa"><Orcamento d={d} /></Acesso>} />
       <Route path="/importar" element={<Importar d={d} />} />
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
@@ -89,6 +87,7 @@ export default function App() {
           <div className="direita">
             <Nuvem />
             <a href={URL_COMPRA + '/'} title="Abrir o app de compra">Compra<span className="nome-app"> de Gado</span> ↗</a>
+            {URL_ORCAMENTO && podeVer(u, 'caixa') && <a href={URL_ORCAMENTO} title="Abrir o orçamento">Orçamento ↗</a>}
             {!MODO_TESTE && <button type="button" className="situacao" onClick={() => confirm('Sair deste computador?') && void sair()}>Sair</button>}
             <span className="usuario" title={u.nome} aria-label={u.nome}>{u.nome.slice(0, 1).toUpperCase()}</span>
           </div>
@@ -97,7 +96,7 @@ export default function App() {
           <NavLink to="/" end>Página inicial</NavLink>
           {podeVer(u, 'travas') && <><NavLink to="/compras">Compras a travar</NavLink><NavLink to="/travas">Travas</NavLink><NavLink to="/mesa">Solicitações</NavLink></>}
           <NavLink to="/lotes">Lotes e embarques</NavLink>
-          {podeVer(u, 'caixa') && <><NavLink to="/caixa">Caixa</NavLink><NavLink to="/orcamento">Orçamento</NavLink></>}
+          {podeVer(u, 'caixa') && <NavLink to="/caixa">Caixa</NavLink>}
           {podeMexer(u, 'lotes') && podeMexer(u, 'travas') && <NavLink to="/importar">Importar dados</NavLink>}
         </nav>
       </div>

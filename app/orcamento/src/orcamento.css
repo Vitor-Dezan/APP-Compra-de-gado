@@ -1,0 +1,23 @@
+/* Só do Orçamento. O visual comum vem de src/tema.css e de venda/src/venda.css. */
+.barra-versao { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-bottom: 4px; }
+.barra-versao label { margin: 0; } .barra-versao > label { min-width: 260px; } .barra-versao .botoes { margin-left: auto; }
+.barra-versao p { flex-basis: 100%; margin: 0; color: var(--rotulo); font-size: 13px; }
+.barra-rascunho { position: sticky; bottom: 12px; z-index: 15; display: flex; align-items: center; gap: 10px; margin: 16px 0 0; padding: 10px 14px; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--destaque), 0 6px 20px rgba(34, 53, 72, 0.25); }
+.barra-rascunho span { margin-right: auto; font-weight: 700; }
+.tabela-editar th, .tabela-editar td { white-space: nowrap; vertical-align: middle; }
+.tabela-editar td { padding: 4px 6px; }
+.tabela-editar input.num { width: 84px; min-width: 0; padding: 0 8px; }
+.tabela-editar select { min-width: 150px; }
+.tabela-editar tfoot td, .tabela-editar tfoot th { border-bottom: 0; }
+.tabela-editar tfoot td, .tabela-editar tfoot th { font-weight: 700; color: var(--texto); border-top: 2px solid var(--linha-forte); }
+.tabela-paginada input.num { width: 84px; min-width: 0; padding: 0 8px; }
+.marcas { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 14px; padding: 0; border: 0; }
+.marcas legend { color: var(--rotulo); padding: 0; margin-bottom: 4px; }
+.marcas label.check { display: flex; align-items: center; gap: 6px; margin: 0; min-width: 0; min-height: 32px; flex-direction: row; }
+.escolha-areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 14px; max-height: 300px; overflow: auto; padding: 8px 12px; border: 1px solid var(--linha); border-radius: 8px; }
+.escolha-areas label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; min-width: 0; min-height: 32px; } .escolha-areas small { color: var(--rotulo); }
+.pendencias { list-style: none; padding: 0; margin: 0; } .pendencias li { padding: 9px 0; border-bottom: 1px solid var(--linha); display: flex; gap: 6px 16px; flex-wrap: wrap; } .pendencias a { margin-left: auto; white-space: nowrap; }
+.tabela-orcamento tr.total th, .tabela-orcamento tr.total td { font-weight: 700; color: var(--texto); border-top: 2px solid var(--linha-forte); }
+.ruim-texto { color: var(--ruim); } .painel + .painel, .barra-filtros + .painel { margin-top: 16px; }
+@media (max-width: 640px) { .barra-versao > label { flex: 1 1 100%; } .barra-versao .botoes { margin-left: 0; } }
+.compra-insumos table th, .compra-insumos table td { padding-left: 5px; padding-right: 5px; font-variant-numeric: tabular-nums; }
