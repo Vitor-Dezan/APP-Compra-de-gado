@@ -22,7 +22,7 @@ const PROCESSOS_BASE = [
   { id: 'cadastros', app: 'Compra', nome: 'Cadastros do SAP', faz: 'Parceiros e condições de pagamento', niveis: [1, 2] },
   { id: 'lotes', app: 'Venda', nome: 'Lotes, engorda e avisos', faz: 'Lotes, embarques, preço de venda e avisos', niveis: [0, 1, 2] },
   { id: 'travas', app: 'Venda', nome: 'Compras a travar e travas', faz: 'Lançar, liquidar e rolar derivativos', niveis: [0, 1, 2] },
-  { id: 'caixa', app: 'Venda', nome: 'Caixa', faz: 'Recebimentos por mês', niveis: [0, 1] },
+  { id: 'caixa', app: 'Venda', nome: 'Caixa e orçamento', faz: 'Recebimentos por mês e orçamento do rebanho', niveis: [0, 1] },
 ] as const;
 export type Processo = (typeof PROCESSOS_BASE)[number]['id'];
 export const PROCESSOS: readonly { id: Processo; app: 'Compra' | 'Venda'; nome: string; faz: string; niveis: readonly Nivel[] }[] = PROCESSOS_BASE;

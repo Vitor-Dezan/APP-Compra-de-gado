@@ -24,6 +24,7 @@ import type {
 } from '../dominio/compra/tipos';
 
 import type { FechamentoB3 } from '../dominio/venda/derivativo';
+import type { Orcamento, RebanhoMes } from '../dominio/orcamento/rebanho';
 
 export interface ControleSync {
   /** false = ainda não foi enviado ao servidor */
@@ -68,6 +69,11 @@ export class BancoLocal extends Dexie {
   avisosEmbarque!: Table<AvisoEmbarque & ControleSync, string>;
   /** pedidos de liquidação e rolagem à mesa */
   solicitacoes!: Table<SolicitacaoMesa & ControleSync, string>;
+
+  /** versões do orçamento do rebanho */
+  orcamentos!: Table<Orcamento & ControleSync, string>;
+  /** rebanho realizado por mês e fazenda, trazido pelo robô */
+  rebanho!: Table<RebanhoMes & ControleSync, string>;
 
   constructor(nome = 'compra-gado') {
     super(nome);
@@ -119,6 +125,12 @@ export class BancoLocal extends Dexie {
     });
     this.version(9).stores({
       solicitacoes: 'id, travaId, sincronizado',
+    }).upgrade(async (tx) => {
+      await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
+    });
+    this.version(10).stores({
+      orcamentos: 'id, ano, sincronizado',
+      rebanho: 'id, mes, sincronizado',
     }).upgrade(async (tx) => {
       await tx.table('contadores').put({ nome: 'nuvem.rev', valor: 0 });
     });

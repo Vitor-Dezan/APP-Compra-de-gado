@@ -15,6 +15,7 @@ import { ListaLotes, TelaLote } from './telas/Lotes';
 import Mesa from './telas/Mesa';
 import Operacao from './telas/Operacao';
 import Caixa from './telas/Caixa';
+import Orcamento from './telas/Orcamento';
 import Importar from './telas/Importar';
 import { AvisoRobo } from './telas/Robo';
 import { vigiarRobo } from './robo';
@@ -49,6 +50,7 @@ function Conteudo() {
       <Route path="/lotes" element={<ListaLotes d={d} />} />
       <Route path="/lotes/:id" element={<Acesso a="lotes" ficha><TelaLote d={d} /></Acesso>} />
       <Route path="/caixa" element={<Acesso a="caixa"><Caixa d={d} /></Acesso>} />
+      <Route path="/orcamento" element={<Acesso a="caixa"><Orcamento d={d} /></Acesso>} />
       <Route path="/importar" element={<Importar d={d} />} />
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
@@ -95,7 +97,7 @@ export default function App() {
           <NavLink to="/" end>Página inicial</NavLink>
           {podeVer(u, 'travas') && <><NavLink to="/compras">Compras a travar</NavLink><NavLink to="/travas">Travas</NavLink><NavLink to="/mesa">Solicitações</NavLink></>}
           <NavLink to="/lotes">Lotes e embarques</NavLink>
-          {podeVer(u, 'caixa') && <NavLink to="/caixa">Caixa</NavLink>}
+          {podeVer(u, 'caixa') && <><NavLink to="/caixa">Caixa</NavLink><NavLink to="/orcamento">Orçamento</NavLink></>}
           {podeMexer(u, 'lotes') && podeMexer(u, 'travas') && <NavLink to="/importar">Importar dados</NavLink>}
         </nav>
       </div>

@@ -15,6 +15,8 @@ import sql10 from '../../../supabase/migrations/0010_acessos_e_fechamentos.sql?r
 import sql11 from '../../../supabase/migrations/0011_b3_pela_nuvem.sql?raw';
 import sql12 from '../../../supabase/migrations/0012_solicitacoes_mesa.sql?raw';
 import sql13 from '../../../supabase/migrations/0013_historico_b3.sql?raw';
+import sql14 from '../../../supabase/migrations/0014_orcamento.sql?raw';
+import { criarRevisao, excluirRascunho, gravarRebanho, salvarRascunho, tornarVigente } from './orcamento';
 import { nivel, NIVEL_DO_CARGO, PROCESSOS, type Acessos } from '../dominio/acessos';
 import { PERFIS, PROCESSOS as PROCESSOS_SERVIDOR } from '../../../supabase/functions/usuarios/regras';
 import sql8 from '../../../supabase/migrations/0008_pedido_ao_robo.sql?raw';
@@ -89,6 +91,7 @@ beforeAll(async () => {
   await pg.exec(sql11);
   await pg.exec(sql12);
   await pg.exec(sql13);
+  await pg.exec(sql14);
   for (const u of [gestor, originador, balanceiro, recepcao, financeiro, daFazenda, administrativo])
     await pg.exec(`insert into auth.users values ('${u.id}', '${u.nome}'); insert into usuario (id, nome, perfis) values ('${u.id}', '${u.nome}', '{${u.perfis}}')`);
 }, 60000);
@@ -256,6 +259,28 @@ describe('segurança da base única', () => {
     await r.avisosEmbarque.put({ id: 'ind', texto: 'x', de: '2027-01-01', sincronizado: 0 });
     await r.embarques.put({ id: 'ind', lote: 'X', data: '2027-01-01', sexo: '', raca: '', cabecas: 1, sincronizado: 0 });
     expect((await sincronizar(r, servidor(recepcao))).negados).toBe(2);
+  });
+  it('orçamento: só o Gestor muda, quem vê o caixa vê, e a versão oficial fica guardada', async () => {
+    const [g, f, r] = [aparelho(), aparelho(), aparelho()];
+    const um = await criarRevisao(g, gestor, { ano: 2027, nome: 'Um' });
+    await tornarVigente(g, gestor, (await g.orcamentos.get(um))!);
+    const dois = await criarRevisao(g, gestor, { ano: 2027, nome: 'Dois' });
+    await tornarVigente(g, gestor, (await g.orcamentos.get(dois))!);
+    expect([(await g.orcamentos.get(um))!.situacao, (await g.orcamentos.get(dois))!.situacao]).toEqual(['substituido', 'vigente']);
+    await expect(salvarRascunho(g, gestor, (await g.orcamentos.get(um))!)).rejects.toThrow(/nova revisão/);
+    await expect(excluirRascunho(g, gestor, dois)).rejects.toThrow(/rascunho/);
+    await expect(criarRevisao(f, financeiro, { ano: 2027, nome: 'X' })).rejects.toThrow(/Gestor/);
+    expect((await sincronizar(g, servidor(gestor))).negados).toBe(0);
+    // o robô grava o realizado com o acesso do financeiro
+    const mov = { inicial: 1, compra: 0, outras: 0, abate: 0, morte: 0, fim: 1, diarias: 31 };
+    const mes = { id: '2027-01-Verde', mes: '2027-01', fazenda: 'Verde' as const, ate: '2027-01-31', macho: mov, femea: mov };
+    expect([await gravarRebanho(f, financeiro, [mes]), await gravarRebanho(f, financeiro, [mes])]).toEqual([1, 0]);
+    expect((await sincronizar(f, servidor(financeiro))).negados).toBe(0);
+    expect([await f.orcamentos.count(), await f.rebanho.count()]).toEqual([2, 1]);
+    await f.orcamentos.update(dois, { nome: 'Trocado', sincronizado: 0 });
+    expect((await sincronizar(f, servidor(financeiro))).negados).toBe(1);
+    await sincronizar(r, servidor(recepcao));
+    expect([await r.orcamentos.count(), await r.rebanho.count()]).toEqual([0, 0]);
   });
   it('sem login não lê nem grava; com login ninguém acessa a tabela direto', async () => {
     await expect(como(null, 'select * from baixar_registros(0)')).rejects.toThrow(/permission/);

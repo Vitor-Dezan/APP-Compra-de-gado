@@ -262,3 +262,18 @@ input.na-lista { width: 100%; min-width: 130px; margin: 0; padding: 6px 8px; }
 [data-campo=mesa] .vira-cartao td .duplo small { white-space: normal; }
 @media (min-width: 700px) { [data-campo=mesa] .vira-cartao :is(th, td) { padding-left: 8px; padding-right: 8px; } [data-campo=mesa] .vira-cartao :is(th, td).seta { padding: 0; } [data-campo=mesa] .vira-cartao th { white-space: normal; vertical-align: bottom; } }
 [data-campo=mesa] .vira-cartao td .duplo > span { white-space: nowrap; } [data-campo=mesa] .duplo .tipo-trava { margin-right: 2px; }
+
+/* orçamento */
+.tabela-orcamento { margin-top: 20px; }
+.tabela-orcamento th, .tabela-orcamento td { padding: 6px 4px; vertical-align: middle; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabela-orcamento tbody th { font-weight: 400; text-align: left; color: var(--rotulo); position: sticky; left: 0; background: #fff; border-bottom: 1px solid var(--linha); }
+.tabela-orcamento .grupo th { font-weight: 700; color: var(--texto); padding-top: 16px; }
+.tabela-orcamento .previsao th, .tabela-orcamento .previsao td { font-weight: 700; color: var(--texto); }
+.tabela-orcamento td:last-child { font-weight: 700; }
+.tabela-orcamento .agora { color: var(--destaque); }
+.tabela-orcamento td.negativo { color: var(--ruim); }
+.tabela-orcamento.editar td { padding: 4px 2px; }
+.tabela-orcamento.editar td:last-child { font-weight: inherit; }
+.tabela-orcamento.editar input { width: 56px; min-width: 0; padding: 0 5px; }
+.tabela-orcamento.editar th.n { padding: 6px 7px 6px 2px; }
+.tabela-rolagem:has(> .editar) + .botoes, .tabela-rolagem:has(> .editar) + .erros { margin-top: 14px; }
